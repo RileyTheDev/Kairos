@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Development began on November 28, 2026. 0.5.1 is the first public release. Earlier versions were development milestones that were never published; their dates are when the work was done.
 
-## [Unreleased]
-
 ## [0.5.1] - 2026-12-05
 
 First public release, for Firefox, Chrome and Edge.
@@ -155,5 +153,4 @@ Not published. The first prototype: a YouTube-only filter, built in a day.
 - Licensed under Mozilla Public License 2.0
 - AI-assisted development (Qwen)
 
-[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.5.1...HEAD
 [0.5.1]: https://github.com/RileyTheDev/Kairos/releases/tag/v0.5.1
