@@ -374,10 +374,11 @@
     features,
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
+      // Shorts open in the normal player rather than being blocked; comments,
+      // live chat, channel info, the Shorts button and the miniplayer stay.
       default: [
-        ...FOCUS.filter(k => k !== 'redirectShorts'),
-        'blockShorts', 'hideComments', 'hideLiveChat', 'hideChannelInfo', 'hideSearchSuggestions',
-        'hideHomeSidebar', 'hideHamburgerMenu', 'hideMiniplayer', 'hideUpNext', 'hideSubscribeOverlay',
+        ...FOCUS.filter(k => !['hideShortsButton', 'hideShortsFromSearch', 'hideCommunityTab'].includes(k)),
+        'hideSearchSuggestions', 'hideHomeSidebar', 'hideHamburgerMenu', 'hideUpNext', 'hideSubscribeOverlay',
       ],
     },
   });

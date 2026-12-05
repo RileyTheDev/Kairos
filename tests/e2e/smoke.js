@@ -201,8 +201,8 @@ async function urlOf(context) {
   const getS = `browser.storage.local.get('kairos_settings').then(r => r.kairos_settings)`;
   await evaluate(ext, `(() => { document.getElementById('tab-youtube').click();
     const row = [...document.querySelectorAll('#panel-youtube .toggle-row')].find(r => /^Comments/.test(r.querySelector('label').textContent));
-    const input = row.querySelector('input[type=checkbox]'); input.checked = false; input.dispatchEvent(new Event('change')); return true; })()`);
-  check('unlocked edits apply immediately', !!await waitFor(ext, `${getS}.then(s => s.siteOverrides.youtube?.toggles.hideComments === false)`));
+    const input = row.querySelector('input[type=checkbox]'); input.checked = true; input.dispatchEvent(new Event('change')); return true; })()`);
+  check('unlocked edits apply immediately', !!await waitFor(ext, `${getS}.then(s => s.siteOverrides.youtube?.toggles.hideComments === true)`));
 
   // Concurrent page edits share a storage lock with the background picker.
   const other = (await send('browsingContext.create', { type: 'tab' })).context;
@@ -226,7 +226,7 @@ async function urlOf(context) {
   await expectNav('https://www.tiktok.com/', /blocked\.html\?reason=foryou&site=tiktok/, 'TikTok For You is blocked');
   await expectNav('https://www.instagram.com/explore/', /reason=explore&site=instagram/, 'Instagram Explore is blocked');
   await expectNav('https://www.instagram.com/reel/Cabc123/', /instagram\.com\/p\/Cabc123\//, 'Instagram reel opens as a post');
-  await expectNav('https://www.youtube.com/shorts/abc123', /reason=shorts&site=youtube/, 'YouTube Shorts are blocked by Default');
+  await expectNav('https://www.youtube.com/shorts/abc123', /youtube\.com\/watch\?v=abc123/, 'YouTube Shorts open in the normal player by Default');
   await expectNav('https://www.reddit.com/r/popular/', /reason=popular&site=reddit/, 'Reddit r/popular is blocked');
   await expectNav('https://www.facebook.com/watch/', /reason=watch&site=facebook/, 'Facebook Watch feed is blocked');
   check('blocked page: title and a way back to the site', /Watch|video/i.test(await waitFor(web, `document.getElementById('title').textContent`))

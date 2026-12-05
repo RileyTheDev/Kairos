@@ -175,7 +175,7 @@
     features,
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
-      default: [...FOCUS, 'hidePostBox', 'hideMarketplaceFeed', 'hideLeftNav'],
+      default: [...FOCUS, 'hidePostBox', 'hideMarketplaceFeed', 'hideLeftNav', 'hideNotifications'],
     },
   });
 })(globalThis.Kairos);

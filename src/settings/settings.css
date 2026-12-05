@@ -208,6 +208,7 @@ dialog .stack { max-width: none; margin: 0; }
 /* ── Tour ─────────────────────────────────────────────── */
 
 dialog.tour { width: min(540px, 92vw); padding: 28px; }
+dialog.tour:focus, dialog.tour:focus-visible { outline: none; }
 .tour h2 { font-size: 1.375rem; margin-bottom: 10px; }
 .tour p { color: var(--color-text-secondary); }
 .motto { font: 600 0.75rem var(--font-primary); color: var(--color-text-tertiary); letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 8px; }

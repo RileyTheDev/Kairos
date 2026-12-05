@@ -28,7 +28,8 @@ test('Default is strict with no time limit', () => {
   const cfg = U.getEffectiveConfig(onboarded(), 'youtube');
   assert.equal(cfg.presetName, 'Default');
   assert.equal(cfg.toggles.hideRecommendedFeed, true);
-  assert.equal(cfg.toggles.hideComments, true);
+  assert.equal(cfg.toggles.hideUpNext, true);
+  assert.equal(cfg.toggles.hideComments, false);
   assert.equal(cfg.toggles.blockSite, false);
   assert.equal(cfg.timeLimit.enabled, false);
 });
@@ -52,18 +53,18 @@ test('effective config applies preset then overrides', () => {
   let s = onboarded();
   const before = U.getEffectiveConfig(s, 'youtube');
   assert.equal(before.toggles.hideRecommendedFeed, true);
-  assert.equal(before.toggles.hideComments, true);
+  assert.equal(before.toggles.hideUpNext, true);
   assert.equal(before.modified, false);
 
-  s = U.setOverride(s, 'youtube', 'toggles', 'hideComments', false);
+  s = U.setOverride(s, 'youtube', 'toggles', 'hideUpNext', false);
   s = U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 45);
   const after = U.getEffectiveConfig(s, 'youtube');
-  assert.equal(after.toggles.hideComments, false);
+  assert.equal(after.toggles.hideUpNext, false);
   assert.equal(after.timeLimit.dailyMinutes, 45);
   assert.equal(after.modified, true);
 
   // Setting back to the preset value removes the override entirely.
-  s = U.setOverride(s, 'youtube', 'toggles', 'hideComments', true);
+  s = U.setOverride(s, 'youtube', 'toggles', 'hideUpNext', true);
   s = U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 60);
   assert.equal(U.getEffectiveConfig(s, 'youtube').modified, false);
   assert.deepEqual(s.siteOverrides, {});

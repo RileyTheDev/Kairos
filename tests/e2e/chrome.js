@@ -147,6 +147,7 @@ async function main() {
     document.getElementById('setup-confirm').value = 'grace123';
     document.getElementById('setup-form').requestSubmit(); return true; })()`);
   check('introduction opens', await waitFor(ext, `document.getElementById('tour-dialog').open`));
+  check('introduction opens without a focus ring on its buttons', await evaluate(ext, `document.activeElement.id === 'tour-dialog' && !document.querySelector('#tour-dialog button:focus-visible')`));
   await evaluate(ext, `(() => { const n = document.getElementById('tour-next'); n.click(); n.click(); document.getElementById('tour-analytics').checked = true; n.click(); n.click(); return true; })()`);
   const s = await waitFor(ext, `${getS}.then(s => s.tourComplete && s)`);
   check('protection on, password hashed', !!s && s.enabled && /^pbkdf2\$/.test(s.passwordHash));
@@ -167,11 +168,45 @@ async function main() {
   const usage = await waitFor(ext, `(() => { const p = [...document.querySelectorAll('#panel-youtube .usage p')][0]; return p && /^Today:/.test(p.textContent) && p.textContent; })()`);
   check('settings get answers from the background (getStatus)', !!usage, usage);
 
+  // Flipping a switch must not scroll the page back to the top. Chrome and Edge
+  // return stored settings with their keys sorted, which made the settings page
+  // mistake its own save for an outside change and re-render at the top.
+  const click = async (expr) => {
+    const p = await evaluate(ext, `(() => { const r = (${expr}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 }, ext.sessionId);
+    }
+  };
+  await evaluate(ext, `document.getElementById('tab-linkedin').click(); true`);
+  await sleep(300);
+  await evaluate(ext, 'window.scrollTo(0, 900); true');
+  const linkedinY = [];
+  for (let n = 0; n < 3; n++) {
+    await click(`[...document.querySelectorAll('#panel-linkedin label.switch')].filter(n => { const r = n.getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight - 60; })[${n}]`);
+    await sleep(800);
+    linkedinY.push(await evaluate(ext, 'window.scrollY'));
+  }
+  check('settings: LinkedIn keeps its scroll position over three switches', linkedinY.every(y => y === 900), linkedinY.join(', '));
+
+  // A switch near the middle of a long panel: the YouTube panel's, then General's weekly summary.
+  for (const [id, pick] of [['youtube', `[...document.querySelectorAll('#panel-youtube label.switch')][12]`], ['general', `document.getElementById('weekly-report').closest('label')`]]) {
+    await evaluate(ext, `document.getElementById('tab-${id}').click(); true`);
+    await sleep(300);
+    const at = await evaluate(ext, `(() => {
+      const sw = ${pick};
+      sw.scrollIntoView({ block: 'center' });
+      return { scrollY: window.scrollY }; })()`);
+    await click(pick);
+    await sleep(1500);
+    const after = await evaluate(ext, 'window.scrollY');
+    check(`settings: ${id} keeps its scroll position after a switch`, at.scrollY > 0 && Math.abs(after - at.scrollY) < 5, `${at.scrollY} → ${after}`);
+  }
+
   // Navigation rules (redirects happen before any request).
   const web = await openPage('about:blank');
   const nav = async (url, re, name) => { await navigate(web, url); const now = await expectUrl(web, re); check(name, re.test(now), now); };
   await nav('https://www.tiktok.com/', /blocked\.html\?reason=foryou&site=tiktok/, 'TikTok For You is blocked');
-  await nav('https://www.youtube.com/shorts/abc123', /reason=shorts&site=youtube/, 'YouTube Shorts are blocked by Default');
+  await nav('https://www.youtube.com/shorts/abc123', /youtube\.com\/watch\?v=abc123/, 'YouTube Shorts open in the normal player by Default');
   await nav('https://www.instagram.com/reel/Cabc123/', /instagram\.com\/p\/Cabc123\//, 'Instagram reel opens as a post');
   await nav('https://www.reddit.com/r/popular/', /reason=popular&site=reddit/, 'Reddit r/popular is blocked');
   check('blocked page renders', /blocked/i.test(await waitFor(web, `document.getElementById('title') && document.getElementById('title').textContent`) || ''));
@@ -226,8 +261,8 @@ async function main() {
   await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
   await evaluate(ext, `(() => { document.getElementById('tab-youtube').click();
     const row = [...document.querySelectorAll('#panel-youtube .toggle-row')].find(r => /^Comments/.test(r.querySelector('label').textContent));
-    const input = row.querySelector('input[type=checkbox]'); input.checked = false; input.dispatchEvent(new Event('change')); return true; })()`);
-  check('unlocked edits apply immediately', !!await waitFor(ext, `${getS}.then(s => s.siteOverrides.youtube?.toggles.hideComments === false)`));
+    const input = row.querySelector('input[type=checkbox]'); input.checked = true; input.dispatchEvent(new Event('change')); return true; })()`);
+  check('unlocked edits apply immediately', !!await waitFor(ext, `${getS}.then(s => s.siteOverrides.youtube?.toggles.hideComments === true)`));
 
   // Exercise the phone grid with browser-generated touch events.
   await send('Page.bringToFront', {}, ext.sessionId);

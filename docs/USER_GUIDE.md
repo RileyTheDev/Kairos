@@ -41,7 +41,7 @@ Hiding happens with CSS before the page draws; a small "Feed hidden by Kairos." 
 - **Threads** — feed, suggestions, activity.
 - **Snapchat** — Spotlight and Discover.
 - **Twitch** — the autoplaying front-page stream, front-page recommendations, recommended channels (followed channels stay), Browse, chat.
-- **Bluesky** — Discover and other algorithmic feeds (the Following feed is selected), the feed directory, like/repost counts.
+- **Bluesky** — the home feed (Following included), Discover and other algorithmic feeds (the Following feed is selected if you keep it), the "Trending" box, the feed directory, like/repost counts.
 
 Every site also has **Block this site completely**.
 

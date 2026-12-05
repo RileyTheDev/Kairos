@@ -39,3 +39,6 @@ Feedback.md
 
 # Local test records and tool output
 outputs/
+
+# Personal settings exports
+kairos-settings*.json

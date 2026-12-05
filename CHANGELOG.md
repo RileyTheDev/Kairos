@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Development began on November 28, 2026. 0.5.1 is the first public release. Earlier versions were development milestones that were never published; their dates are when the work was done.
 
+## [0.5.2] - 2026-12-05
+
+### Added
+- **Bluesky: hide the home feed**, Following included, with the "Feed hidden by Kairos." notice. On in Default.
+- **Bluesky: hide the "Trending" box** in the side column. On in Default.
+
+### Changed
+- **YouTube Default:** Shorts open in the normal player instead of being blocked. Comments, live chat, channel info, the Shorts button, Shorts in search, the Community tab and the miniplayer are no longer hidden.
+- **Facebook Default:** the notifications button is now hidden.
+
+### Fixed
+- **Bluesky: the feed wasn't hidden.** Signed in, Bluesky opens on your Following feed, which Kairos left alone, and there was no option to hide it. Discover is now hidden with the same notice as other sites, instead of leaving a blank page.
+- **Chrome and Edge: the settings page no longer jumps back to the top when you flip a switch.** Chrome and Edge return saved settings with their keys in alphabetical order, so the settings page mistook its own save for a change made elsewhere, redrew every panel and scrolled to the top. It happened on every page, from the second change on. Firefox wasn't affected. Redrawing a panel now keeps your place; only opening a different panel starts at the top.
+- The General page's line listing the sites with their own changes now updates when you open General, instead of only after a change made on General itself.
+- The introduction no longer opens with a focus outline around its Next button. After pressing Enter to create the password, the outline stayed on Next and Begin for the whole introduction. Moving through it with Tab still shows the outline.
+
 ## [0.5.1] - 2026-12-05
 
 First public release, for Firefox, Chrome and Edge.
@@ -153,4 +169,5 @@ Not published. The first prototype: a YouTube-only filter, built in a day.
 - Licensed under Mozilla Public License 2.0
 - AI-assisted development (Qwen)
 
+[0.5.2]: https://github.com/RileyTheDev/Kairos/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/RileyTheDev/Kairos/releases/tag/v0.5.1

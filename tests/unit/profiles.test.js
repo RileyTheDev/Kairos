@@ -83,9 +83,9 @@ const on = (siteId, toggles = {}) =>
   U.getEffectiveConfig(U.normalizeSettings({ enabled: true, onboardingComplete: true, siteOverrides: Object.keys(toggles).length ? { [siteId]: { toggles } } : {} }), siteId);
 const nav = (url, cfg) => U.matchNavigation(url, cfg, U.findProfileForUrl(url));
 
-test('YouTube Shorts: blocked by Default, or opened in the normal player', () => {
-  assert.equal(nav('https://www.youtube.com/shorts/abc123', on('youtube')).action, 'block');
-  assert.deepEqual(nav('https://www.youtube.com/shorts/abc123', on('youtube', { blockShorts: false, redirectShorts: true })), { action: 'redirect', url: 'https://www.youtube.com/watch?v=abc123' });
+test('YouTube Shorts: opened in the normal player by Default, or blocked', () => {
+  assert.deepEqual(nav('https://www.youtube.com/shorts/abc123', on('youtube')), { action: 'redirect', url: 'https://www.youtube.com/watch?v=abc123' });
+  assert.equal(nav('https://www.youtube.com/shorts/abc123', on('youtube', { blockShorts: true })).action, 'block');
   assert.equal(nav('https://www.youtube.com/watch?v=abc', on('youtube')), null);
 });
 

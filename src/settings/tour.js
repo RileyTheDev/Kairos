@@ -14,6 +14,9 @@ export function startTour() {
   $('tour-analytics').checked = state.settings.analytics.enabled;
   showTourStep();
   $('tour-dialog').showModal();
+  // Focus the dialog, not its first button: after pressing Enter to create the
+  // password, a focused button would show the keyboard focus ring throughout.
+  $('tour-dialog').focus();
 }
 
 function showTourStep() {

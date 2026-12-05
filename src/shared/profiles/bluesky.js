@@ -1,14 +1,22 @@
 /**
  * Bluesky profile. Bluesky's web app uses data-testid attributes.
  * "Discover" and other custom feeds are algorithmic; "Following" is
- * chronological, so Focus Mode keeps Following and hides custom feeds
- * (src/content/bluesky/bluesky.js switches to Following when available).
+ * chronological. hideDiscoverFeeds hides the custom feeds and selects
+ * Following (src/content/bluesky/bluesky.js); hideHomeFeed hides every
+ * home feed, Following included.
+ *
+ * A feed page and its list span the whole window; the posts sit in a
+ * centred column inside the list. The column keeps its place and shows the
+ * "Feed hidden" notice, and its contents are hidden.
  */
 
 'use strict';
 
 (function (U) {
   const HOME = 'html[data-kairos-page="home"]';
+  // The trending.bsky.app account, whose feeds the "Trending" box links to.
+  const TRENDING = 'a[href*="/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/"]';
+  const column = page => `${HOME} [data-testid="homeScreen"] [data-testid${page}] [data-testid$="-feed-flatlist"] > div:has([data-testid^="feedItem-"])`;
 
   const features = {
     hideDiscoverFeeds: {
@@ -17,11 +25,25 @@
       category: 'feed',
       behavior: true,
       selectors: [
-        `${HOME} [data-testid="homeScreen"] [data-testid="customFeedPage"]`,
+        `${column('="customFeedPage"')} > *`,
         '[data-testid="homeScreenFeedTabs-Discover"]',
         '[data-testid^="homeScreenFeedTabs-Feeds"]',
         '[data-testid="homeScreenFeedTabs-Popular With Friends"]',
       ],
+      css: U.feedNotice(column('="customFeedPage"')),
+    },
+    hideHomeFeed: {
+      label: 'Home feed',
+      description: 'Every feed on the home screen, Following included. Search, profiles and notifications still work.',
+      category: 'feed',
+      selectors: [`${column('$="FeedPage"')} > *`],
+      css: U.feedNotice(column('$="FeedPage"')),
+    },
+    hideTrending: {
+      label: '"Trending" box',
+      category: 'nav',
+      selectors: [`div[style*="position: fixed"] > div:has(${TRENDING})`],
+      textRules: [{ texts: ['Trending'], container: 'div[style*="position: fixed"] > div' }],
     },
     blockFeedPages: {
       label: 'Block feed pages',
@@ -64,12 +86,12 @@
     ],
     categories: [
       { id: 'feed', label: 'Feeds' },
-      { id: 'nav', label: 'Menu' },
+      { id: 'nav', label: 'Menu & side column' },
     ],
     features,
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
-      default: [...FOCUS, 'hideMetrics', 'hideNotifications'],
+      default: [...FOCUS, 'hideHomeFeed', 'hideTrending', 'hideMetrics', 'hideNotifications'],
     },
   });
 })(globalThis.Kairos);

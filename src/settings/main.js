@@ -113,7 +113,11 @@ $('tab-bar').addEventListener('keydown', (e) => {
   list[next].click();
 });
 
+let shownTab = null;
+
 export function selectTab(id) {
+  const changed = shownTab !== id;
+  shownTab = id;
   state.activeTab = id;
   for (const t of tabs()) {
     if (t.group) continue;
@@ -127,7 +131,8 @@ export function selectTab(id) {
     }
   }
   if (id === 'insights') renderInsights();
-  window.scrollTo(0, 0);
+  if (id === 'general' && changed) renderGeneral(); // its "sites with their own changes" line follows edits made elsewhere
+  if (changed) window.scrollTo(0, 0); // a re-render of the same panel keeps its place
   try { history.replaceState(null, '', '#' + id); } catch { /* not important */ }
 }
 
@@ -167,12 +172,23 @@ async function init() {
   }
 }
 
+/**
+ * JSON with object keys sorted. Chrome and Edge hand settings back from
+ * storage with their keys in alphabetical order, so a plain JSON.stringify
+ * comparison saw our own save as a change made elsewhere.
+ */
+function canonical(value) {
+  return JSON.stringify(value, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]]))
+    : v));
+}
+
 // Keep in sync if settings change elsewhere (the popup's "Turn on", rules saved by the picker).
 browser.storage.onChanged.addListener(async (changes, area) => {
   if (area === 'session' && changes[STORAGE_KEYS.SESSION] && !changes[STORAGE_KEYS.SESSION].newValue?.unlocked && !$('settings-screen').hidden) showLock();
   if (area !== 'local' || !changes[STORAGE_KEYS.SETTINGS]) return;
   const incoming = U.normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue);
-  if (JSON.stringify(incoming) === JSON.stringify(state.settings)) return;
+  if (canonical(incoming) === canonical(state.settings)) return;
   state.settings = incoming;
   if (!state.settings.onboardingComplete) return showSetup();
   if (!$('settings-screen').hidden) renderAll();
