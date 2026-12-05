@@ -1,0 +1,10 @@
+body { background: var(--color-bg-primary); color: var(--color-text-primary); font: 14px/1.5 var(--font-primary); max-width: 960px; margin: 0 auto; padding: 24px; }
+h1, h2 { font-family: var(--font-primary); letter-spacing: -0.015em; }
+h2 { margin-top: 32px; border-bottom: 1px solid var(--color-border); padding-bottom: 4px; }
+pre { background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 12px; overflow: auto; font: 12px var(--font-mono); }
+code { background: var(--color-bg-tertiary); padding: 1px 4px; border-radius: var(--radius-sm); }
+.muted { color: var(--color-text-secondary); }
+button { font: inherit; padding: 6px 14px; border-radius: var(--radius-md); border: 1px solid var(--color-primary); background: var(--color-primary); color: var(--color-text-on-primary); cursor: pointer; margin-right: 12px; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0 24px; font-size: 13px; }
+td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+.ok { color: var(--color-success); } .none { color: var(--color-text-tertiary); } .bad { color: var(--color-danger); }

@@ -1,0 +1,83 @@
+/*
+ * Kairos — design tokens
+ *
+ * Minimal and mostly neutral: near-black surfaces, gray text, white for the
+ * main action. One accent — oxblood — and only for state:
+ * the focus ring, a blocked site, blocking or a limit reached, and
+ * destructive actions. Switches and charts are gray: the Default preset
+ * turns most switches on, and a page of oxblood switches would be loud. Every extension page links this
+ * file; in-page UI (src/content/tracker.js, picker.js) mirrors these values.
+ */
+
+/* Inter (SIL Open Font License, see fonts/OFL.txt), bundled so no page ever loads a web font. */
+@font-face {
+  font-family: 'Inter MM';
+  src: url('fonts/inter-latin-wght.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --color-bg-primary: #0b0b0b;    /* page */
+  --color-bg-secondary: #131313;  /* cards, dialogs */
+  --color-bg-tertiary: #1b1b1b;   /* inputs, buttons, subtle fills */
+  --color-selected: rgba(255, 255, 255, 0.07);
+
+  /* Text (15.9 / 7.1 / 4.0 : 1 on cards) */
+  --color-text-primary: #ededed;
+  --color-text-secondary: #a0a0a0;
+  --color-text-tertiary: #757575;
+
+  /* Borders */
+  --color-border: #232323;
+  --color-border-hover: #363636;
+
+  /* Main action: white on dark. */
+  --color-primary: #ededed;
+  --color-primary-hover: #ffffff;
+  --color-primary-active: #d0d0d0;
+  --color-text-on-primary: #0b0b0b;
+
+  /* The one accent: oxblood. Fills use the base; text and lines on dark use --color-accent-text. */
+  --color-accent: #9b2335;
+  --color-accent-hover: #b02b40;
+  --color-accent-text: #e0707e;
+  --color-accent-bg: rgba(155, 35, 53, 0.16);
+  --color-focus: var(--color-accent-text);
+
+  /* Switches that are on (set to var(--color-accent) for oxblood switches). */
+  --color-switch-on: #d4d4d4;
+
+  /* Marks: blocked half-hours, chart bars. */
+  --color-mark: #d4d4d4;
+  --color-mark-hover: #ededed;
+  --color-chart: #8a8a8a;
+  --color-chart-strong: #e0e0e0;
+
+  /* States */
+  --color-success: var(--color-text-primary);
+  --color-warning: var(--color-accent-text);
+  --color-danger: var(--color-accent-text);
+
+  /* Shadows */
+  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* Type */
+  --font-primary: 'Inter MM', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, Consolas, monospace;
+}
+
+body { font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased; }
+
+::selection { background: #3a3a3a; color: var(--color-text-primary); }

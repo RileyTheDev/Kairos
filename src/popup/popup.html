@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kairos</title>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <img src="../../icons/icon.svg" alt="" class="logo">
+    <h1>Kairos</h1>
+    <span id="status-badge" class="badge">…</span>
+  </header>
+
+  <div id="setup-needed" class="message" hidden>
+    <p>Finish setting up Kairos to start.</p>
+  </div>
+
+  <div id="disabled" class="message" hidden>
+    <p>Protection is off. Nothing is being filtered.</p>
+    <button id="enable-btn" class="btn btn-primary">Turn on</button>
+  </div>
+
+  <section id="current" class="current" hidden>
+    <div class="site-top">
+      <span id="current-name" class="site-name"></span>
+      <span id="current-preset" class="site-preset"></span>
+    </div>
+    <div id="current-time" class="site-time" hidden></div>
+    <div id="current-bar" class="bar" hidden><span></span></div>
+    <div class="current-actions">
+      <button id="pick-btn" class="btn" hidden>Hide an element on this page</button>
+      <button id="add-site-btn" class="btn" hidden>Manage this site</button>
+    </div>
+    <p id="current-msg" class="small" hidden></p>
+  </section>
+
+  <section id="budget" class="budget" hidden>
+    <div class="site-top"><span class="site-name">Daily budget</span><span id="budget-time" class="site-preset"></span></div>
+    <div id="budget-bar" class="bar"><span></span></div>
+  </section>
+
+  <section id="today" class="today" hidden>
+    <div class="today-head"><span>Today</span><span id="today-total"></span></div>
+    <ul id="sites" class="sites"></ul>
+  </section>
+
+
+  <footer class="footer">
+    <span class="motto">Time is a gift. Steward it well.</span>
+    <button id="open-settings" class="btn">Settings</button>
+  </footer>
+
+  <script src="../shared/compat.js"></script>
+  <script src="../shared/core.js"></script>
+  <script src="../shared/boot.js" data-module="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kairos</title>
+  <link rel="icon" href="../../icons/icon48.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="blocked.css">
+</head>
+<body>
+  <main class="card">
+    <img src="../../icons/icon.svg" alt="" class="logo">
+    <p class="motto">Kairos</p>
+    <h1 id="title">Blocked</h1>
+    <p id="detail" class="detail" hidden></p>
+    <blockquote id="words" hidden><span id="words-text"></span><cite id="words-ref"></cite></blockquote>
+    <div class="actions">
+      <a id="return-link" class="button primary" hidden></a>
+      <button id="continue-btn" class="primary" hidden disabled></button>
+      <button id="back-btn" class="primary" hidden>Go back</button>
+      <button id="grace-btn" hidden></button>
+      <p id="grace-note" class="small" hidden></p>
+    </div>
+  </main>
+  <script src="../shared/compat.js"></script>
+  <script src="../shared/core.js"></script>
+  <script src="../shared/boot.js" data-module="blocked.js"></script>
+</body>
+</html>

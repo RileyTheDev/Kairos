@@ -1,0 +1,332 @@
+{
+  "manifest_version": 3,
+  "name": "Kairos",
+  "version": "0.5.1",
+  "description": "Time is a gift. Steward it well. Hide algorithmic feeds, Shorts and Reels, and set limits on social media.",
+  "permissions": [
+    "storage",
+    "webNavigation",
+    "notifications",
+    "alarms",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "*://youtube.com/*",
+    "*://*.youtube.com/*",
+    "*://facebook.com/*",
+    "*://*.facebook.com/*",
+    "*://instagram.com/*",
+    "*://*.instagram.com/*",
+    "*://x.com/*",
+    "*://*.x.com/*",
+    "*://twitter.com/*",
+    "*://*.twitter.com/*",
+    "*://reddit.com/*",
+    "*://*.reddit.com/*",
+    "*://tiktok.com/*",
+    "*://*.tiktok.com/*",
+    "*://pinterest.com/*",
+    "*://*.pinterest.com/*",
+    "*://pinterest.co.uk/*",
+    "*://*.pinterest.co.uk/*",
+    "*://pinterest.ca/*",
+    "*://*.pinterest.ca/*",
+    "*://pinterest.com.au/*",
+    "*://*.pinterest.com.au/*",
+    "*://pinterest.de/*",
+    "*://*.pinterest.de/*",
+    "*://pinterest.fr/*",
+    "*://*.pinterest.fr/*",
+    "*://pinterest.es/*",
+    "*://*.pinterest.es/*",
+    "*://pinterest.it/*",
+    "*://*.pinterest.it/*",
+    "*://pinterest.com.mx/*",
+    "*://*.pinterest.com.mx/*",
+    "*://pinterest.nz/*",
+    "*://*.pinterest.nz/*",
+    "*://pinterest.ie/*",
+    "*://*.pinterest.ie/*",
+    "*://linkedin.com/*",
+    "*://*.linkedin.com/*",
+    "*://threads.net/*",
+    "*://*.threads.net/*",
+    "*://threads.com/*",
+    "*://*.threads.com/*",
+    "*://snapchat.com/*",
+    "*://*.snapchat.com/*",
+    "*://twitch.tv/*",
+    "*://*.twitch.tv/*",
+    "*://bsky.app/*",
+    "*://*.bsky.app/*"
+  ],
+  "background": {
+    "scripts": [
+      "src/shared/compat.js",
+      "src/shared/core.js",
+      "src/shared/changes.js",
+      "src/shared/profiles/youtube.js",
+      "src/shared/profiles/facebook.js",
+      "src/shared/profiles/instagram.js",
+      "src/shared/profiles/twitter.js",
+      "src/shared/profiles/reddit.js",
+      "src/shared/profiles/tiktok.js",
+      "src/shared/profiles/pinterest.js",
+      "src/shared/profiles/linkedin.js",
+      "src/shared/profiles/threads.js",
+      "src/shared/profiles/snapchat.js",
+      "src/shared/profiles/twitch.js",
+      "src/shared/profiles/bluesky.js",
+      "src/background/background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://youtube.com/*",
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/youtube.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js",
+        "src/content/youtube/youtube.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://facebook.com/*",
+        "*://*.facebook.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/facebook.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js",
+        "src/content/facebook/facebook.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://instagram.com/*",
+        "*://*.instagram.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/instagram.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://x.com/*",
+        "*://*.x.com/*",
+        "*://twitter.com/*",
+        "*://*.twitter.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/twitter.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js",
+        "src/content/twitter/twitter.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://reddit.com/*",
+        "*://*.reddit.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/reddit.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://tiktok.com/*",
+        "*://*.tiktok.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/tiktok.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://pinterest.com/*",
+        "*://*.pinterest.com/*",
+        "*://pinterest.co.uk/*",
+        "*://*.pinterest.co.uk/*",
+        "*://pinterest.ca/*",
+        "*://*.pinterest.ca/*",
+        "*://pinterest.com.au/*",
+        "*://*.pinterest.com.au/*",
+        "*://pinterest.de/*",
+        "*://*.pinterest.de/*",
+        "*://pinterest.fr/*",
+        "*://*.pinterest.fr/*",
+        "*://pinterest.es/*",
+        "*://*.pinterest.es/*",
+        "*://pinterest.it/*",
+        "*://*.pinterest.it/*",
+        "*://pinterest.com.mx/*",
+        "*://*.pinterest.com.mx/*",
+        "*://pinterest.nz/*",
+        "*://*.pinterest.nz/*",
+        "*://pinterest.ie/*",
+        "*://*.pinterest.ie/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/pinterest.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://linkedin.com/*",
+        "*://*.linkedin.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/linkedin.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://threads.net/*",
+        "*://*.threads.net/*",
+        "*://threads.com/*",
+        "*://*.threads.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/threads.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://snapchat.com/*",
+        "*://*.snapchat.com/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/snapchat.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://twitch.tv/*",
+        "*://*.twitch.tv/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/twitch.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://bsky.app/*",
+        "*://*.bsky.app/*"
+      ],
+      "js": [
+        "src/shared/compat.js",
+        "src/shared/core.js",
+        "src/shared/profiles/bluesky.js",
+        "src/content/hide.js",
+        "src/content/text-hide.js",
+        "src/content/tracker.js",
+        "src/content/bluesky/bluesky.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_title": "Kairos",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "96": "icons/icon96.png"
+    }
+  },
+  "options_ui": {
+    "page": "src/settings/settings.html",
+    "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kairos@rileyeldridge.com",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      },
+      "strict_min_version": "128.0"
+    },
+    "gecko_android": {
+      "strict_min_version": "128.0"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "96": "icons/icon96.png",
+    "128": "icons/icon128.png"
+  },
+  "optional_host_permissions": [
+    "*://*/*"
+  ]
+}

@@ -1,0 +1,514 @@
+'use strict';
+
+/**
+ * Runs src/background/background.js against a fake WebExtension API and
+ * drives it the way Firefox would: navigations, heartbeats, messages,
+ * alarms. Each test gets a fresh background (fresh module + fake browser).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const U = require('./load');
+
+const SRC = fs.readFileSync(path.join(__dirname, '../../src/background/background.js'), 'utf8');
+const flush = () => new Promise(r => setTimeout(r, 20));
+// Objects made inside the VM have other prototypes; compare as plain data.
+const plain = x => JSON.parse(JSON.stringify(x));
+
+function event() {
+  const listeners = [];
+  return {
+    listeners,
+    addListener: f => listeners.push(f),
+    fire: (...args) => listeners.map(f => f(...args)),
+  };
+}
+
+function fakeBrowser(initial) {
+  const store = JSON.parse(JSON.stringify(initial || {}));
+  const session = {};
+  const onChanged = event();
+  const calls = { updates: [], notifications: [], registered: null, created: [], alarms: {}, alarmCreates: [], tabUrls: {} };
+  const browser = {
+    storage: {
+      local: {
+        async get(k) {
+          if (k === null) return JSON.parse(JSON.stringify(store));
+          const o = {};
+          for (const key of [].concat(k)) if (key in store) o[key] = JSON.parse(JSON.stringify(store[key]));
+          return o;
+        },
+        async set(o) {
+          const changes = {};
+          for (const [k, v] of Object.entries(o)) {
+            changes[k] = { oldValue: store[k], newValue: JSON.parse(JSON.stringify(v)) };
+            store[k] = JSON.parse(JSON.stringify(v));
+          }
+          onChanged.fire(changes, 'local');
+        },
+        async remove(keys) { for (const k of [].concat(keys)) delete store[k]; },
+      },
+      onChanged,
+      session: {
+        async remove(key) { delete session[key]; },
+        async get(k) { return { [k]: JSON.parse(JSON.stringify(session[k] === undefined ? null : session[k])) || undefined }; },
+        async set(o) { for (const [k, v] of Object.entries(o)) session[k] = JSON.parse(JSON.stringify(v)); },
+      },
+    },
+    runtime: {
+      getURL: p => 'moz-extension://id/' + p,
+      getBrowserInfo: async () => ({ name: 'Firefox' }),
+      onInstalled: event(),
+      onMessage: event(),
+      openOptionsPage() {},
+    },
+    webNavigation: { onBeforeNavigate: event(), onHistoryStateUpdated: event() },
+    tabs: {
+      update: (id, props) => { calls.updates.push({ id, ...props }); return Promise.resolve(); },
+      create: (props) => { calls.created.push(props); return Promise.resolve(); },
+      // What each tab shows before a navigation commits; unknown tabs are blank.
+      get: async id => ({ id, url: calls.tabUrls[id] }),
+      query: async () => [],
+      onRemoved: event(),
+    },
+    notifications: {
+      create: (id, opts) => { calls.notifications.push({ id, ...opts }); return Promise.resolve(id); },
+      onClicked: event(),
+    },
+    alarms: {
+      async get(name) { return calls.alarms[name]; },
+      create(name, info) { calls.alarms[name] = { name, ...info }; calls.alarmCreates.push(name); },
+      async clear(name) { delete calls.alarms[name]; return true; },
+      onAlarm: event(),
+    },
+    permissions: { contains: async () => true, remove: async () => true, onAdded: event(), onRemoved: event() },
+    scripting: {
+      executeScript: async () => [],
+      getRegisteredContentScripts: async () => (calls.registered ? [{ id: 'kairos-custom-sites' }] : []),
+      unregisterContentScripts: async () => { calls.registered = null; },
+      registerContentScripts: async (s) => { calls.registered = s; },
+    },
+  };
+  return { browser, store, session, calls };
+}
+
+/**
+ * A fresh background. With `clock`, the background sees a fake time that the
+ * test moves forward (clock.advance(ms)); otherwise it sees the real Date.
+ */
+function boot(initial, { clock, fake: existing } = {}) {
+  const fake = existing || fakeBrowser(initial);
+  let BgDate = Date;
+  if (clock) {
+    const RealDate = Date;
+    BgDate = class extends RealDate {
+      constructor(...a) { super(...(a.length ? a : [clock.now])); }
+      static now() { return clock.now; }
+    };
+  }
+  const context = vm.createContext({
+    browser: fake.browser, console: { log() {}, warn() {}, error: console.error },
+    setTimeout, clearTimeout, URL, URLSearchParams, Date: BgDate, Promise, JSON, Math, Map,
+    globalThis: undefined,
+  });
+  context.globalThis = context;
+  context.Kairos = U;
+  vm.runInContext(SRC, context, { filename: 'background.js' });
+  const msg = (message, sender = {}) => fake.browser.runtime.onMessage.listeners[0](message, sender);
+  const navigate = (url, tabId = 7) => fake.browser.webNavigation.onBeforeNavigate.fire({ url, tabId, frameId: 0 });
+  return { ...fake, msg, navigate };
+}
+
+/** A clock fixed at noon today, so a test that moves it forward never crosses midnight. */
+function noonClock() {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  return { now: d.getTime(), advance(ms) { this.now += ms; } };
+}
+
+const on = (extra = {}) => ({
+  [U.STORAGE_KEYS.SETTINGS]: U.normalizeSettings({ enabled: true, onboardingComplete: true, ...extra }),
+});
+
+test('does nothing until the user turns it on', async () => {
+  const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: U.normalizeSettings({}) });
+  bg.navigate('https://www.youtube.com/shorts/abc');
+  await flush();
+  assert.equal(bg.calls.updates.length, 0);
+});
+
+test('Shorts redirect and TikTok For You block on navigation', async () => {
+  const bg = boot(on({ siteOverrides: { youtube: { toggles: { blockShorts: false, redirectShorts: true } } } }));
+  bg.navigate('https://www.youtube.com/shorts/abc');
+  bg.navigate('https://www.tiktok.com/', 8);
+  bg.navigate('https://example.com/', 9);
+  await flush();
+  assert.deepEqual(bg.calls.updates.find(u => u.id === 7), { id: 7, url: 'https://www.youtube.com/watch?v=abc', loadReplace: false });
+  assert.match(bg.calls.updates.find(u => u.id === 8).url, /blocked\.html\?reason=foryou&site=tiktok$/);
+  assert.equal(bg.calls.updates.length, 2);
+});
+
+test('subframes and non-http URLs are ignored', async () => {
+  const bg = boot(on());
+  bg.browser.webNavigation.onBeforeNavigate.fire({ url: 'https://www.tiktok.com/', tabId: 1, frameId: 3 });
+  bg.navigate('about:blank');
+  await flush();
+  assert.equal(bg.calls.updates.length, 0);
+});
+
+test('heartbeats count time, warn once, and hard-lock at the limit', async () => {
+  const timeLimit = { enabled: true, dailyMinutes: 15, lockBehavior: 'hard', warningMinutes: 5 };
+  let s = U.normalizeSettings({ enabled: true, onboardingComplete: true, siteOverrides: { reddit: { timeLimit } } });
+  const clock = noonClock();
+  const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: s }, { clock });
+  const tab = { id: 3, url: 'https://www.reddit.com/r/x/' };
+  const beat = async (seconds) => { clock.advance(seconds * 1000); return bg.msg({ type: 'heartbeat', siteId: 'reddit', seconds }, { tab }); };
+  // 15 min/day, warning at 5 min left, hard lock.
+  for (let i = 0; i < 10; i++) await beat(60);
+  let st = await beat(30);
+  assert.equal(st.state, 'warn');
+  assert.equal(bg.calls.notifications.length, 1);
+  for (let i = 0; i < 6; i++) st = await beat(60);
+  assert.equal(st.state, 'limit');
+  assert.equal(bg.calls.notifications.length, 1, 'warned only once');
+  assert.match(bg.calls.updates.at(-1).url, /reason=time&site=reddit&return=/);
+  assert.equal(bg.calls.updates.at(-1).loadReplace, true, 'the open page is replaced, not stacked on');
+  // New navigation to the site is blocked too.
+  bg.navigate('https://www.reddit.com/r/other/', 4);
+  await flush();
+  assert.equal(bg.calls.updates.at(-1).id, 4);
+  assert.match(bg.calls.updates.at(-1).url, /reason=time/);
+});
+
+test('usage history is recorded only when the user opted in', async () => {
+  const bg = boot(on());
+  await bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 40 }, { tab: { id: 1, url: 'https://www.youtube.com/' } });
+  await flush();
+  assert.equal(bg.store[U.STORAGE_KEYS.HISTORY], undefined);
+
+  const bg2 = boot(on({ analytics: { enabled: true } }));
+  await bg2.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 40 }, { tab: { id: 1, url: 'https://www.youtube.com/' } });
+  bg2.navigate('https://www.instagram.com/explore/');
+  await flush();
+  const day = bg2.store[U.STORAGE_KEYS.HISTORY].days[U.localDateKey(Date.now())];
+  assert.equal(day.sites.youtube, 40);
+  assert.equal(day.blocks, 1);
+});
+
+test('element picker rules are saved without a password, and only for managed sites', async () => {
+  const bg = boot(on());
+  const ok = await bg.msg({ type: 'addRule', selector: '#trending', label: 'Trending' }, { tab: { id: 1, url: 'https://www.youtube.com/' } });
+  assert.equal(ok.ok, true);
+  assert.equal(bg.store[U.STORAGE_KEYS.SETTINGS].customRules.youtube[0].selector, '#trending');
+  const no = await bg.msg({ type: 'addRule', selector: '#x', label: 'x' }, { tab: { id: 1, url: 'https://example.com/' } });
+  assert.equal(no.ok, false);
+});
+
+test('resetTime requires an unlocked settings session', async () => {
+  const bg = boot(on());
+  assert.deepEqual(plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' })), { ok: false, error: 'locked' });
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [7] };
+  assert.deepEqual(plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' })), { ok: true });
+});
+
+test('settings access expires after five idle minutes and ignores unrelated tab closures', async () => {
+  const clock = noonClock();
+  const bg = boot(on(), { clock });
+  const key = U.STORAGE_KEYS.SESSION;
+  bg.session[key] = { unlocked: true, timestamp: clock.now, tabs: [7] };
+  await Promise.all(bg.browser.tabs.onRemoved.fire(8));
+  clock.advance(299999);
+  const reset = () => bg.msg({ type: 'resetTime', siteId: 'youtube' });
+  assert.equal((await reset()).ok, true);
+  clock.advance(1);
+  assert.equal((await reset()).ok, false);
+  await Promise.all(bg.browser.tabs.onRemoved.fire(7));
+  assert.equal(bg.session[key], undefined);
+});
+
+test('custom sites get content scripts and can be blocked', async () => {
+  let s = U.normalizeSettings({ enabled: true, onboardingComplete: true });
+  s = U.addCustomSite(s, 'Kick', 'kick.com').settings;
+  s = U.setOverride(s, 'site-kick-com', 'toggles', 'blockSite', true);
+  const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: s });
+  await flush();
+  assert.deepEqual(plain(bg.calls.registered[0].matches), ['*://kick.com/*', '*://*.kick.com/*']);
+  assert.ok(bg.calls.registered[0].js.includes('/src/content/hide.js'));
+  bg.navigate('https://kick.com/somebody');
+  await flush();
+  assert.match(bg.calls.updates[0].url, /reason=site&site=site-kick-com/);
+});
+
+test('checkTab enforces blocks on a tab that was already open', async () => {
+  let s = U.normalizeSettings({ enabled: true, onboardingComplete: true });
+  s = U.setOverride(s, 'linkedin', 'toggles', 'blockSite', true);
+  const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: s });
+  const res = await bg.msg({ type: 'checkTab' }, { tab: { id: 5, url: 'https://www.linkedin.com/feed/' } });
+  assert.deepEqual(plain(res), { action: 'block', reason: 'site' });
+  assert.equal(bg.calls.updates[0].id, 5);
+});
+
+test('weekly report fires once on Sunday evening, only with history on', async () => {
+  const RealDate = Date;
+  const sunday = new RealDate(2026, 5, 14, 19, 0, 0).getTime(); // a Sunday, 7pm
+  global.Date = class extends RealDate {
+    constructor(...a) { super(...(a.length ? a : [sunday])); }
+    static now() { return sunday; }
+  };
+  try {
+    const bg = boot(on({ analytics: { enabled: true, weeklyReport: true } }));
+    bg.store[U.STORAGE_KEYS.HISTORY] = U.recordHistory(undefined, 'youtube', 60, sunday);
+    const fire = () => Promise.all(bg.browser.alarms.onAlarm.fire({ name: 'kairos-weekly' }));
+    await fire();
+    await fire();
+    const weekly = bg.calls.notifications.filter(n => n.id === 'kairos-weekly');
+    assert.equal(weekly.length, 1);
+    assert.match(weekly[0].message, /^1 min on managed sites in the last 7 days\.$/);
+
+    const off = boot(on({ analytics: { enabled: false } }));
+    await Promise.all(off.browser.alarms.onAlarm.fire({ name: 'kairos-weekly' }));
+    assert.equal(off.calls.notifications.length, 0);
+  } finally {
+    global.Date = RealDate;
+  }
+});
+
+test('blocked hours block every managed site, before any other rule', async () => {
+  const all = Array.from({ length: 7 }, () => '1'.repeat(48));
+  const bg = boot(on({ schedules: [{ enabled: true, slots: all, scope: { mode: 'except', sites: ['reddit'] } }] }));
+  bg.navigate('https://www.youtube.com/watch?v=x', 1);
+  bg.navigate('https://www.reddit.com/r/x/', 2);
+  bg.navigate('https://example.com/', 3);
+  await flush();
+  assert.equal(bg.calls.updates.length, 1);
+  assert.equal(bg.calls.updates[0].id, 1);
+  assert.match(bg.calls.updates[0].url, /reason=schedule&site=youtube&return=/);
+});
+
+test('alarms are created once, not reset every time the background wakes', async () => {
+  const first = boot(on());
+  await flush();
+  assert.deepEqual([...first.calls.alarmCreates].sort(), ['kairos-schedule', 'kairos-weekly']);
+  // Firefox runs the script again on the next wake; the alarms already exist.
+  const again = boot(undefined, { fake: first });
+  await flush();
+  assert.equal(again.calls.alarmCreates.length, 2, 'no alarm was replaced');
+});
+
+test('two tabs of one site counting at once count the time once', async () => {
+  const clock = noonClock();
+  const timeLimit = { enabled: true, dailyMinutes: 60 };
+  const bg = boot(on({ siteOverrides: { youtube: { timeLimit } } }), { clock });
+  const a = { id: 1, url: 'https://www.youtube.com/watch?v=music' };
+  const b = { id: 2, url: 'https://www.youtube.com/results?search_query=x' };
+  // 45 s of wall time; each tab reports 15 s every 15 s.
+  for (let i = 0; i < 3; i++) {
+    clock.advance(14000);
+    await bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, { tab: a });
+    clock.advance(1000);
+    await bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, { tab: b });
+  }
+  const used = bg.store[U.STORAGE_KEYS.TIME].sites.youtube.seconds;
+  assert.ok(used >= 45 && used <= 51, `counted ${used} s for 45 s of wall time`);
+});
+
+test('a page already open is replaced by the blocked page; a new navigation is not', async () => {
+  let s = U.normalizeSettings({ enabled: true, onboardingComplete: true });
+  s = U.setOverride(s, 'linkedin', 'toggles', 'blockSite', true);
+  const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: s });
+  await bg.msg({ type: 'checkTab' }, { tab: { id: 5, url: 'https://www.linkedin.com/feed/' } });
+  bg.navigate('https://www.linkedin.com/in/someone/', 6);
+  bg.browser.webNavigation.onHistoryStateUpdated.fire({ url: 'https://www.linkedin.com/jobs/', tabId: 8, frameId: 0 });
+  await flush();
+  const byTab = Object.fromEntries(bg.calls.updates.map(u => [u.id, u.loadReplace]));
+  assert.deepEqual(byTab, { 5: true, 6: false, 8: true });
+});
+
+test('upgrading cancels old delayed edits and resets without changing active settings', async () => {
+  const initial = on();
+  Object.assign(initial[U.STORAGE_KEYS.SETTINGS], { loosenDelayMinutes: 60, pending: [{ change: { type: 'reset' }, applyAt: 0 }] });
+  const bg = boot(initial);
+  await flush();
+  const saved = bg.store[U.STORAGE_KEYS.SETTINGS];
+  assert.equal(saved.enabled, true);
+  assert.equal(saved.onboardingComplete, true);
+  assert.ok(!('pending' in saved) && !('loosenDelayMinutes' in saved));
+});
+
+test('a pause before opening: only at the start of a visit, and only once it has elapsed', async () => {
+  const clock = noonClock();
+  const bg = boot(on({ siteOverrides: { reddit: { interventions: { entryPauseSeconds: 10 } } } }), { clock });
+  const tab = { id: 7, url: 'moz-extension://id/src/pages/blocked.html' };
+  bg.navigate('https://www.reddit.com/r/linux/');
+  await flush();
+  assert.match(bg.calls.updates[0].url, /reason=pause&site=reddit&return=https%3A%2F%2Fwww\.reddit\.com%2Fr%2Flinux%2F/);
+  assert.equal(bg.calls.updates[0].loadReplace, false);
+
+  clock.advance(4000);
+  assert.equal((await bg.msg({ type: 'grantPass', siteId: 'reddit' }, { tab })).ok, false, 'too early');
+  clock.advance(6000);
+  const pass = await bg.msg({ type: 'grantPass', siteId: 'reddit' }, { tab });
+  assert.equal(JSON.stringify(pass), JSON.stringify({ ok: true, url: 'https://www.reddit.com/r/linux/' }));
+  assert.equal((await bg.msg({ type: 'grantPass', siteId: 'reddit' }, { tab })).ok, false, 'a pass is used once');
+
+  // The visit is under way: moving around, other tabs, a reload — no pause.
+  bg.navigate('https://www.reddit.com/r/linux/');
+  bg.navigate('https://www.reddit.com/r/firefox/', 8);
+  await bg.msg({ type: 'checkTab' }, { tab: { id: 9, url: 'https://www.reddit.com/' } });
+  await flush();
+  assert.equal(bg.calls.updates.length, 1);
+
+  // Heartbeats keep it going; 10 minutes without activity starts a new visit.
+  clock.advance(9 * 60000);
+  await bg.msg({ type: 'heartbeat', siteId: 'reddit', seconds: 15 }, { tab: { id: 8, url: 'https://www.reddit.com/r/firefox/' } });
+  clock.advance(9 * 60000);
+  bg.navigate('https://www.reddit.com/r/linux/');
+  await flush();
+  assert.equal(bg.calls.updates.length, 1, 'still the same visit');
+  clock.advance(11 * 60000);
+  bg.navigate('https://www.reddit.com/r/linux/');
+  await flush();
+  assert.equal(bg.calls.updates.length, 2, 'a new visit pauses again');
+  assert.match(bg.calls.updates[1].url, /reason=pause/);
+
+  // Sites without a pause are never paused.
+  bg.navigate('https://www.youtube.com/results?search_query=x');
+  await flush();
+  assert.equal(bg.calls.updates.length, 2);
+});
+
+test('a pass is only for the tab that was paused', async () => {
+  const clock = noonClock();
+  const bg = boot(on({ siteOverrides: { reddit: { interventions: { entryPauseSeconds: 5 } } } }), { clock });
+  bg.navigate('https://www.reddit.com/', 7);
+  await flush();
+  clock.advance(6000);
+  assert.equal((await bg.msg({ type: 'grantPass', siteId: 'reddit' }, { tab: { id: 99 } })).ok, false);
+  assert.equal((await bg.msg({ type: 'grantPass', siteId: 'youtube' }, { tab: { id: 7 } })).ok, false);
+  assert.equal((await bg.msg({ type: 'grantPass', siteId: 'reddit' }, { tab: { id: 7 } })).ok, true);
+});
+
+test('daily budget: two of its sites at once count once, and a hard budget blocks them all', async () => {
+  const clock = noonClock();
+  const bg = boot(on({ budget: { enabled: true, dailyMinutes: 1, lockBehavior: 'hard', scope: { mode: 'except', sites: ['twitch'] } } }), { clock });
+  const yt = { id: 1, url: 'https://www.youtube.com/watch?v=x' };
+  const rd = { id: 2, url: 'https://www.reddit.com/r/linux/' };
+  for (let i = 0; i < 2; i++) {
+    clock.advance(15000);
+    await bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, { tab: yt });
+    await bg.msg({ type: 'heartbeat', siteId: 'reddit', seconds: 15 }, { tab: rd });
+  }
+  const used = bg.store[U.STORAGE_KEYS.TIME].sites[U.BUDGET_ID].seconds;
+  assert.ok(used >= 30 && used <= 32, `30 s of wall time counted as ${used} s`);
+  assert.equal(bg.calls.updates.length, 0);
+
+  for (let i = 0; i < 3; i++) {
+    clock.advance(15000);
+    await bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, { tab: yt });
+  }
+  assert.match(bg.calls.updates.at(-1).url, /reason=budget&site=youtube/);
+  bg.navigate('https://www.reddit.com/', 5);
+  bg.navigate('https://www.twitch.tv/', 6);
+  await flush();
+  assert.ok(bg.calls.updates.some(u => u.id === 5 && /reason=budget&site=reddit/.test(u.url)), 'Reddit shares the budget');
+  assert.ok(!bg.calls.updates.some(u => u.id === 6), 'Twitch is left out');
+});
+
+test('visit limit: the visit after the last one allowed is blocked', async () => {
+  const clock = noonClock();
+  const bg = boot(on({ siteOverrides: { reddit: { interventions: { maxVisitsPerDay: 2 } } } }), { clock });
+  for (let i = 0; i < 2; i++) {
+    bg.navigate('https://www.reddit.com/');
+    await flush();
+    clock.advance(11 * 60000);
+  }
+  assert.equal(bg.calls.updates.length, 0, 'two visits allowed');
+  assert.equal(bg.store[U.STORAGE_KEYS.TIME].sites.reddit.visits, 2);
+  bg.navigate('https://www.reddit.com/');
+  await flush();
+  assert.match(bg.calls.updates[0].url, /reason=visits&site=reddit/);
+});
+
+test('Chrome and Edge: no loadReplace (unknown there); Android: no notifications API, everything else still works', async () => {
+  const fake = fakeBrowser(on({ siteOverrides: { reddit: { timeLimit: { enabled: true, dailyMinutes: 1, lockBehavior: 'hard', warningMinutes: 1 } } } }));
+  delete fake.browser.runtime.getBrowserInfo; // not Firefox
+  delete fake.browser.notifications; // Firefox for Android
+  const clock = noonClock();
+  const bg = boot(undefined, { clock, fake });
+  bg.navigate('https://www.tiktok.com/');
+  await flush();
+  assert.equal('loadReplace' in bg.calls.updates[0], false);
+  assert.match(bg.calls.updates[0].url, /reason=foryou/);
+  // The message handler was registered despite the missing API, and the low-time warning is skipped quietly.
+  for (let i = 0; i < 5; i++) {
+    clock.advance(15000);
+    await bg.msg({ type: 'heartbeat', siteId: 'reddit', seconds: 15 }, { tab: { id: 3, url: 'https://www.reddit.com/' } });
+  }
+  assert.match(bg.calls.updates.at(-1).url, /reason=time&site=reddit/);
+});
+
+test('a restarted background (Chrome stops idle service workers) still counts two tabs at once only once', async () => {
+  const clock = noonClock();
+  const limited = { siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 30, lockBehavior: 'soft', warningMinutes: 1 } } } };
+  const first = boot(on(limited), { clock });
+  const tab = id => ({ tab: { id, url: 'https://www.youtube.com/watch?v=' + id } });
+  clock.advance(15000);
+  await first.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, tab(1));
+  // The worker stops and starts again; the second tab reports for the same 15 s.
+  const second = boot(undefined, { clock, fake: first });
+  await second.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, tab(2));
+  const used = second.store[U.STORAGE_KEYS.TIME].sites.youtube.seconds;
+  assert.ok(used >= 15 && used <= 16, `15 s of wall time counted as ${used} s`);
+});
+
+test('simultaneous tabs and pause confirmations count as one visit', async () => {
+  for (const pause of [0, 5]) {
+    const clock = noonClock();
+    const bg = boot(on({ siteOverrides: { reddit: { interventions: { maxVisitsPerDay: 1, entryPauseSeconds: pause } } } }), { clock });
+    await bg.msg({ type: 'heartbeat', siteId: 'reddit', seconds: 0 }, { tab: { id: 1 } });
+    bg.navigate('https://www.reddit.com/r/linux/', 1);
+    bg.navigate('https://www.reddit.com/r/firefox/', 2);
+    await flush();
+    if (pause) {
+      assert.equal(bg.calls.updates.length, 2);
+      clock.advance(5000);
+      const passes = await Promise.all([1, 2].map(id => bg.msg({ type: 'grantPass', siteId: 'reddit' }, { tab: { id } })));
+      assert.ok(passes.every(p => p.ok));
+    }
+    assert.equal(bg.store[U.STORAGE_KEYS.TIME].sites.reddit.visits, 1);
+  }
+});
+
+test('overlapping tabs never manufacture extra budget seconds', async () => {
+  const clock = noonClock();
+  const bg = boot(on({ budget: { enabled: true } }), { clock });
+  for (let i = 0; i < 4; i++) {
+    clock.advance(15000);
+    await Promise.all(['reddit', 'youtube', 'twitch'].map(siteId => bg.msg({ type: 'heartbeat', siteId, seconds: 15 })));
+  }
+  assert.equal(bg.store[U.STORAGE_KEYS.TIME].sites[U.BUDGET_ID].seconds, 60);
+});
+
+test('LinkedIn "open on your profile": only when arriving from outside LinkedIn', async () => {
+  const s = U.setOverride(U.normalizeSettings({ enabled: true, onboardingComplete: true }), 'linkedin', 'toggles', 'openProfile', true);
+  const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: s });
+  Object.assign(bg.calls.tabUrls, {
+    1: 'about:newtab',
+    2: 'https://duckduckgo.com/?q=linkedin',
+    3: 'https://www.linkedin.com/in/me/', // reload or link inside LinkedIn
+    4: 'https://www.youtube.com/', // another managed site
+  });
+  bg.navigate('https://www.linkedin.com/feed/', 1);
+  bg.navigate('https://www.linkedin.com/', 2);
+  bg.navigate('https://www.linkedin.com/feed/', 3);
+  bg.navigate('https://www.linkedin.com/feed/', 4);
+  bg.navigate('https://www.linkedin.com/in/someone-else/', 5); // a shared profile link
+  bg.navigate('https://www.linkedin.com/feed/update/urn:li:activity:1/', 6); // a shared post
+  bg.browser.webNavigation.onHistoryStateUpdated.fire({ url: 'https://www.linkedin.com/feed/', tabId: 8, frameId: 0 }); // Home inside the app
+  await flush();
+  const byTab = Object.fromEntries(bg.calls.updates.map(u => [u.id, u.url]));
+  assert.deepEqual(byTab, { 1: 'https://www.linkedin.com/in/', 2: 'https://www.linkedin.com/in/', 4: 'https://www.linkedin.com/in/' });
+});

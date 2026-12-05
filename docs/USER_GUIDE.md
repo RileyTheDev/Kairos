@@ -1,0 +1,141 @@
+# Kairos — User Guide
+
+## Getting started
+
+1. After installing, the settings page opens. **Create a password.** It's needed whenever you *loosen* anything: turn protection off, switch something back on, raise a time limit, remove blocked hours. Tightening never needs it.
+2. A short introduction explains the Default preset and asks whether to keep a **private usage history** (for Insights).
+3. Make sure **Protection** is on (General → Protection). Until then, Kairos changes nothing.
+
+There is no password recovery. "Forgot password?" on the lock screen resets Kairos completely.
+
+Closing an unlocked settings tab locks settings across all tabs. You can switch between open tabs while unlocked. Settings also lock after five minutes of inactivity by default.
+
+Unlocked settings take effect immediately. Upgrading cancels previously queued edits, including resets. Re-enter any edit you still want.
+
+## Presets
+
+Every site starts on the built-in **Default** preset: nearly everything Kairos can hide on that site is hidden, and there is no time limit.
+
+On a site's page you can flip any switch, add a time limit, and then:
+
+- **Save as new preset** to keep that setup (and pick it again later),
+- **Discard changes** to go back to the preset,
+- **Export / Import** presets as files.
+
+Changes are kept "on top" of the preset and shown as *modified*. **Reset every site to Default** (General) puts every site back.
+
+Switched on always means *hidden* (or *enforced*).
+
+## What gets hidden or blocked
+
+Hiding happens with CSS before the page draws; a small "Feed hidden by Kairos." line marks where a feed was. Some pages are **blocked** instead and show a plain page: the site, what is blocked, and a button back to the site — or, when the whole site is blocked, **Go back**, which goes back past every page of that site in one click (or opens a new tab if there's nothing to go back to).
+
+- **YouTube** — home feed, recommendations, end screens, Shorts (blocked, or opened in the normal player), autoplay, comments, search suggestions.
+- **Facebook** — News Feed, Reels, Stories, Watch feed, "Suggested for you", "People you may know", sponsored posts, the Marketplace feed and link, right column.
+- **Instagram** — feed, Stories, Reels feed (shared Reels open as a normal post), Explore, suggested posts and accounts.
+- **X (Twitter)** — switches the home timeline to *Following*; hides trends, "Who to follow", promoted posts, Grok, Premium; Explore blocked; like/view counts.
+- **Reddit** — the home feed with its For You / Following tabs, r/popular and r/all (blocked), promoted posts, NSFW, recommended posts, trending searches.
+- **TikTok** — For You (blocked; single videos people send still open), Explore and LIVE, related videos, next-video arrows, Shop.
+- **Pinterest** — home feed, "More to explore", Explore/Today, promoted pins, shopping.
+- **LinkedIn** — feed, promoted and suggested posts, News, "People you may know", Premium upsells.
+- **Threads** — feed, suggestions, activity.
+- **Snapchat** — Spotlight and Discover.
+- **Twitch** — the autoplaying front-page stream, front-page recommendations, recommended channels (followed channels stay), Browse, chat.
+- **Bluesky** — Discover and other algorithmic feeds (the Following feed is selected), the feed directory, like/repost counts.
+
+Every site also has **Block this site completely**.
+
+## Blocked hours
+
+Settings → **Blocked hours** blocks managed sites at set times of the week — for example every night from 10:30 PM to 8:00 AM.
+
+- **Schedules:** there can be up to 10, each with its own name, switch, hours and sites — say *Nights* for every site and *Work* for just Reddit and YouTube on weekdays. They're the chips at the top: click one to edit it, **+ New schedule** to add one; **Rename** and **Delete schedule** sit under its name. A site is blocked whenever any schedule that covers it is.
+- **The grid** has one row per day and one column per half hour. Drag across it to mark or clear time; click a day name to toggle the whole day, or an hour to toggle it on every day. With the keyboard: arrow keys move, Space toggles.
+- **Set a range** picks days and a from/to time. An end earlier than the start runs overnight into the next day; the same start and end is the whole day.
+- **Quick fill** adds every night, school nights (Sunday–Thursday nights), the weekday work day, or Sundays all day to what's already marked; **Clear all** starts over.
+- **Sites**: a schedule covers *every managed site, except some* (switch a site off to leave it out) or *only the sites I choose* (switch the ones it should block on).
+
+During blocked hours a managed site shows "*Site* is blocked until *time*" (the time every schedule covering it has ended), with no time limit or grace to work around it. Open tabs are closed off within a minute of the block starting, and the blocked page offers a way back once it ends.
+
+## Hiding something yourself
+
+1. Click the **Kairos** button in the toolbar → **Hide an element on this page**.
+2. Hover until the thing is outlined, and click it (on a phone, tap it).
+3. **Larger / Smaller** (or **↑ / ↓**) choose a larger or smaller area. The panel shows how many elements on the page match.
+4. Give it a name and press **Hide it**.
+
+Rules appear under **Your rules** on the site's settings page, where they can be switched off or removed. A CSS selector can also be typed there directly.
+
+## Adding any website
+
+On any site, click the toolbar button → **Manage this site** and allow access when Firefox asks. Or go to Settings → **+ Add a site**. A custom site can be blocked completely, get its own hide rules, and get a time limit. Removing it (at the bottom of its settings page) deletes its rules and returns the site access to Firefox.
+
+## Time limits
+
+Time limits are off in Default; turn one on from a site's page.
+
+- Time counts only while the page is in front of you — the tab is visible and the Firefox window has focus — or while it is playing sound. A paused video in a background tab doesn't count, and two tabs of the same site counting at once count the time once.
+- The day resets at midnight, or 24 hours after first use (your choice).
+- A few minutes before the end, a notification.
+- **Soft lock:** a notice covers the page; "Continue anyway" allows 5 more minutes at a time.
+- **Hard lock:** the site is replaced by a page showing when time comes back.
+- **When a time limit runs out** (General) sets soft or hard for every site at once; a site's own choice still wins.
+
+### Borrowing time
+
+From the lock screen you can **borrow** a few minutes. You confirm the cost first: borrowed minutes cost **double** from tomorrow's allowance, at most **three times a week**. It can be switched off per site.
+
+### Daily budget
+
+General → **Daily budget** is one amount of time a day shared by several sites — say two hours across every managed site. It works alongside each site's own limit: whichever runs out first applies.
+
+- Time on two of its sites at once (music on YouTube while reading Reddit) counts **once**.
+- Choose **soft** or **hard**, and which sites count: every managed site except some, or only the ones you choose.
+- When it runs out: "Today's time is up", on every site it covers. Borrowing works the same as for one site.
+- The popup shows how much is left.
+
+## Opening a site
+
+A site's page has **Opening the site** settings. A *visit* starts when you open the site after 10 minutes away from it; moving around the site, other tabs of it and reloading don't start a new one.
+
+- **Pause before opening** (off, 5, 10, 20 or 30 seconds): each new visit first shows "Opening *site*" with a countdown, then **Continue** — or **Go back**. Reloading the pause page doesn't skip the wait.
+- **Visits per day** (no limit, or 1–20): after that many visits the site is blocked until the day resets, with "all *n* visits used" and when it comes back.
+
+## Grayscale
+
+Every site has **Show in grayscale** under *Whole site*: the site keeps working, without its color. Off in Default.
+
+## Your own words
+
+General → **Your own words** is an optional list of short texts — a note, a reason, a quote — each with an optional attribution. Add, edit and delete them there. Nothing is shown while the list is empty.
+
+- One is picked at random each time, not the same one twice in a row.
+- **Show them:** when a time limit runs out (on by default), and on blocked pages (off by default). A site's page can switch them off for that site ("Show your own words", under its time limit).
+- **Import / Export:** a text file with one entry per line, written `text — attribution` (an em or en dash with a space on each side; plain hyphens stay part of the text), or a JSON file with a `words` list. Importing adds to the list and skips texts already there. At most 200 entries of 400 characters.
+
+## Insights (optional)
+
+Turn on **Keep usage history** (General → Insights, or during the introduction) and the **Insights** page shows:
+
+- time this week, compared with the same days last week,
+- progress toward a **weekly goal**, if one is set,
+- the last 7 days by site (with a table view),
+- how often time was borrowed and how often a block applied,
+- **Month** (switch at the top): a calendar of the month, one square per day — brighter is more time — with the month's total compared with the same days of the month before, and where the time went; ‹ › go back up to 180 days,
+- **When the time goes**: the average minutes per hour of each weekday over the last 4 weeks, laid out like the Blocked hours grid, with a button to open Blocked hours. Time by hour is recorded from 0.3 on.
+
+Every chart has a table view, and its squares can be explored with the arrow keys.
+
+A **weekly summary** notification arrives on Sunday evening (can be turned off). History stays **only in this browser** for 180 days and can be exported or deleted at any time.
+
+## The toolbar popup
+
+Shows the current site (preset, time left today), the two quick actions above, and today's time per site — for sites with a time limit, and for every site when usage history is on. **Turn on** works from the popup; turning *off* needs the settings password.
+
+## Privacy
+
+Kairos makes **no network requests**. Settings, usage time and the optional history are stored in Firefox's extension storage on this computer and never leave it. No accounts, no analytics. See [security.md](architecture/security.md).
+
+## When something isn't hidden any more
+
+Sites change their pages often. Open Settings → About → **Open the debug report** with the site open in another tab and click **Check open tabs**: a feature showing 0 matches on its page needs updating. Please [report it](../CONTRIBUTING.md), or hide it with the element picker meanwhile.

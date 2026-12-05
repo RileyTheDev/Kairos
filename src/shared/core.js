@@ -1,0 +1,1403 @@
+/**
+ * Kairos Core
+ *
+ * Shared, dependency-free logic used by every extension context
+ * (background, content scripts, settings page, popup) and by the unit tests.
+ *
+ * Loaded as a classic script (not an ES module) so that it works in content
+ * scripts and needs no JSON-import support. Everything is exposed on
+ * `globalThis.Kairos`.
+ *
+ * Load order: core.js → changes.js → profiles/*.js (they call registerProfile).
+ */
+
+'use strict';
+
+(function (root) {
+  const SCHEMA_VERSION = 2;
+
+  // Renamed from memento_mori_* before any public release; nothing migrates them.
+  const STORAGE_KEYS = {
+    SETTINGS: 'kairos_settings',
+    TIME: 'kairos_time',
+    SESSION: 'kairos_session',
+    HISTORY: 'kairos_history',
+  };
+
+  // One built-in preset; everything else is the user's own.
+  const PRESET_IDS = ['default'];
+  const LEGACY_PRESET_IDS = ['off', 'minimal', 'focus-mode', 'strict', 'graceful'];
+
+  const DEFAULT_TIME_LIMIT = {
+    enabled: false,
+    dailyMinutes: 60,
+    gracePeriodMinutes: 15,
+    lockBehavior: 'soft', // 'soft' | 'hard'
+    resetMode: 'calendar', // 'calendar' | 'rolling'
+    warningMinutes: 5,
+  };
+
+  const DEFAULT_INTERVENTIONS = {
+    playQuote: true, // show the user's own words on the lock screens
+    enableGrace: true,
+    graceCostMultiplier: 2,
+    maxGracePerWeek: 3,
+    entryPauseSeconds: 0, // a pause page before each new visit (0 = none)
+    maxVisitsPerDay: 0, // visits allowed per day (0 = no limit)
+  };
+
+  // A visit starts when a site is opened after this long without any activity on it.
+  const VISIT_GAP_MS = 10 * 60 * 1000;
+  const ENTRY_PAUSES = [0, 5, 10, 20, 30];
+
+  /** Is opening the site now the start of a new visit? (`lastActiveAt`: last navigation or heartbeat.) */
+  function isNewVisit(lastActiveAt, now) {
+    return !lastActiveAt || now - lastActiveAt > VISIT_GAP_MS;
+  }
+
+  const DEFAULT_SETTINGS = {
+    schemaVersion: SCHEMA_VERSION,
+    // Spec: the extension does nothing until the user opts in.
+    enabled: false,
+    passwordHash: null,
+    sessionTimeout: 5,
+    onboardingComplete: false,
+    tourComplete: false,
+    // Preset applied to any site without its own selection.
+    defaultPreset: 'default',
+    // 'preset' = each preset decides; 'soft' / 'hard' = the same everywhere (a site's own change still wins)
+    defaultLockBehavior: 'preset',
+    // siteId -> presetId
+    websitePresets: {},
+    // siteId -> false to switch a site off entirely
+    siteEnabled: {},
+    // siteId -> { toggles: {key: bool}, timeLimit: {...}, interventions: {...} } — edits on top of the preset
+    siteOverrides: {},
+    // presetId -> preset (type: 'custom', site: siteId)
+    customPresets: {},
+    // siteId -> [{ id, label, selector, enabled }] — the user's own hide rules (any site)
+    customRules: {},
+    // [{ id, name, hosts: [hostname] }] — sites the user added themselves
+    customSites: [],
+    // One daily time budget shared by several sites (counted once when two are open at once).
+    budget: {
+      enabled: false,
+      dailyMinutes: 120,
+      lockBehavior: 'soft', // 'soft' | 'hard'
+      scope: { mode: 'except', sites: [] }, // every managed site except `sites`, or only `sites`
+    },
+    // Blocked hours: named schedules. During a schedule's painted slots, the
+    // sites it covers are blocked. slots: 7 strings (Sunday..Saturday) of 48
+    // half-hours, '1' = blocked. scope: every managed site except `sites`,
+    // or only `sites`. There is always at least one.
+    schedules: [],
+    // The user's own words (optional): a list, one picked at random, shown
+    // in the places chosen in showOn.
+    reminders: {
+      words: [], // [{ id, text, ref }]
+      showOn: { timeUp: true, pause: false, blocked: false },
+    },
+    analytics: {
+      enabled: false, // opt-in only (spec §7.2)
+      weeklyReport: true,
+      weeklyGoalMinutes: 0, // 0 = no goal
+    },
+    showMigrationNotice: false,
+  };
+
+
+
+  // ── Generic helpers ─────────────────────────────────────
+
+  function isPlainObject(v) {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  /** Deep merge; source wins. Arrays are replaced, not merged. Inputs are not mutated. */
+  function deepMerge(target, source) {
+    const result = Array.isArray(target) ? target.slice() : { ...target };
+    if (!isPlainObject(source)) return result;
+    for (const key of Object.keys(source)) {
+      const value = source[key];
+      if (isPlainObject(value) && isPlainObject(result[key])) {
+        result[key] = deepMerge(result[key], value);
+      } else if (isPlainObject(value)) {
+        result[key] = deepMerge({}, value);
+      } else if (Array.isArray(value)) {
+        result[key] = value.slice();
+      } else {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
+
+  function clone(v) {
+    return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  }
+
+  function slugify(name) {
+    return String(name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'item';
+  }
+
+  function randomItem(list) {
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  function formatMinutes(seconds) {
+    const mins = Math.max(0, Math.round(seconds / 60));
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  /** Normalize a user-typed domain ("https://www.Example.com/x" → "example.com"). */
+  function normalizeHost(input) {
+    let s = String(input || '').trim().toLowerCase();
+    if (!s) return null;
+    if (!/^[a-z]+:\/\//.test(s)) s = 'https://' + s;
+    let host;
+    try {
+      host = new URL(s).hostname;
+    } catch {
+      return null;
+    }
+    host = host.replace(/^www\./, '').replace(/\.$/, '');
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null;
+    return host;
+  }
+
+  function hostMatches(host, domains) {
+    host = String(host || '').toLowerCase();
+    return (domains || []).some(d => host === d || host.endsWith('.' + d));
+  }
+
+  // ── Schedule (blocked hours) ────────────────────────────
+
+  const SLOTS_PER_DAY = 48; // half hours
+
+  const MAX_SCHEDULES = 10;
+  const emptySlots = () => Array.from({ length: 7 }, () => '0'.repeat(SLOTS_PER_DAY));
+
+  function normalizeSchedule(sch, index = 0) {
+    const s = isPlainObject(sch) ? sch : {};
+    const slots = Array.isArray(s.slots) ? s.slots : [];
+    const scope = isPlainObject(s.scope) ? s.scope : { mode: 'except', sites: s.exceptSites };
+    return {
+      id: typeof s.id === 'string' && s.id ? s.id : `s${index + 1}`,
+      name: typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 40) : 'Blocked hours',
+      enabled: s.enabled === true,
+      slots: Array.from({ length: 7 }, (_, d) => {
+        const row = typeof slots[d] === 'string' ? slots[d] : '';
+        return Array.from({ length: SLOTS_PER_DAY }, (_, i) => (row[i] === '1' ? '1' : '0')).join('');
+      }),
+      scope: {
+        mode: scope.mode === 'only' ? 'only' : 'except',
+        sites: Array.isArray(scope.sites) ? [...new Set(scope.sites.filter(x => typeof x === 'string'))] : [],
+      },
+    };
+  }
+
+  /** settings.schedules, from 0.3 on; the single 0.2 `schedule` becomes the first. Never empty. */
+  function normalizeSchedules(list, legacy) {
+    let src = Array.isArray(list) ? list.filter(isPlainObject) : [];
+    if (!src.length && isPlainObject(legacy)) src = [legacy];
+    const out = [];
+    const ids = new Set();
+    for (const [i, sch] of src.slice(0, MAX_SCHEDULES).entries()) {
+      const n = normalizeSchedule(sch, i);
+      while (ids.has(n.id)) n.id += 'x';
+      ids.add(n.id);
+      out.push(n);
+    }
+    return out.length ? out : [normalizeSchedule({}, 0)];
+  }
+
+  // ── Daily budget (one allowance for several sites) ─────
+
+  const BUDGET_ID = '__budget'; // its entry in the time store
+
+  function normalizeBudget(b) {
+    const s = isPlainObject(b) ? b : {};
+    const minutes = Math.round(Number(s.dailyMinutes));
+    const scope = isPlainObject(s.scope) ? s.scope : {};
+    return {
+      enabled: s.enabled === true,
+      dailyMinutes: Number.isFinite(minutes) && minutes >= 1 && minutes <= 1440 ? minutes : 120,
+      lockBehavior: s.lockBehavior === 'hard' ? 'hard' : 'soft',
+      scope: {
+        mode: scope.mode === 'only' ? 'only' : 'except',
+        sites: Array.isArray(scope.sites) ? [...new Set(scope.sites.filter(x => typeof x === 'string'))] : [],
+      },
+    };
+  }
+
+  /** The budget as a site-like config, so the time functions (rollPeriod, timeStatus, takeGrace…) apply as-is. */
+  function budgetConfig(settings) {
+    const b = normalizeBudget(settings && settings.budget);
+    return {
+      siteId: BUDGET_ID,
+      siteName: 'Daily budget',
+      active: !!(settings && settings.enabled === true && settings.onboardingComplete === true && b.enabled),
+      timeLimit: { ...DEFAULT_TIME_LIMIT, enabled: b.enabled, dailyMinutes: b.dailyMinutes, lockBehavior: b.lockBehavior },
+      interventions: { ...DEFAULT_INTERVENTIONS },
+    };
+  }
+
+  /** Does the budget count time on this site? */
+  function budgetCovers(settings, siteId) {
+    const b = settings && settings.budget;
+    if (!b || !b.enabled || !settings.enabled) return false;
+    const c = getEffectiveConfig(settings, siteId);
+    if (!c || !c.active || c.toggles.blockSite) return false;
+    const listed = b.scope.sites.includes(siteId);
+    return b.scope.mode === 'only' ? listed : !listed;
+  }
+
+  /**
+   * What limits a site right now: its own time limit and the budget, as one
+   * status — whichever has run out (or is about to) first. `limitId` says
+   * which (the site's id, or BUDGET_ID), for borrowing and dismissing.
+   * `limited` is false when neither applies.
+   */
+  function limitFor(settings, time, siteId, now) {
+    const sites = (time && time.sites) || {};
+    const config = getEffectiveConfig(settings, siteId);
+    const candidates = [];
+    if (config && config.active && config.timeLimit.enabled) {
+      candidates.push({ ...timeStatus(sites[siteId], config, now), limitId: siteId, budget: false });
+    }
+    if (budgetCovers(settings, siteId)) {
+      candidates.push({ ...timeStatus(sites[BUDGET_ID], budgetConfig(settings), now), limitId: BUDGET_ID, budget: true });
+    }
+    if (!candidates.length) return { state: 'ok', limited: false, limitId: siteId, budget: false };
+    function priority(status) {
+      if (status.state === 'limit') {
+        if (status.lockBehavior === 'hard') return 0;
+        return status.softDismissed ? 2 : 1;
+      }
+      return status.state === 'warn' ? 3 : 4;
+    }
+    candidates.sort((a, b) => priority(a) - priority(b) || a.remainingSeconds - b.remainingSeconds);
+    return { ...candidates[0], limited: true };
+  }
+
+  /** Visits started on a site this period, and the most allowed (0 = no limit). */
+  function visitStatus(siteTime, config, now) {
+    const st = rollPeriod(siteTime, config.timeLimit, now);
+    const max = config.interventions.maxVisitsPerDay || 0;
+    return { used: st.visits || 0, max, full: max > 0 && (st.visits || 0) >= max, resetsAt: periodEnd(st, config.timeLimit) };
+  }
+
+  /** Does this schedule apply to the site? */
+  function scheduleCovers(sch, siteId) {
+    const listed = sch.scope.sites.includes(siteId);
+    return sch.scope.mode === 'only' ? listed : !listed;
+  }
+
+  /** Day (0 = Sunday) and half-hour slot of a local time. */
+  function slotAt(ts) {
+    const d = new Date(ts);
+    return { day: d.getDay(), slot: d.getHours() * 2 + (d.getMinutes() >= 30 ? 1 : 0) };
+  }
+
+  function slotBlocked(schedule, ts) {
+    const { day, slot } = slotAt(ts);
+    return schedule.slots[day][slot] === '1';
+  }
+
+  const schedulesOf = settings => (settings && Array.isArray(settings.schedules) ? settings.schedules : []);
+
+  /** Is this time inside any schedule's blocked hours (ignoring which site)? With `sch`, only that one. */
+  function scheduleActive(settings, ts, sch) {
+    if (!settings || !settings.enabled) return false;
+    const list = sch ? [sch] : schedulesOf(settings);
+    return list.some(s => s.enabled && s.slots && slotBlocked(s, ts));
+  }
+
+  /**
+   * The half-hours a site is blocked by blocked hours: the union of every
+   * enabled schedule that covers it (7 strings), or null if none does.
+   * Ignores protection and the site's own switch — see scheduleBlocksSite.
+   */
+  function siteSlots(settings, siteId) {
+    const list = schedulesOf(settings).filter(s => s.enabled && scheduleCovers(s, siteId));
+    if (!list.length) return null;
+    return Array.from({ length: 7 }, (_, d) => Array.from({ length: SLOTS_PER_DAY },
+      (_, i) => (list.some(s => s.slots[d][i] === '1') ? '1' : '0')).join(''));
+  }
+
+  /** Does blocked hours block this site right now? Sites switched off or not covered are left alone. */
+  function scheduleBlocksSite(settings, siteId, ts) {
+    if (!settings || !settings.enabled) return false;
+    if (settings.siteEnabled && settings.siteEnabled[siteId] === false) return false;
+    const slots = siteSlots(settings, siteId);
+    return !!slots && slotBlocked({ slots }, ts);
+  }
+
+  /** When the site is next allowed again (or blocked), for "blocked until 8:00 AM". */
+  function siteScheduleNextChange(settings, siteId, ts) {
+    const slots = siteSlots(settings, siteId);
+    return slots ? scheduleNextChange({ slots }, ts) : null;
+  }
+
+  /**
+   * When the current blocked/allowed state next changes, as a timestamp
+   * (local time, DST-safe), or null if it never changes (all or nothing).
+   */
+  function scheduleNextChange(schedule, ts) {
+    const now = slotBlocked(schedule, ts);
+    const d = new Date(ts);
+    // Walk elapsed time so both occurrences of a repeated local hour are visited.
+    const halfHour = 30 * 60000;
+    const offset = (d.getMinutes() % 30) * 60000 + d.getSeconds() * 1000 + d.getMilliseconds();
+    const end = ts + 8 * DAY_MS;
+    for (let t = ts - offset + halfHour; t <= end; t += halfHour) {
+      if (slotBlocked(schedule, t) !== now) return t;
+    }
+    return null;
+  }
+
+  /** Paint slots: days (array of 0..6), [fromMin, toMin) in minutes; to <= from wraps past midnight. */
+  function paintSchedule(schedule, days, fromMin, toMin, blocked) {
+    const rows = schedule.slots.map(r => r.split(''));
+    const from = Math.round(fromMin / 30);
+    let to = Math.round(toMin / 30);
+    if (to <= from) to += SLOTS_PER_DAY; // overnight: spills into the next day
+    for (const day of days) {
+      for (let i = from; i < to; i++) {
+        const d = (day + Math.floor(i / SLOTS_PER_DAY)) % 7;
+        rows[d][i % SLOTS_PER_DAY] = blocked ? '1' : '0';
+      }
+    }
+    return { ...schedule, slots: rows.map(r => r.join('')) };
+  }
+
+  function scheduleHours(schedule) {
+    return schedule.slots.join('').split('').filter(c => c === '1').length / 2;
+  }
+
+  /** "10:30 PM" for half-hour slot 21. */
+  function slotLabel(slot) {
+    const h = Math.floor(slot / 2);
+    return `${h % 12 || 12}:${slot % 2 ? '30' : '00'} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+
+  /** The one-line status of one schedule, under its grid. */
+  function scheduleStatusText(settings, now, sch) {
+    const hours = scheduleHours(sch);
+    const next = scheduleNextChange(sch, now);
+    if (!sch.enabled) return 'Off.';
+    if (!hours) return 'On, but no hours are marked yet.';
+    if (!settings.enabled) return 'Protection is off in General, so nothing is blocked right now.';
+    if (scheduleActive(settings, now, sch)) return next ? `Blocking now, until ${formatClock(next, now)}.` : 'Blocking now, all week.';
+    return next ? `Next block starts at ${formatClock(next, now)}.` : '';
+  }
+
+  /** "10:30 PM" / "Sat 8:00 AM" — the day is added when it isn't today. */
+  function formatClock(ts, now) {
+    const d = new Date(ts);
+    const h = d.getHours();
+    const time = `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+    if (now === undefined) return time;
+    const n = new Date(now);
+    const sameDay = d.toDateString() === n.toDateString();
+    const tomorrow = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).toDateString() === d.toDateString();
+    if (sameDay) return time;
+    if (tomorrow) return `${time} tomorrow`;
+    return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${time}`;
+  }
+
+  // ── Quotes ──────────────────────────────────────────────
+
+
+  /** The words for a lock screen: the user's own, else a random bundled quote, else null. */
+  const MAX_WORDS = 200;
+  const MAX_WORD_TEXT = 400;
+  const MAX_WORD_REF = 80;
+
+  /** Clean a list of { text, ref } entries; ids are added where missing. */
+  function normalizeWords(list) {
+    const out = [];
+    const seen = new Set();
+    for (const w of Array.isArray(list) ? list : []) {
+      const text = isPlainObject(w) && typeof w.text === 'string' ? w.text.trim().slice(0, MAX_WORD_TEXT) : '';
+      if (!text) continue;
+      let id = typeof w.id === 'string' && w.id ? w.id : 'w' + hashString(text);
+      while (seen.has(id)) id += 'x';
+      seen.add(id);
+      out.push({ id, text, ref: typeof w.ref === 'string' ? w.ref.trim().slice(0, MAX_WORD_REF) : '' });
+      if (out.length >= MAX_WORDS) break;
+    }
+    return out;
+  }
+
+  function hashString(s) {
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+
+  /**
+   * One of the user's own words for a place ('timeUp', 'pause', 'blocked'),
+   * or null when there are none or that place is switched off. `avoidId`
+   * (the one shown last) is skipped when there's another to show.
+   */
+  function pickQuote(settings, place = 'timeUp', avoidId = null) {
+    const r = (settings && settings.reminders) || {};
+    const showOn = { ...DEFAULT_SETTINGS.reminders.showOn, ...(r.showOn || {}) };
+    if (!showOn[place]) return null;
+    const words = normalizeWords(r.words);
+    if (!words.length) return null;
+    const pool = words.length > 1 ? words.filter(w => w.id !== avoidId) : words;
+    return randomItem(pool);
+  }
+
+  /**
+   * Words from a text file: one per line, "text — attribution" (an em or en
+   * dash with spaces around it; the last one on the line). Blank lines skipped.
+   */
+  function parseWordsText(text) {
+    return normalizeWords(String(text || '').split(/\r?\n/).map((line) => {
+      const m = line.match(/^(.*\S)\s+[—–]\s+([^—–]+)$/);
+      return m ? { text: m[1], ref: m[2] } : { text: line, ref: '' };
+    }));
+  }
+
+  function wordsToText(words) {
+    return normalizeWords(words).map(w => (w.ref ? `${w.text} — ${w.ref}` : w.text)).join('\n') + '\n';
+  }
+
+  // ── Profiles ────────────────────────────────────────────
+
+  const PROFILES = [];
+
+  const DEFAULT_PRESET_TEXT = {
+    default: ['Default', 'Hides every algorithmic feed, recommendation and distraction on this site. No time limit.'],
+  };
+
+  /**
+   * Build the built-in preset from a profile's block list. "Default" is
+   * the recommended setup for the site — nearly everything it can hide —
+   * with no time limit; the user loosens it or saves their own presets.
+   * spec: { default: [...featureKeys], description?: text }
+   */
+  function buildPresets(spec) {
+    return {
+      default: {
+        name: DEFAULT_PRESET_TEXT.default[0],
+        description: spec.description || DEFAULT_PRESET_TEXT.default[1],
+        blockList: Array.from(new Set(spec.default || [])),
+        timeLimit: { enabled: false },
+        interventions: { playQuote: true, enableGrace: true, graceCostMultiplier: 2 },
+      },
+    };
+  }
+
+  /**
+   * CSS for the small notice left where a feed was hidden. One wording and
+   * style for every site. The color is a fixed mid-gray rather than the
+   * site's own: many sites only color the text elements themselves, so an
+   * inherited color can be black on a dark theme (YouTube's, for one).
+   * #808080 reads on white and on black alike (about 4:1 against either).
+   * `selector` must be a single selector (not a comma list).
+   */
+  function feedNotice(selector, { pseudo = '::before', position = 'display: block; margin: 56px auto; width: 100%; align-self: stretch;' } = {}) {
+    return `${selector}${pseudo} {
+      content: "Feed hidden by Kairos.";
+      ${position} text-align: center; pointer-events: none;
+      font: 500 11px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      letter-spacing: 0.12em; text-transform: uppercase; color: #808080 !important;
+    }`;
+  }
+
+  const BLOCK_SITE_FEATURE = {
+    label: 'Block this site completely',
+    description: 'Every page shows a "blocked" screen instead. Overrides everything below.',
+    category: 'site',
+    behavior: true,
+  };
+
+  // Filter on the root element: the spec exempts the root from becoming a
+  // containing block, so fixed headers and overlays stay where they are.
+  const GRAYSCALE_FEATURE = {
+    label: 'Show in grayscale',
+    description: 'Takes the color out of the whole site. Nothing is hidden.',
+    category: 'site',
+    css: 'html { filter: grayscale(1) !important; }',
+  };
+
+  /** Fill in what every profile shares: the block-site feature, categories, presets. */
+  function finalizeProfile(def) {
+    const profile = {
+      pages: [],
+      navRules: [],
+      categories: [],
+      defaultPreset: 'default',
+      ...def,
+    };
+    profile.features = { blockSite: BLOCK_SITE_FEATURE, grayscale: GRAYSCALE_FEATURE, ...def.features };
+    if (!profile.categories.some(c => c.id === 'site')) {
+      profile.categories = [{ id: 'site', label: 'Whole site' }, ...profile.categories];
+    }
+    if (!profile.presets) profile.presets = buildPresets(def.presetSpec || {});
+    if (!profile.homeUrl) profile.homeUrl = `https://${profile.hosts[0]}/`;
+    return profile;
+  }
+
+  function registerProfile(def) {
+    const profile = finalizeProfile(def);
+    const existing = PROFILES.findIndex(p => p.id === profile.id);
+    if (existing >= 0) PROFILES.splice(existing, 1, profile);
+    else PROFILES.push(profile);
+    return profile;
+  }
+
+  /** Turn a user-added site into a profile. Its features are the user's rules. */
+  function customSiteProfile(site) {
+    return finalizeProfile({
+      id: site.id,
+      name: site.name,
+      hosts: site.hosts,
+      custom: true,
+      features: {},
+      categories: [],
+      presetSpec: {},
+    });
+  }
+
+  /** Built-in profiles, plus the user's custom sites when settings are given. */
+  function getProfiles(settings) {
+    const list = PROFILES.slice();
+    if (settings && Array.isArray(settings.customSites)) {
+      for (const site of settings.customSites) {
+        if (!site || !site.id || !Array.isArray(site.hosts) || !site.hosts.length) continue;
+        // A site that became built-in later is handled by the built-in profile.
+        if (PROFILES.some(p => hostMatches(site.hosts[0], p.hosts))) continue;
+        list.push(customSiteProfile(site));
+      }
+    }
+    return list;
+  }
+
+  function getProfile(siteId, settings) {
+    return getProfiles(settings).find(p => p.id === siteId) || null;
+  }
+
+  function findProfileForUrl(url, settings) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return null;
+    }
+    if (!/^https?:$/.test(parsed.protocol)) return null;
+    return getProfiles(settings).find(p => hostMatches(parsed.hostname, p.hosts)) || null;
+  }
+
+  /** Which page type of a profile a URL is (for page-scoped CSS). */
+  function pageTypeFor(profile, url) {
+    let path;
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      return 'other';
+    }
+    for (const page of profile.pages || []) {
+      if (new RegExp(page.path).test(path)) return page.id;
+    }
+    return 'other';
+  }
+
+  /** Features of a profile including the user's own rules for it. */
+  function getFeatures(profile, settings) {
+    const features = { ...profile.features };
+    const rules = (settings && settings.customRules && settings.customRules[profile.id]) || [];
+    for (const rule of rules) {
+      if (!rule || !rule.id || !rule.selector) continue;
+      features['rule:' + rule.id] = {
+        label: rule.label || rule.selector,
+        category: 'yours',
+        selectors: [rule.selector],
+        userRule: true,
+      };
+    }
+    return features;
+  }
+
+  // ── Settings ────────────────────────────────────────────
+
+  function normalizeSettings(saved) {
+    // From a copy: nested defaults (reminders, analytics…) must never be shared with the result.
+    const merged = deepMerge(clone(DEFAULT_SETTINGS), isPlainObject(saved) ? saved : {});
+    merged.enabled = merged.enabled === true;
+    if (!Array.isArray(merged.customSites)) merged.customSites = [];
+    retireLegacyPresets(merged);
+    merged.budget = normalizeBudget(merged.budget);
+    merged.schedules = normalizeSchedules(merged.schedules, merged.schedule);
+    delete merged.schedule;
+    merged.customRules = normalizeRules(merged.customRules);
+    delete merged.loosenDelayMinutes;
+    delete merged.pending;
+    // Earlier single text ("lock message", then customText/customRef) becomes the first entry of the list.
+    const r = merged.reminders;
+    const legacy = r.customText || merged.lockMessage;
+    if (legacy && !(Array.isArray(r.words) && r.words.length)) r.words = [{ text: legacy, ref: r.customText ? r.customRef || '' : '' }];
+    r.words = normalizeWords(r.words);
+    r.showOn = { ...DEFAULT_SETTINGS.reminders.showOn, ...(isPlainObject(r.showOn) ? r.showOn : {}) };
+    for (const k of Object.keys(r.showOn)) r.showOn[k] = r.showOn[k] === true;
+    for (const k of Object.keys(r)) if (!['words', 'showOn'].includes(k)) delete r[k];
+    delete merged.lockMessage;
+    return merged;
+  }
+
+  /** Drop malformed hide rules (e.g. from an imported file): a rule is inserted into a stylesheet as-is. */
+  function normalizeRules(rules) {
+    const out = {};
+    for (const [siteId, list] of Object.entries(isPlainObject(rules) ? rules : {})) {
+      if (!Array.isArray(list)) continue;
+      const ok = list.filter(r => isPlainObject(r) && r.id && typeof r.selector === 'string' && r.selector.trim()
+        && r.selector.length <= 500 && !/[{}]/.test(r.selector));
+      if (ok.length) out[siteId] = ok;
+    }
+    return out;
+  }
+
+  /**
+   * The five suggested presets (Off, Minimal, Focus Mode, Strict, Graceful)
+   * were replaced by a single strict "Default". Sites that used one fall back
+   * to Default; their switch changes are dropped because they were relative
+   * to the old preset. A site set to "Off" is switched off instead.
+   */
+  function retireLegacyPresets(s) {
+    if (LEGACY_PRESET_IDS.includes(s.defaultPreset)) s.defaultPreset = 'default';
+    for (const [site, id] of Object.entries(s.websitePresets || {})) {
+      if (!LEGACY_PRESET_IDS.includes(id)) continue;
+      delete s.websitePresets[site];
+      if (id === 'off') s.siteEnabled[site] = false;
+      const o = s.siteOverrides && s.siteOverrides[site];
+      if (o) {
+        delete o.toggles;
+        if (!Object.keys(o).length) delete s.siteOverrides[site];
+      }
+    }
+  }
+
+  /**
+   * Convert v0.1 / v0.2-draft settings into the v0.2 schema.
+   * The user's exact v0.1 toggle choices are preserved as overrides on top of
+   * the closest preset, so nothing they configured is lost.
+   * Returns { settings, migrated }.
+   */
+  function migrateSettings(saved) {
+    if (!isPlainObject(saved)) return { settings: normalizeSettings({}), migrated: false };
+    if (saved.schemaVersion === SCHEMA_VERSION) {
+      return { settings: normalizeSettings(saved), migrated: false };
+    }
+
+    const out = {
+      schemaVersion: SCHEMA_VERSION,
+      enabled: saved.enabled !== false && !!saved.passwordHash,
+      passwordHash: saved.passwordHash || null,
+      sessionTimeout: saved.sessionTimeout || 5,
+      onboardingComplete: !!(saved.onboardingComplete && saved.passwordHash),
+      tourComplete: true,
+      defaultPreset: 'default',
+      websitePresets: {},
+      siteOverrides: {},
+      customPresets: {},
+    };
+
+    const hadV01Config = isPlainObject(saved.toggles) || isPlainObject(saved.shorts) || isPlainObject(saved.timeLimit);
+    const legacyPreset = (saved.websitePresets && saved.websitePresets.youtube) || saved.youtubePreset;
+    const yt = getProfile('youtube');
+
+    const basePresetId = 'default';
+    if (yt && (legacyPreset || hadV01Config)) out.websitePresets.youtube = basePresetId;
+
+    // In v0.1 and the v0.2 draft, the toggles were what actually got enforced,
+    // so keep them as overrides on top of the base preset.
+    if (hadV01Config && yt) {
+      const base = yt.presets[basePresetId];
+      const baseSet = new Set(base.blockList);
+
+      const oldToggles = { ...(saved.toggles || {}) };
+      const shorts = saved.shorts || {};
+      if ('redirectShorts' in shorts) oldToggles.redirectShorts = !!shorts.redirectShorts;
+      if ('blockShortsCompletely' in shorts) oldToggles.blockShorts = !!shorts.blockShortsCompletely;
+      if ('hideShortsButton' in shorts) oldToggles.hideShortsButton = !!shorts.hideShortsButton;
+      if ('hideShortsFromSearch' in shorts) oldToggles.hideShortsFromSearch = !!shorts.hideShortsFromSearch;
+
+      const toggles = {};
+      for (const [key, value] of Object.entries(oldToggles)) {
+        if (!yt.features[key] || key === 'blockSite') continue; // dropped / renamed feature
+        if (!!value !== baseSet.has(key)) toggles[key] = !!value;
+      }
+
+      const override = {};
+      if (Object.keys(toggles).length) override.toggles = toggles;
+
+      if (isPlainObject(saved.timeLimit)) {
+        const t = saved.timeLimit;
+        const tl = {
+          enabled: !!t.enabled,
+          dailyMinutes: Number(t.dailyMinutes) || 60,
+          gracePeriodMinutes: Number(t.gracePeriodMinutes) || 15,
+          lockBehavior: t.lockBehavior === 'hard' ? 'hard' : 'soft',
+          resetMode: t.useCalendarDay === false ? 'rolling' : 'calendar',
+          warningMinutes: Number(t.countdownMinutes) || 5,
+        };
+        const baseTl = { ...DEFAULT_TIME_LIMIT, ...base.timeLimit };
+        const diff = {};
+        for (const k of Object.keys(tl)) if (tl[k] !== baseTl[k]) diff[k] = tl[k];
+        if (Object.keys(diff).length) override.timeLimit = diff;
+      }
+
+      if (Object.keys(override).length) out.siteOverrides.youtube = override;
+      out.showMigrationNotice = true;
+    }
+
+    if (isPlainObject(saved.customPresets)) {
+      for (const [id, p] of Object.entries(saved.customPresets)) {
+        if (!isPlainObject(p) || !p.name) continue;
+        out.customPresets[id] = sanitizePreset({ ...p, site: p.site || 'youtube' });
+      }
+    }
+
+    return { settings: normalizeSettings(out), migrated: true };
+  }
+
+  // ── Custom sites & rules ────────────────────────────────
+
+  /** Add a site the user wants managed. Returns { settings, site } (existing site if already added). */
+  /** Validate a backup before attempting to replace the user's current configuration. */
+  function readSettingsBackup(data) {
+    if (!isPlainObject(data) || data.kairosSettings !== 1) throw new Error('Choose a Kairos settings export.');
+    const { kairosSettings, passwordHash, pending, ...saved } = data;
+    const version = saved.schemaVersion ?? SCHEMA_VERSION;
+    if (version !== 1 && version !== SCHEMA_VERSION) throw new Error('This settings file uses an unsupported version.');
+    for (const key of ['analytics', 'reminders', 'siteOverrides', 'websitePresets', 'siteEnabled', 'customPresets', 'customRules', 'budget']) {
+      if (key in saved && !isPlainObject(saved[key])) throw new Error(`Invalid settings file (${key}).`);
+    }
+    if (Object.values(saved.customPresets || {}).some(p => !isPlainObject(p) || !Array.isArray(p.blockList))) {
+      throw new Error('Invalid preset in settings file.');
+    }
+    const ids = new Set(PROFILES.map(p => p.id));
+    const hosts = new Set();
+    if ('customSites' in saved && !Array.isArray(saved.customSites)) throw new Error('Invalid custom sites in settings file.');
+    for (const site of saved.customSites || []) {
+      if (!isPlainObject(site) || typeof site.id !== 'string' || !site.id.startsWith('site-') || ids.has(site.id)
+          || typeof site.name !== 'string' || !Array.isArray(site.hosts) || !site.hosts.length
+          || site.hosts.some(h => !h || typeof h !== 'string' || h !== normalizeHost(h) || hosts.has(h))) {
+        throw new Error('Invalid custom site in settings file.');
+      }
+      ids.add(site.id);
+      for (const host of site.hosts) hosts.add(host);
+    }
+    return migrateSettings({ ...saved, schemaVersion: version }).settings;
+  }
+
+  function addCustomSite(settings, name, domain) {
+    const host = normalizeHost(domain);
+    if (!host) throw new Error('That doesn’t look like a website address.');
+    const builtin = getProfiles().find(p => hostMatches(host, p.hosts));
+    if (builtin) throw new Error(`${builtin.name} is already supported — find it in the sidebar.`);
+    const next = clone(settings);
+    next.customSites = next.customSites || [];
+    const existing = next.customSites.find(s => s.hosts.includes(host));
+    if (existing) return { settings: next, site: existing };
+    let id = 'site-' + slugify(host);
+    for (let n = 2; next.customSites.some(s => s.id === id); n++) id = `site-${slugify(host)}-${n}`;
+    const site = { id, name: String(name || host).trim().slice(0, 40) || host, hosts: [host] };
+    next.customSites.push(site);
+    return { settings: next, site };
+  }
+
+  function removeCustomSite(settings, siteId) {
+    const next = clone(settings);
+    next.customSites = (next.customSites || []).filter(s => s.id !== siteId);
+    for (const key of ['websitePresets', 'siteEnabled', 'siteOverrides', 'customRules']) {
+      if (next[key]) delete next[key][siteId];
+    }
+    next.budget.scope.sites = next.budget.scope.sites.filter(id => id !== siteId);
+    for (const sch of next.schedules || []) {
+      if (sch.scope && Array.isArray(sch.scope.sites)) sch.scope.sites = sch.scope.sites.filter(id => id !== siteId);
+    }
+    for (const [id, p] of Object.entries(next.customPresets || {})) {
+      if (p && p.site === siteId) delete next.customPresets[id];
+    }
+    return next;
+  }
+
+  /** Add a user hide rule. Adding is always allowed without a password: it only makes things stricter. */
+  function addCustomRule(settings, siteId, label, selector) {
+    selector = String(selector || '').trim();
+    if (!selector) throw new Error('Enter a CSS selector.');
+    if (/[{}]/.test(selector) || selector.length > 500) throw new Error('That isn’t a valid selector.');
+    const next = clone(settings);
+    next.customRules = next.customRules || {};
+    const list = next.customRules[siteId] = next.customRules[siteId] || [];
+    if (list.some(r => r.selector === selector)) return { settings: next, rule: list.find(r => r.selector === selector) };
+    const rule = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      label: String(label || '').trim().slice(0, 80) || selector.slice(0, 80),
+      selector,
+      enabled: true,
+    };
+    list.push(rule);
+    return { settings: next, rule };
+  }
+
+  // ── Presets ─────────────────────────────────────────────
+
+  function sanitizePreset(p) {
+    return {
+      name: String(p.name || 'Untitled').slice(0, 60),
+      description: String(p.description || '').slice(0, 200),
+      type: 'custom',
+      site: p.site || null,
+      blockList: Array.isArray(p.blockList) ? p.blockList.filter(k => typeof k === 'string' && !k.startsWith('rule:')) : [],
+      timeLimit: { ...DEFAULT_TIME_LIMIT, ...(isPlainObject(p.timeLimit) ? p.timeLimit : {}) },
+      interventions: { ...DEFAULT_INTERVENTIONS, ...(isPlainObject(p.interventions) ? p.interventions : {}) },
+    };
+  }
+
+  /** All presets usable on a site: built-ins first, then the user's custom ones. */
+  function listPresets(settings, siteId) {
+    const profile = getProfile(siteId, settings);
+    const list = [];
+    if (profile) {
+      for (const [id, p] of Object.entries(profile.presets)) {
+        list.push({ id, ...p, type: 'builtin' });
+      }
+    }
+    for (const [id, p] of Object.entries(settings.customPresets || {})) {
+      if (!p.site || p.site === siteId) list.push({ id, ...p, type: 'custom' });
+    }
+    return list;
+  }
+
+  function getPreset(settings, siteId, presetId) {
+    const profile = getProfile(siteId, settings);
+    if (profile && profile.presets[presetId]) {
+      return { id: presetId, ...profile.presets[presetId], type: 'builtin' };
+    }
+    const custom = settings.customPresets && settings.customPresets[presetId];
+    if (custom && (!custom.site || custom.site === siteId)) {
+      return { id: presetId, ...custom, type: 'custom' };
+    }
+    return null;
+  }
+
+  /**
+   * Preset resolution order:
+   * 1. The user's selection for this site
+   * 2. The global default preset (General)
+   * 3. The site profile's own default
+   */
+  function resolvePresetId(settings, siteId) {
+    const profile = getProfile(siteId, settings);
+    const candidates = [
+      settings.websitePresets && settings.websitePresets[siteId],
+      settings.defaultPreset,
+      profile && profile.defaultPreset,
+    ];
+    for (const id of candidates) {
+      if (id && getPreset(settings, siteId, id)) return id;
+    }
+    return null;
+  }
+
+  /**
+   * The configuration actually enforced on a site: preset + the user's overrides
+   * + the user's own rules. Returns null when the site has no profile.
+   */
+  function getEffectiveConfig(settings, siteId) {
+    const profile = getProfile(siteId, settings);
+    if (!profile) return null;
+
+    const presetId = resolvePresetId(settings, siteId);
+    const preset = presetId ? getPreset(settings, siteId, presetId) : null;
+    const overrides = (settings.siteOverrides && settings.siteOverrides[siteId]) || {};
+
+    const toggles = {};
+    for (const key of Object.keys(profile.features)) toggles[key] = false;
+    for (const key of (preset && preset.blockList) || []) {
+      if (key in toggles) toggles[key] = true;
+    }
+    for (const [key, value] of Object.entries(overrides.toggles || {})) {
+      if (key in toggles) toggles[key] = !!value;
+    }
+    // The user's own rules have their own on/off switch.
+    for (const rule of (settings.customRules && settings.customRules[siteId]) || []) {
+      if (rule && rule.id && rule.selector) toggles['rule:' + rule.id] = rule.enabled !== false;
+    }
+
+    const timeLimit = { ...baseTimeLimit(settings, preset), ...(overrides.timeLimit || {}) };
+    const interventions = { ...DEFAULT_INTERVENTIONS, ...((preset && preset.interventions) || {}), ...(overrides.interventions || {}) };
+
+    const siteOn = !settings.siteEnabled || settings.siteEnabled[siteId] !== false;
+    const active = settings.enabled === true && settings.onboardingComplete === true && siteOn;
+
+    return {
+      siteId,
+      siteName: profile.name,
+      active,
+      presetId,
+      presetName: preset ? preset.name : 'None',
+      modified: hasOverrides(overrides),
+      toggles,
+      timeLimit,
+      interventions,
+    };
+  }
+
+  /** A preset's time limit with the global lock behavior applied (before a site's own changes). */
+  function baseTimeLimit(settings, preset) {
+    const tl = { ...DEFAULT_TIME_LIMIT, ...((preset && preset.timeLimit) || {}) };
+    if (['soft', 'hard'].includes(settings.defaultLockBehavior)) tl.lockBehavior = settings.defaultLockBehavior;
+    return tl;
+  }
+
+  function hasOverrides(o) {
+    if (!o) return false;
+    return Object.keys(o.toggles || {}).length > 0 ||
+      Object.keys(o.timeLimit || {}).length > 0 ||
+      Object.keys(o.interventions || {}).length > 0;
+  }
+
+  /**
+   * Record a change the user made on top of the current preset. Values equal to
+   * the preset's are dropped so that "modified" really means modified.
+   */
+  function setOverride(settings, siteId, group, key, value) {
+    const profile = getProfile(siteId, settings);
+    const presetId = resolvePresetId(settings, siteId);
+    const preset = presetId ? getPreset(settings, siteId, presetId) : null;
+
+    let presetValue;
+    if (group === 'toggles') {
+      presetValue = !!(preset && preset.blockList.includes(key));
+      value = !!value;
+    } else if (group === 'timeLimit') {
+      presetValue = baseTimeLimit(settings, preset)[key];
+    } else if (group === 'interventions') {
+      presetValue = { ...DEFAULT_INTERVENTIONS, ...((preset && preset.interventions) || {}) }[key];
+    } else {
+      throw new Error('Unknown override group: ' + group);
+    }
+    if (!profile) return settings;
+
+    const next = clone(settings);
+    next.siteOverrides = next.siteOverrides || {};
+    const o = next.siteOverrides[siteId] = next.siteOverrides[siteId] || {};
+    o[group] = o[group] || {};
+    if (value === presetValue) delete o[group][key];
+    else o[group][key] = value;
+    if (!Object.keys(o[group]).length) delete o[group];
+    if (!Object.keys(o).length) delete next.siteOverrides[siteId];
+    return next;
+  }
+
+  /** Snapshot the effective config into a preset object (for "Save as new preset"). */
+  function presetFromEffective(effective, name, description) {
+    return sanitizePreset({
+      name,
+      description,
+      site: effective.siteId,
+      blockList: Object.keys(effective.toggles).filter(k => effective.toggles[k] && !k.startsWith('rule:')),
+      timeLimit: effective.timeLimit,
+      interventions: effective.interventions,
+    });
+  }
+
+  // ── Navigation rules ────────────────────────────────────
+
+  /**
+   * Decide what to do with a top-level navigation on a managed site.
+   * Returns null, { action: 'block', reason }, or { action: 'redirect', url }.
+   * `entry`: the user is arriving from outside the site (new tab, another site,
+   * a bookmark), not moving around inside it. Rules marked `entryOnly` need it.
+   */
+  function matchNavigation(url, config, profile, { entry = false } = {}) {
+    if (!config || !config.active) return null;
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return null;
+    }
+    if (config.toggles.blockSite) return { action: 'block', reason: 'site' };
+    for (const rule of profile.navRules || []) {
+      if (!config.toggles[rule.feature]) continue;
+      if (rule.entryOnly && !entry) continue;
+      if (!new RegExp(rule.path).test(parsed.pathname)) continue;
+      if (rule.test && !rule.test(parsed)) continue;
+      if (rule.action === 'block') return { action: 'block', reason: rule.reason || rule.feature };
+      if (rule.action === 'redirect') {
+        const target = rule.redirect(parsed);
+        if (target && target !== url) return { action: 'redirect', url: target };
+      }
+    }
+    return null;
+  }
+
+  // ── Time tracking ───────────────────────────────────────
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const WEEK_MS = 7 * DAY_MS;
+
+  function localDateKey(ts) {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function emptySiteTime(now) {
+    return {
+      periodStart: now,
+      periodKey: localDateKey(now),
+      seconds: 0,
+      graceMinutes: 0, // extra minutes granted this period
+      debtMinutes: 0, // minutes deducted this period (borrowed yesterday)
+      pendingDebtMinutes: 0, // minutes to deduct next period
+      warned: false,
+      graceLog: [], // timestamps of grace periods taken (for weekly cap)
+      softDismissedUntil: 0,
+      visits: 0, // visits started this period (for a daily visit limit)
+    };
+  }
+
+  /** Start a new period if the old one has expired, carrying grace debt forward. */
+  function rollPeriod(siteTime, timeLimit, now) {
+    const st = siteTime ? { ...emptySiteTime(now), ...siteTime } : emptySiteTime(now);
+    const expired = timeLimit.resetMode === 'rolling'
+      ? now - st.periodStart >= DAY_MS
+      : localDateKey(now) !== st.periodKey;
+    if (!expired) return st;
+    return {
+      ...emptySiteTime(now),
+      debtMinutes: (timeLimit.resetMode === 'rolling'
+        ? now < st.periodStart + 2 * DAY_MS
+        : localDateKey(periodEnd(st, timeLimit)) === localDateKey(now)) ? st.pendingDebtMinutes || 0 : 0,
+      graceLog: (st.graceLog || []).filter(ts => now - ts < WEEK_MS),
+    };
+  }
+
+  function allowanceSeconds(siteTime, timeLimit) {
+    const minutes = Math.max(0, timeLimit.dailyMinutes - (siteTime.debtMinutes || 0)) + (siteTime.graceMinutes || 0);
+    return minutes * 60;
+  }
+
+  /** Summarize a site's time state for display / enforcement. */
+  function timeStatus(siteTime, config, now) {
+    const tl = config.timeLimit;
+    const st = rollPeriod(siteTime, tl, now);
+    const allowance = allowanceSeconds(st, tl);
+    const remaining = allowance - st.seconds;
+    const gracesThisWeek = (st.graceLog || []).filter(ts => now - ts < WEEK_MS).length;
+    const canGrace = !!(config.interventions.enableGrace && tl.gracePeriodMinutes > 0 &&
+      gracesThisWeek < (config.interventions.maxGracePerWeek || 3));
+    let state = 'ok';
+    if (tl.enabled && config.active) {
+      if (remaining <= 0) state = 'limit';
+      else if (remaining <= tl.warningMinutes * 60) state = 'warn';
+    }
+    return {
+      state,
+      usedSeconds: st.seconds,
+      allowanceSeconds: allowance,
+      remainingSeconds: Math.max(0, remaining),
+      canGrace,
+      gracesLeft: Math.max(0, (config.interventions.maxGracePerWeek || 3) - gracesThisWeek),
+      graceMinutes: tl.gracePeriodMinutes,
+      graceCost: Math.round(tl.gracePeriodMinutes * (config.interventions.graceCostMultiplier || 1)),
+      lockBehavior: tl.lockBehavior,
+      softDismissed: (st.softDismissedUntil || 0) > now,
+      resetsAt: periodEnd(st, tl),
+    };
+  }
+
+  /** When the current period ends (next local midnight, or 24h after it began). */
+  function periodEnd(siteTime, timeLimit) {
+    if (timeLimit.resetMode === 'rolling') return siteTime.periodStart + DAY_MS;
+    const d = new Date(siteTime.periodStart);
+    d.setHours(24, 0, 0, 0);
+    return d.getTime();
+  }
+
+  /** "3h 20m" / "45 min" until a timestamp. */
+  function formatUntil(ts, now) {
+    return formatMinutes(Math.max(60, ts - now) / 1000);
+  }
+
+  /** Add active seconds to a site. Returns the new site time state. */
+  function addUsage(siteTime, config, deltaSeconds, now) {
+    const st = rollPeriod(siteTime, config.timeLimit, now);
+    const delta = Math.max(0, Math.min(Number(deltaSeconds) || 0, 60));
+    return { ...st, seconds: st.seconds + delta };
+  }
+
+  /** Borrow a grace period. Returns { siteTime, ok }. */
+  function takeGrace(siteTime, config, now) {
+    const status = timeStatus(siteTime, config, now);
+    if (status.state !== 'limit' || !status.canGrace) return { siteTime, ok: false };
+    const st = rollPeriod(siteTime, config.timeLimit, now);
+    const mins = config.timeLimit.gracePeriodMinutes;
+    return {
+      ok: true,
+      siteTime: {
+        ...st,
+        graceMinutes: (st.graceMinutes || 0) + mins,
+        pendingDebtMinutes: (st.pendingDebtMinutes || 0) + status.graceCost,
+        graceLog: [...(st.graceLog || []), now],
+        warned: false,
+        softDismissedUntil: 0,
+      },
+    };
+  }
+
+  // ── History (opt-in analytics, local only) ──────────────
+
+  const HISTORY_DAYS = 180;
+
+  /**
+   * history: { days: { 'YYYY-MM-DD': { sites: {siteId: seconds}, hours: [24 × seconds], graces: n, blocks: n } } }
+   * `hours` (all sites, by hour of the day) exists from 0.3 on; older days lack it.
+   */
+  function recordHistory(history, siteId, seconds, now, extra) {
+    const h = history && history.days ? history : { days: {} };
+    const key = localDateKey(now);
+    const day = h.days[key] = h.days[key] || { sites: {}, hours: new Array(24).fill(0), graces: 0, blocks: 0 };
+    if (seconds > 0) {
+      const s = Math.min(seconds, 60);
+      day.sites[siteId] = (day.sites[siteId] || 0) + s;
+      if (!Array.isArray(day.hours) || day.hours.length !== 24) day.hours = new Array(24).fill(0);
+      day.hours[new Date(now).getHours()] += s;
+    }
+    if (extra && extra.grace) day.graces = (day.graces || 0) + 1;
+    if (extra && extra.block) day.blocks = (day.blocks || 0) + 1;
+    // Prune old days
+    const cutoff = localDateKey(now - HISTORY_DAYS * DAY_MS);
+    for (const k of Object.keys(h.days)) if (k < cutoff) delete h.days[k];
+    return h;
+  }
+
+  /** Midnight (local) of the day containing ts. */
+  function startOfDay(ts) {
+    const d = new Date(ts);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
+  /** Last `count` days ending today: [{ key, date, total, sites, graces, blocks }] oldest first. */
+  function historyDays(history, count, now) {
+    const out = [];
+    const today = startOfDay(now);
+    for (let i = count - 1; i >= 0; i--) {
+      // Step by calendar day (DST-safe).
+      const d = new Date(today);
+      d.setDate(d.getDate() - i);
+      const key = localDateKey(d.getTime());
+      const day = (history && history.days && history.days[key]) || { sites: {}, graces: 0, blocks: 0 };
+      const total = Object.values(day.sites || {}).reduce((a, b) => a + b, 0);
+      out.push({ key, date: d.getTime(), total, sites: { ...day.sites }, graces: day.graces || 0, blocks: day.blocks || 0 });
+    }
+    return out;
+  }
+
+  function dayRecord(history, date) {
+    const key = localDateKey(date.getTime());
+    const day = history && history.days && history.days[key];
+    const sites = (day && day.sites) || {};
+    return {
+      key,
+      date: date.getTime(),
+      total: Object.values(sites).reduce((a, b) => a + b, 0),
+      sites: { ...sites },
+      hasData: !!day,
+      hours: day && Array.isArray(day.hours) && day.hours.length === 24 ? day.hours.slice() : null,
+    };
+  }
+
+  /**
+   * One calendar month (month 0–11): every day, the total, top sites, and the
+   * same days of the previous month for comparison (up to today, for the
+   * current month). Days after today are marked `future`.
+   */
+  function monthSummary(history, year, month, now) {
+    const today = startOfDay(now);
+    const daysIn = new Date(year, month + 1, 0).getDate();
+    const days = [];
+    for (let d = 1; d <= daysIn; d++) {
+      const rec = dayRecord(history, new Date(year, month, d));
+      rec.future = rec.date > today;
+      days.push(rec);
+    }
+    const span = days.filter(d => !d.future).length;
+    const prevDaysIn = new Date(year, month, 0).getDate();
+    let previousTotal = 0;
+    let previousHasData = false;
+    for (let d = 1; d <= Math.min(span, prevDaysIn); d++) {
+      const rec = dayRecord(history, new Date(year, month - 1, d));
+      previousTotal += rec.total;
+      previousHasData = previousHasData || rec.hasData;
+    }
+    const sites = {};
+    for (const d of days) for (const [s, v] of Object.entries(d.sites)) sites[s] = (sites[s] || 0) + v;
+    return {
+      year,
+      month,
+      days,
+      span,
+      total: days.reduce((a, d) => a + d.total, 0),
+      previousTotal,
+      previousHasData,
+      topSites: Object.entries(sites).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
+    };
+  }
+
+  /**
+   * Average seconds per weekday (0 = Sunday) and hour over the last `count`
+   * days, counting only days that recorded hours (0.3 on). `days[w]` is how
+   * many such days each weekday had; `since` the first of them.
+   */
+  function hourGrid(history, count, now) {
+    const sums = Array.from({ length: 7 }, () => new Array(24).fill(0));
+    const days = new Array(7).fill(0);
+    let since = null;
+    const today = new Date(startOfDay(now));
+    for (let i = count - 1; i >= 0; i--) {
+      const date = new Date(today);
+      date.setDate(date.getDate() - i);
+      const rec = dayRecord(history, date);
+      if (!rec.hours) continue;
+      const w = date.getDay();
+      days[w]++;
+      if (since === null) since = rec.date;
+      rec.hours.forEach((v, h) => { sums[w][h] += Number(v) || 0; });
+    }
+    const avg = sums.map((row, w) => row.map(v => (days[w] ? v / days[w] : 0)));
+    return { avg, days, since, max: Math.max(0, ...avg.flat()) };
+  }
+
+  /** Week starting Sunday (spec: weekly report every Sunday). */
+  function weekStart(now) {
+    const d = new Date(startOfDay(now));
+    d.setDate(d.getDate() - d.getDay());
+    return d.getTime();
+  }
+
+  /** The 7 days ending today vs the 7 days before (for the Sunday summary). */
+  function lastSevenDays(history, now) {
+    const days = historyDays(history, 14, now);
+    const sum = list => list.reduce((a, d) => a + d.total, 0);
+    return { total: sum(days.slice(7)), previousTotal: sum(days.slice(0, 7)) };
+  }
+
+  /** This week (Sun→today) vs the same span of last week, plus totals by site. */
+  function weekSummary(history, now) {
+    const start = weekStart(now);
+    const daysSoFar = Math.round((startOfDay(now) - start) / DAY_MS) + 1;
+    const thisWeek = historyDays(history, daysSoFar, now);
+    const lastWeekFull = historyDays(history, 7 + daysSoFar, now).slice(0, 7);
+    const lastWeekSameSpan = lastWeekFull.slice(0, daysSoFar);
+    const sum = days => days.reduce((a, d) => a + d.total, 0);
+    const bySite = {};
+    for (const d of thisWeek) for (const [s, v] of Object.entries(d.sites)) bySite[s] = (bySite[s] || 0) + v;
+    return {
+      start,
+      days: thisWeek,
+      total: sum(thisWeek),
+      lastWeekSameSpan: sum(lastWeekSameSpan),
+      lastWeekTotal: sum(lastWeekFull),
+      graces: thisWeek.reduce((a, d) => a + d.graces, 0),
+      topSites: Object.entries(bySite).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
+    };
+  }
+
+  root.Kairos = {
+    SCHEMA_VERSION,
+    STORAGE_KEYS,
+    PRESET_IDS,
+    DEFAULT_SETTINGS,
+    DEFAULT_TIME_LIMIT,
+    DEFAULT_INTERVENTIONS,
+    deepMerge,
+    clone,
+    slugify,
+    randomItem,
+    formatMinutes,
+    formatUntil,
+    normalizeHost,
+    hostMatches,
+    pickQuote,
+    normalizeWords,
+    parseWordsText,
+    wordsToText,
+    MAX_WORDS,
+    buildPresets,
+    normalizeSchedule,
+    normalizeSchedules,
+    scheduleCovers,
+    siteSlots,
+    siteScheduleNextChange,
+    MAX_SCHEDULES,
+    emptySlots,
+    scheduleActive,
+    scheduleBlocksSite,
+    scheduleNextChange,
+    paintSchedule,
+    scheduleHours,
+    slotLabel,
+    scheduleStatusText,
+    formatClock,
+    SLOTS_PER_DAY,
+    VISIT_GAP_MS,
+    ENTRY_PAUSES,
+    isNewVisit,
+    BUDGET_ID,
+    normalizeBudget,
+    budgetConfig,
+    budgetCovers,
+    limitFor,
+    visitStatus,
+    feedNotice,
+    registerProfile,
+    getProfiles,
+    getProfile,
+    findProfileForUrl,
+    pageTypeFor,
+    getFeatures,
+    normalizeSettings,
+    migrateSettings,
+    readSettingsBackup,
+    addCustomSite,
+    removeCustomSite,
+    addCustomRule,
+    sanitizePreset,
+    listPresets,
+    getPreset,
+    resolvePresetId,
+    getEffectiveConfig,
+    hasOverrides,
+    setOverride,
+    presetFromEffective,
+    matchNavigation,
+    localDateKey,
+    rollPeriod,
+    timeStatus,
+    addUsage,
+    takeGrace,
+    recordHistory,
+    historyDays,
+    monthSummary,
+    hourGrid,
+    weekStart,
+    weekSummary,
+    lastSevenDays,
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

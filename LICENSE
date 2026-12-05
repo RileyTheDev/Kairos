@@ -1,0 +1,149 @@
+Mozilla Public License Version 2.0
+==================================
+
+1. Definitions
+--------------
+
+1.1. "Contributor"
+    means each individual or legal entity that creates, contributes to,
+    or distributes the contents of the Covered Source.
+
+1.2. "Contributor Version"
+    means the combination of the Original Source, prior modifications used
+    by that Contributor, and any modifications to that file, patch, or
+    contribution made by that Contributor.
+
+1.3. "Covered Source"
+    means source code, object code, documentation, or any other type of
+    work that is subject to the terms of this License.
+
+1.4. "Executable"
+    means the Covered Source in any form other than Source Code.
+
+1.5. "Initial Contributor"
+    means the individual or legal entity who places the Initial Source.
+
+1.6. "Initial Source"
+    means the Original Source or Contributor Source that was initially
+    distributed under this License.
+
+1.7. "Larger Work"
+    means a work that combines Covered Source with one or more separate
+    works, not other Covered Source, that together form a larger program
+    or collection of software.
+
+1.8. "Legal Entity"
+    means the union of the acting entity and all other entities that
+    control, are controlled by, or are under common control with that
+    entity.
+
+1.9. "Object Code"
+    means the Initial Source in Object Code form.
+
+1.10. "Patent Claims"
+    means any patent claim(s) owned by or licensed to the Distributor that
+    would be infringed, but for the grant of the license, by the making,
+    using, selling, offering for sale, importing or distributing any
+    portion of the Covered Source.
+
+1.11. "Secondary License"
+    means the Apache License, version 2.0 (as published by the Apache
+    Software Foundation), or any later version of the Apache License.
+
+1.12. "Source Code"
+    means (a) the human readable form of the work that is the primary
+    distribution media, and (b) any scripts, tools, or configuration files
+    needed to compile, reproduce, or test the work.
+
+1.13. "You" (or "Your")
+    means an individual or Legal Entity exercising permissions granted by
+    this License.
+
+2. Availability of Source
+-------------------------
+
+2.1. Any Covered Source that is distributed or made available must be
+    made available in Source Code form, unless a written exception applies.
+
+2.2. You must make the Source Code available under the terms of this
+    License or a compatible License.
+
+3. Distribution of Covered Source
+----------------------------------
+
+3.1. Original Source. You may distribute the Original Source in Object
+    Code or Source Code form, provided you comply with the terms of this
+    License.
+
+3.2. Covered Modifications. You may distribute Covered Modifications in
+    Object Code or Source Code form. You must comply with the terms of
+    this License.
+
+3.3. Contribution After Distribution. If you distribute Covered Source
+    and modify it, you must make the modifications available to the
+    community.
+
+4. Distribution of Executable Versions
+---------------------------------------
+
+4.1. You may distribute Executable versions of Covered Source under this
+    License or a later version of this License.
+
+4.2. You may distribute Covered Source under this License or a Secondary
+    License.
+
+5. Size of Modified Source
+--------------------------
+
+5.1. If you distribute Covered Source that contains modifications that
+    change the functionality of the Covered Source, you must include a
+    prominent notice that the Covered Source has been modified.
+
+6. Distribution of Larger Works
+--------------------------------
+
+6.1. You may create a Larger Work and distribute it under this License
+    or a compatible License.
+
+6.2. You may create a Larger Work and distribute it under terms of your
+    choice, provided that all portions of the Covered Source remain
+    subject to this License.
+
+7. Patent Licenses
+------------------
+
+7.1. Each Contributor hereby grants You a non-exclusive, royalty-free,
+    worldwide license under its Patent Claims to make, use, sell, offer
+    for sale, import and otherwise distribute the Covered Source.
+
+8. Miscellaneous
+----------------
+
+8.1. This License constitutes the entire agreement between the parties
+    with respect to the Covered Source.
+
+8.2. You may not use the names of the contributors to endorse or promote
+    products derived from this Covered Source without specific prior
+    written permission.
+
+8.3. If any provision of this License is held to be unenforceable, such
+    provision shall be reformed to the minimum extent necessary to make
+    it enforceable.
+
+9. Responsibilities of Contributors
+------------------------------------
+
+9.1. If you distribute any Covered Source under this License, you may
+    license it under the terms of this License or any later version.
+
+10. Other Provisions
+--------------------
+
+10.1. Each time you distribute the Covered Source, anyone who receives
+      it may also distribute it under this License or any later version.
+
+10.2. This License does not grant you the right to use any trademarks,
+      trade names, or service marks of the Original Source.
+
+
+END OF TERMS AND CONDITIONS

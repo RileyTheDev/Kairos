@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.local
+.env.production
+
+# Firefox profile for testing
+firefox-profile/
+
+
+# Logs
+*.log
+npm-debug.log*
+
+# Retired icon drafts
+icons/.old/
+
+# Private notes: the project plan, code reviews, feedback (kept local, never pushed)
+notes/
+Feedback.md
+
+# Local test records and tool output
+outputs/

@@ -1,0 +1,21 @@
+{
+  "name": "kairos",
+  "version": "0.5.1",
+  "description": "Time is a gift. Steward it well. Hide algorithmic feeds, Shorts and Reels, and set limits on social media.",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RileyTheDev/Kairos.git"
+  },
+  "scripts": {
+    "dev": "npx web-ext run --source-dir . --browser-console",
+    "lint": "npx web-ext lint --source-dir . --ignore-files 'tests/**' 'outputs/**' 'docs/**' 'icons/.old/**' 'dist/**' 'scripts/**'",
+    "test": "node --test tests/unit/*.test.js",
+    "manifest": "node scripts/gen-manifest.js",
+    "build": "bash scripts/build.sh",
+    "e2e": "node tests/e2e/smoke.js",
+    "e2e:chrome": "node tests/e2e/chrome.js",
+    "build:chrome": "bash scripts/build.sh --target chrome"
+  },
+  "devDependencies": {}
+}

@@ -1,0 +1,36 @@
+/* Kairos blocked page — tokens from ../shared/theme.css */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-family: var(--font-primary);
+}
+.card { width: 100%; max-width: 380px; text-align: center; }
+.logo { width: 72px; height: 72px; margin-bottom: 18px; }
+.motto { font: 600 11px var(--font-primary); color: var(--color-text-tertiary); letter-spacing: 0.16em; text-transform: uppercase; margin: 0 0 14px; }
+h1 { font: 650 26px/1.25 var(--font-primary); letter-spacing: -0.02em; margin: 0; }
+.detail { color: var(--color-text-secondary); margin: 10px 0 0; font-size: 15px; }
+blockquote {
+  margin: 28px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--color-border-hover);
+  text-align: left; font: 15px/1.6 var(--font-primary); color: var(--color-text-secondary);
+}
+cite { display: block; margin-top: 6px; font: normal 12px var(--font-primary); color: var(--color-text-tertiary); }
+.actions { display: flex; flex-direction: column; gap: 10px; margin-top: 32px; }
+button, .button {
+  font: inherit; font-size: 14px; font-weight: 500; padding: 11px 18px; border-radius: var(--radius-md); cursor: pointer;
+  border: 1px solid var(--color-border); background: var(--color-bg-tertiary); color: var(--color-text-primary); text-decoration: none;
+}
+button:hover, .button:hover { border-color: var(--color-border-hover); }
+.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-text-on-primary); font-weight: 600; }
+.primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.small { font-size: 12px; color: var(--color-text-tertiary); margin: 0; }
+button:disabled { opacity: 0.55; cursor: default; }
+.primary:disabled:hover { background: var(--color-primary); border-color: var(--color-primary); }

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kairos — Settings</title>
+  <link rel="icon" href="../../icons/icon48.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <!-- First run: create password -->
+  <section id="setup-screen" class="gate" hidden>
+    <form id="setup-form" class="gate-card">
+      <img src="../../icons/icon.svg" alt="" class="gate-logo">
+      <h1>Welcome to Kairos</h1>
+      <p>Create a password for these settings. It's needed to loosen anything — turning protection off, unblocking a site, raising a limit. Tightening never needs it.</p>
+      <label class="field">
+        <span>Password</span>
+        <input type="password" id="setup-password" autocomplete="new-password" minlength="4" required>
+      </label>
+      <label class="field">
+        <span>Confirm password</span>
+        <input type="password" id="setup-confirm" autocomplete="new-password" minlength="4" required>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="setup-enable" checked>
+        <span>Turn on protection now</span>
+      </label>
+      <p class="hint">There is no password recovery. If you forget it, you can reset Kairos, which erases all settings.</p>
+      <p id="setup-error" class="error" hidden></p>
+      <button type="submit" class="btn btn-primary btn-block">Create password</button>
+    </form>
+  </section>
+
+  <!-- Locked -->
+  <section id="lock-screen" class="gate" hidden>
+    <form id="lock-form" class="gate-card">
+      <img src="../../icons/icon.svg" alt="" class="gate-logo">
+      <h1>Kairos</h1>
+      <p>Enter your password to change settings.</p>
+      <label class="field">
+        <span>Password</span>
+        <input type="password" id="lock-password" autocomplete="current-password" required>
+      </label>
+      <p id="lock-error" class="error" hidden></p>
+      <button type="submit" id="lock-button" class="btn btn-primary btn-block">Unlock</button>
+      <button type="button" id="forgot-btn" class="link-btn">Forgot password?</button>
+    </form>
+  </section>
+
+  <!-- Settings -->
+  <div id="settings-screen" class="app" hidden>
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../../icons/icon.svg" alt="" class="brand-logo">
+        <span>Kairos</span>
+      </div>
+      <nav id="tab-bar" class="tab-bar" role="tablist" aria-label="Settings sections" aria-orientation="vertical"></nav>
+      <div class="sidebar-foot">
+        <button id="lock-now-btn" class="btn btn-block" title="Lock settings">Lock settings</button>
+      </div>
+    </aside>
+
+    <div class="main">
+    <div id="notice" class="notice" hidden></div>
+
+    <main id="panels" class="panels">
+      <!-- General -->
+      <section id="panel-general" class="panel" role="tabpanel" hidden>
+        <div class="card">
+          <div class="row">
+            <div>
+              <h2>Protection</h2>
+              <p class="muted">When off, Kairos doesn't touch any website.</p>
+            </div>
+            <label class="switch"><input type="checkbox" id="master-enabled"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Default preset</h2>
+          <p class="muted">Every site starts on <strong>Default</strong>: nearly everything Kairos can hide on that site is hidden, with no time limit. Each site’s page can switch things back on, add a time limit, or save the setup as a preset.</p>
+          <div class="row toggle-row">
+            <label for="default-lock"><span>When a time limit runs out</span><span class="muted small block">For every site with a limit, unless you change it on the site's page.</span></label>
+            <select id="default-lock" class="select">
+              <option value="preset">As each preset says</option>
+              <option value="soft">Show a reminder I can dismiss</option>
+              <option value="hard">Block the site</option>
+            </select>
+          </div>
+          <div id="override-sites" class="row toggle-row" hidden>
+            <span class="muted small" id="override-sites-text"></span>
+            <button id="override-sites-btn" class="btn">Reset every site to Default</button>
+          </div>
+        </div>
+
+        <div class="card" id="budget-card"></div>
+
+        <div class="card" id="words-card"></div>
+
+        <div class="card">
+          <h2>Insights</h2>
+          <p class="muted">A record of daily time on managed sites, shown on the Insights page. Stored only in this browser. Off by default.</p>
+          <div class="row toggle-row">
+            <label for="analytics-enabled"><span>Keep usage history</span><span class="muted small block">Daily minutes per site, kept for 180 days.</span></label>
+            <label class="switch"><input type="checkbox" id="analytics-enabled"><span></span></label>
+          </div>
+          <div id="analytics-options">
+            <div class="row toggle-row">
+              <label for="weekly-report"><span>Weekly summary on Sunday evening</span><span class="muted small block">A notification with the week's total, linking to Insights.</span></label>
+              <label class="switch"><input type="checkbox" id="weekly-report"><span></span></label>
+            </div>
+            <div class="row toggle-row">
+              <label for="weekly-goal"><span>Weekly goal</span><span class="muted small block">Minutes per week on managed sites. 0 for none.</span></label>
+              <input type="number" id="weekly-goal" class="num" min="0" max="10080" step="10">
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Security</h2>
+          <label class="field inline">
+            <span>Lock settings after</span>
+            <select id="session-timeout" class="select">
+              <option value="2">2 minutes</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+            </select>
+            <span class="muted small">of inactivity</span>
+          </label>
+          <form id="password-form" class="stack">
+            <h3>Change password</h3>
+            <input type="password" id="pw-current" placeholder="Current password" autocomplete="current-password" required>
+            <input type="password" id="pw-new" placeholder="New password" autocomplete="new-password" minlength="4" required>
+            <input type="password" id="pw-confirm" placeholder="Confirm new password" autocomplete="new-password" minlength="4" required>
+            <p id="pw-error" class="error" hidden></p>
+            <button type="submit" class="btn">Change password</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Backup</h2>
+          <p class="muted">Export your presets and settings (your password is not included).</p>
+          <div class="btn-row">
+            <button id="export-settings-btn" class="btn">Export settings</button>
+            <button id="import-settings-btn" class="btn">Import settings</button>
+            <button id="replay-tour-btn" class="btn">Replay the introduction</button>
+          </div>
+        </div>
+
+        <div class="card danger-zone">
+          <h2>Reset</h2>
+          <p class="muted">Erase all settings, presets, usage data and your password.</p>
+          <button id="reset-all-btn" class="btn btn-danger">Reset Kairos</button>
+        </div>
+      </section>
+
+      <!-- Insights (opt-in, local only) -->
+      <section id="panel-insights" class="panel" role="tabpanel" hidden></section>
+
+      <!-- Blocked hours -->
+      <section id="panel-schedule" class="panel" role="tabpanel" hidden>
+        <div class="card">
+          <div id="schedule-chips" class="schedule-chips" role="tablist" aria-label="Schedules"></div>
+          <div class="row">
+            <div>
+              <h2 id="schedule-name">Blocked hours</h2>
+              <p class="muted">During the hours marked below, the sites this schedule covers are blocked — no time limits, no grace. Outside them, your usual settings apply.</p>
+            </div>
+            <label class="switch"><input type="checkbox" id="schedule-enabled" aria-label="Use this schedule"><span></span></label>
+          </div>
+          <p id="schedule-status" class="schedule-status"></p>
+          <div class="btn-row">
+            <button type="button" id="schedule-rename" class="btn">Rename</button>
+            <button type="button" id="schedule-delete" class="btn btn-danger">Delete schedule</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <h3>Week</h3>
+            <div class="legend schedule-legend">
+              <span><i class="cell-key blocked"></i>Blocked</span>
+              <span><i class="cell-key"></i>Allowed</span>
+            </div>
+          </div>
+          <p class="muted small card-note">Drag across the grid to mark or clear time. Click a day to toggle the whole day, or an hour to toggle it on every day.</p>
+          <div class="grid-scroll"><div id="schedule-grid" class="schedule-grid" role="grid" aria-label="Blocked hours, Monday to Sunday in half-hour slots"></div></div>
+          <p id="schedule-total" class="muted small"></p>
+        </div>
+
+        <div class="card">
+          <h3>Set a range</h3>
+          <form id="schedule-form" class="schedule-form">
+            <fieldset class="days" aria-label="Days">
+              <label><input type="checkbox" value="1" checked><span>Mon</span></label>
+              <label><input type="checkbox" value="2" checked><span>Tue</span></label>
+              <label><input type="checkbox" value="3" checked><span>Wed</span></label>
+              <label><input type="checkbox" value="4" checked><span>Thu</span></label>
+              <label><input type="checkbox" value="5" checked><span>Fri</span></label>
+              <label><input type="checkbox" value="6" checked><span>Sat</span></label>
+              <label><input type="checkbox" value="0" checked><span>Sun</span></label>
+            </fieldset>
+            <div class="range">
+              <label>From <input type="time" id="schedule-from" value="22:30" step="1800" required></label>
+              <label>to <input type="time" id="schedule-to" value="08:00" step="1800" required></label>
+              <span class="muted small">Times round to the half hour. An end before the start runs overnight; the same start and end is the whole day.</span>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn btn-primary" data-paint="1">Block these hours</button>
+              <button type="submit" class="btn" data-paint="0">Allow these hours</button>
+            </div>
+          </form>
+          <h3 class="spaced">Quick fill</h3>
+          <div class="btn-row">
+            <button class="btn" data-fill="nights">Every night, 10:30 PM – 8:00 AM</button>
+            <button class="btn" data-fill="school-nights">School nights, 10:00 PM – 7:00 AM</button>
+            <button class="btn" data-fill="workday">Weekdays, 9:00 AM – 5:00 PM</button>
+            <button class="btn" data-fill="sundays">Sundays, all day</button>
+            <button class="btn btn-danger" data-fill="clear">Clear all</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Sites</h3>
+          <div class="row toggle-row schedule-scope-row">
+            <label for="schedule-scope"><span>This schedule covers</span></label>
+            <select id="schedule-scope" class="select">
+              <option value="except">Every managed site, except some</option>
+              <option value="only">Only the sites I choose</option>
+            </select>
+          </div>
+          <p class="muted small card-note">Switched on means blocked during these hours.</p>
+          <div id="schedule-sites"></div>
+        </div>
+      </section>
+
+      <!-- Site panels are generated from profiles by settings.js -->
+
+      <!-- Custom sites -->
+      <section id="panel-custom-sites" class="panel" role="tabpanel" hidden>
+        <div class="card">
+          <h2>Add a site</h2>
+          <p class="muted">Any website can get time limits, a full block, and your own hide rules. Firefox asks for permission to access the site.</p>
+          <form id="add-site-form" class="add-site">
+            <input type="text" id="add-site-domain" placeholder="e.g. news.ycombinator.com" aria-label="Website address" required>
+            <input type="text" id="add-site-name" placeholder="Name (optional)" aria-label="Name" maxlength="40">
+            <button type="submit" class="btn btn-primary">Add site</button>
+          </form>
+          <p id="add-site-error" class="error" hidden></p>
+          <p class="muted small">Tip: on any website, open the Kairos button in the toolbar and choose “Manage this site”.</p>
+        </div>
+        <div class="card">
+          <h2>Your sites</h2>
+          <div id="custom-site-list"></div>
+        </div>
+      </section>
+
+
+      <!-- About -->
+      <section id="panel-about" class="panel" role="tabpanel" hidden>
+        <div class="card about">
+          <img src="../../icons/icon.svg" alt="" class="about-logo">
+          <div>
+            <h2>Kairos <span id="version" class="muted"></span></h2>
+            <div class="about-body">
+              <p>I built Kairos to help Christians set Christ-honoring boundaries with the technology they use every day.</p>
+              <p>Used rightly, social media is a great tool that Christians can use to the glory of God and to advance His kingdom. However, algorithmic feeds, rampant data collection, and an economy built around your attention complicate that vision. Kairos exists to give you control over the technology you use, not the other way around.</p>
+            </div>
+            <blockquote class="about-verse">
+              <p>“Everything is permissible for me,” but not everything is beneficial.<br>
+              “Everything is permissible for me,” but I will not be mastered by anything.</p>
+              <cite>1 Corinthians 6:12 (BSB)</cite>
+            </blockquote>
+            <p class="muted small about-fine">Everything stays in your browser. No accounts, no tracking, no network requests. Open source under the MPL-2.0.</p>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Something not hidden?</h2>
+          <p class="muted">Sites change their pages often. The debug report checks which hiding rules still match on the tabs you have open.</p>
+          <div class="btn-row">
+            <a class="btn" href="../debug/debug.html" target="_blank">Open the debug report</a>
+          </div>
+        </div>
+      </section>
+    </main>
+    </div>
+  </div>
+
+  <!-- First-run introduction -->
+  <dialog id="tour-dialog" class="tour">
+    <div class="tour-step" data-step="0">
+      <p class="motto">Time is a gift. Steward it well.</p>
+      <h2>Welcome</h2>
+      <p>Kairos helps you make room for what you came online to do.</p>
+      <p>This extension removes algorithmic feeds, recommendations, Shorts and Reels from the sites it manages, leaving search, subscriptions and the accounts you follow.</p>
+    </div>
+    <div class="tour-step" data-step="1" hidden>
+      <h2>Strict by default</h2>
+      <p>Every site starts on the <strong>Default</strong> preset: nearly everything Kairos can hide on that site is hidden. No time limit is set.</p>
+      <p class="muted">Anything can be switched back on from the site’s page in settings, and a setup can be saved as a preset.</p>
+    </div>
+    <div class="tour-step" data-step="2" hidden>
+      <h2>Usage history</h2>
+      <p>Optional: record daily time per site, for the Insights page and a weekly summary notification on Sunday evening.</p>
+      <p class="muted small">Stored only in this browser. Never sent anywhere. Can be turned off or deleted at any time.</p>
+      <label class="check"><input type="checkbox" id="tour-analytics"><span>Keep usage history</span></label>
+    </div>
+    <div class="tour-step" data-step="3" hidden>
+      <h2>Good to know</h2>
+      <ul class="tips">
+        <li><strong>Password:</strong> needed to loosen settings, never to tighten them.</li>
+        <li><strong>Hide anything else:</strong> toolbar button → “Hide an element on this page”.</li>
+        <li><strong>Other websites:</strong> Settings → “Add a site”, for a time limit or a full block.</li>
+        <li><strong>Blocked hours:</strong> block every managed site at set times, such as overnight.</li>
+      </ul>
+    </div>
+    <div class="btn-row end">
+      <button type="button" id="tour-back" class="btn">Back</button>
+      <button type="button" id="tour-next" class="btn btn-primary">Next</button>
+    </div>
+  </dialog>
+
+  <!-- Save-as-preset dialog -->
+  <dialog id="preset-dialog">
+    <form method="dialog" id="preset-dialog-form" class="stack">
+      <h2 id="preset-dialog-title">Save as new preset</h2>
+      <label class="field">
+        <span>Name</span>
+        <input type="text" id="preset-name" maxlength="60" required>
+      </label>
+      <label class="field">
+        <span>Description</span>
+        <input type="text" id="preset-desc" maxlength="200">
+      </label>
+      <div class="btn-row end">
+        <button type="button" id="preset-cancel" class="btn">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save preset</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="../shared/compat.js"></script>
+  <script src="../shared/core.js"></script>
+  <script src="../shared/boot.js" data-then="../utils/crypto.js insights.js" data-module="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+# Security & privacy
+
+## Principles
+
+1. **Nothing leaves the browser.** The extension makes no network requests: no analytics, no telemetry, no remote config, no remote code. Usage history is opt-in and stored only in `browser.storage.local`.
+2. **Off until the user opts in.** A fresh install changes no website until the user creates a password and turns protection on.
+3. **Friction for loosening, none for tightening.** The password is a speed bump against impulse, not a defense against a determined user who controls their own browser (they can always remove the extension). It should never block someone from making things *stricter*.
+
+## Password
+
+- Hashed with **PBKDF2-SHA-256, 210,000 iterations**, 16-byte random salt, stored as `pbkdf2$iterations$salt$hash` (`src/utils/crypto.js`).
+- Compared in constant time.
+- Legacy unsalted SHA-256 hashes from 0.1 still verify and are re-hashed on the next unlock.
+- No recovery: "Forgot password?" erases all settings, time and history.
+
+## Settings session
+
+- Unlocking stores the timestamp and participating settings tab IDs in browser session storage. Closing a participating tab locks the shared session. While tabs remain open, it expires after the chosen inactivity timeout (default 5 minutes) and any interaction in the settings page extends it.
+- The background refuses `resetTime` unless the session is valid.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| host permissions for the 12 built-in sites | content scripts that hide elements and count time |
+| `optional_host_permissions: *://*/*` | requested one site at a time, only when the user adds a custom site |
+| `storage` | settings, time, history |
+| `webNavigation` | block/redirect feeds and hard-locked sites before they load |
+| `notifications` | low-time warning, weekly summary |
+| `alarms` | hourly check for the Sunday weekly report |
+| `scripting`, `activeTab` | inject the element picker on user action; register scripts for custom sites |
+
+## Content-script safety
+
+- No page data is sent anywhere; content scripts only read the page to match selectors and label text.
+- Overlays and the picker live in **closed shadow roots** so pages can't restyle or script them easily.
+- Text from the user (rule names, custom reminder text) is always set with `textContent`, never `innerHTML`.
+- The blocked page only returns to a URL on the same site it blocked (`return` parameter is checked against the site profile and must be http/https).
+- Custom rules reject `{` / `}` so a "selector" can't inject arbitrary CSS.
+
+## Known limits
+
+- Anyone with access to the Firefox profile can remove the extension or edit its storage. Kairos is a tool for self-control, not parental control.
+- Selectors are based on each site's public markup and break when sites redesign; the debug report shows which ones stopped matching.

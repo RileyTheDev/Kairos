@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kairos — Debug</title>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="debug.css">
+</head>
+<body>
+  <h1>Kairos debug report</h1>
+  <p class="muted">Opened from Settings → About. Nothing here is sent anywhere.</p>
+
+  <h2>Selector check</h2>
+  <p class="muted">Open a managed site in another tab (its home page, a post, search…) and run the check. Each selector shows how many elements it matches on that page right now. A feature with 0 matches everywhere probably needs new selectors in <code>src/shared/profiles/&lt;site&gt;.js</code>.</p>
+  <button id="check-btn">Check open tabs</button>
+  <label><input type="checkbox" id="enabled-only" checked> Only features that are on</label>
+  <div id="selector-results"></div>
+
+  <h2>Effective configuration</h2>
+  <pre id="effective"></pre>
+
+  <h2>Storage</h2>
+  <pre id="storage"></pre>
+
+  <script src="../shared/compat.js"></script>
+  <script src="../shared/core.js"></script>
+  <script src="../shared/boot.js" data-module="debug.js"></script>
+</body>
+</html>

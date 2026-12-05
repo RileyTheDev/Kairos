@@ -1,0 +1,54 @@
+/* Kairos popup — tokens from ../shared/theme.css */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; width: 300px;
+  background: var(--color-bg-secondary); color: var(--color-text-primary);
+  font: 14px/1.4 var(--font-primary);
+}
+.header { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--color-border); }
+.logo { width: 24px; height: 24px; }
+h1 { font: 600 16px var(--font-primary); margin: 0; flex: 1; letter-spacing: -0.015em; }
+.badge { font-size: 12px; padding: 2px 10px; border-radius: var(--radius-full); background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.badge.on { background: transparent; color: var(--color-text-primary); box-shadow: inset 0 0 0 1px var(--color-border-hover); }
+.message { padding: 14px 16px 0; color: var(--color-text-secondary); }
+.message p { margin: 0 0 10px; }
+.sites { list-style: none; margin: 0; padding: 8px 16px; }
+.sites:empty { display: none; }
+.site { padding: 10px 0; border-bottom: 1px solid var(--color-border); }
+.site:last-child { border-bottom: none; }
+.site-top { display: flex; justify-content: space-between; gap: 8px; }
+.site-name { font-weight: 600; }
+.site-preset { color: var(--color-text-secondary); font-size: 12px; }
+.site-time { color: var(--color-text-secondary); font-size: 12px; margin-top: 6px; }
+.bar { height: 6px; border-radius: 3px; background: var(--color-bg-tertiary); margin-top: 6px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--color-chart); }
+.bar.warn > span { background: var(--color-chart-strong); }
+.bar.limit > span { background: var(--color-accent); }
+.footer { padding: 12px 16px; border-top: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.motto { font: 600 10px var(--font-primary); color: var(--color-text-tertiary); letter-spacing: 0.14em; text-transform: uppercase; }
+.btn {
+  font: inherit; font-size: 13px; padding: 7px 14px; border-radius: var(--radius-md); cursor: pointer;
+  border: 1px solid var(--color-border); background: var(--color-bg-tertiary); color: var(--color-text-primary);
+}
+.btn:hover { border-color: var(--color-border-hover); }
+.btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-text-on-primary); font-weight: 600; }
+.btn-primary:hover { background: var(--color-primary-hover); }
+.current { padding: 12px 16px; border-bottom: 1px solid var(--color-border); }
+.current-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.current-actions .btn { width: 100%; }
+.small { font-size: 12px; color: var(--color-text-secondary); margin: 8px 0 0; }
+.small.err { color: var(--color-danger); }
+.today { padding: 10px 16px 4px; }
+.today-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--color-text-tertiary); }
+.today-head span:first-child { text-transform: uppercase; letter-spacing: 0.06em; }
+.today-head span:last-child { color: var(--color-text-secondary); }
+.today .sites { padding: 0; }
+.today .site { padding: 8px 0; }
+.empty { color: var(--color-text-tertiary); font-size: 13px; padding: 8px 0; }
+
+.budget { padding: 10px 16px; border-top: 1px solid var(--color-border); }
+
+/* Firefox for Android: the popup is a full page. */
+.mobile body { width: auto; max-width: 560px; margin: 0 auto; font-size: 1rem; }
+.mobile .btn { min-height: 44px; }

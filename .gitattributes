@@ -1,0 +1,14 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Explicitly declare text files to normalize
+*.js text
+*.html text
+*.css text
+*.md text
+*.json text
+
+# Denote all files that are truly binary
+*.png binary
+*.ico binary
+*.jpg binary

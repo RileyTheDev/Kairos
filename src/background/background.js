@@ -1,0 +1,593 @@
+/**
+ * Kairos Background (event page)
+ *
+ * Responsibilities:
+ *  - settings migration (v0.1 → v0.2)
+ *  - navigation rules: blocked hours, whole-site blocks, Shorts/Reels/Explore redirects & blocks, hard time locks
+ *  - per-site time tracking, warnings, grace periods
+ *  - opt-in local usage history and the weekly report notification
+ *  - content scripts for the user's custom sites
+ *  - rules added from the element picker
+ *
+ * Loaded (see manifest.json) after core.js, changes.js and the profiles.
+ */
+
+'use strict';
+
+const U = globalThis.Kairos;
+const { STORAGE_KEYS } = U;
+const NOTIFY = { TIME: 'kairos-time', WEEKLY: 'kairos-weekly' };
+const SOFT_SNOOZE_MS = 5 * 60 * 1000;
+
+// ── Storage helpers ────────────────────────────────────────
+
+let settingsCache = null;
+
+async function loadSettings() {
+  if (settingsCache) return settingsCache;
+  const result = await browser.storage.local.get(STORAGE_KEYS.SETTINGS);
+  settingsCache = U.normalizeSettings(result[STORAGE_KEYS.SETTINGS]);
+  return settingsCache;
+}
+
+async function saveSettings(settings) {
+  settingsCache = U.normalizeSettings(settings);
+  await browser.storage.local.set({ [STORAGE_KEYS.SETTINGS]: settingsCache });
+}
+
+// Writes to one storage key are serialized so concurrent messages from
+// several tabs can't overwrite each other.
+const queues = {};
+function updateKey(key, fallback, mutator, area = browser.storage.local) {
+  const run = (queues[key] || Promise.resolve()).then(async () => {
+    const r = await area.get(key);
+    const value = r[key] || fallback();
+    const result = await mutator(value);
+    await area.set({ [key]: value });
+    return result;
+  });
+  queues[key] = run.catch(() => {});
+  return run;
+}
+
+// Per-browser-session state (survives the background being unloaded, gone
+// when Firefox restarts). In memory where storage.session isn't available.
+const memorySession = {};
+const sessionArea = (browser.storage && browser.storage.session) || {
+  async get(k) { return { [k]: memorySession[k] }; },
+  async set(o) { Object.assign(memorySession, o); },
+};
+// { siteId: lastActiveAt } — the last navigation or heartbeat on each site.
+const updateVisits = mutator => updateKey('mm_visits', () => ({}), mutator, sessionArea);
+// { tabId: { siteId, url, issuedAt, seconds } } — pause pages shown.
+const updatePauses = mutator => updateKey('mm_pauses', () => ({}), mutator, sessionArea);
+
+const updateTime = mutator => updateKey(STORAGE_KEYS.TIME, () => ({ sites: {} }), (t) => {
+  t.sites = t.sites || {};
+  return mutator(t);
+});
+const updateHistory = mutator => updateKey(STORAGE_KEYS.HISTORY, () => ({ days: {} }), mutator);
+const updateSettings = mutator => updateKey(STORAGE_KEYS.SETTINGS, () => U.normalizeSettings({}), mutator);
+
+async function loadTime() {
+  const result = await browser.storage.local.get(STORAGE_KEYS.TIME);
+  const t = result[STORAGE_KEYS.TIME];
+  return t && t.sites ? t : { sites: {} };
+}
+
+async function isSessionUnlocked() {
+  const [settings, result] = await Promise.all([loadSettings(), sessionArea.get(STORAGE_KEYS.SESSION)]);
+  const session = result[STORAGE_KEYS.SESSION];
+  if (!session || !session.unlocked) return false;
+  return Date.now() - session.timestamp < (settings.sessionTimeout || 5) * 60 * 1000;
+}
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[STORAGE_KEYS.SETTINGS]) return;
+  const before = settingsCache;
+  settingsCache = U.normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue);
+  if (!before || JSON.stringify(before.customSites) !== JSON.stringify(settingsCache.customSites)) {
+    syncCustomSiteScripts();
+  }
+});
+
+// ── Migration ──────────────────────────────────────────────
+
+async function migrateIfNeeded() {
+  const result = await browser.storage.local.get(STORAGE_KEYS.SETTINGS);
+  const saved = result[STORAGE_KEYS.SETTINGS];
+  if (!saved) return;
+  if (saved.schemaVersion === U.SCHEMA_VERSION) {
+    if ('pending' in saved || 'loosenDelayMinutes' in saved) {
+      await browser.alarms.clear('kairos-pending');
+      await saveSettings(U.normalizeSettings(saved));
+    }
+    return;
+  }
+  const { settings, migrated } = U.migrateSettings(saved);
+  if (migrated) {
+    await saveSettings(settings);
+    await browser.storage.local.remove(STORAGE_KEYS.TIME); // old format
+    console.log('[Kairos] Migrated settings to schema v' + U.SCHEMA_VERSION);
+  }
+}
+
+const ready = U.withSettingsLock(migrateIfNeeded).catch(e => console.error('[Kairos] Migration failed:', e));
+
+browser.runtime.onInstalled.addListener(async (details) => {
+  await ready;
+  if (details.reason === 'install') browser.runtime.openOptionsPage();
+});
+
+// ── Navigation enforcement ─────────────────────────────────
+
+// Firefox can load a page in place of the tab's current history entry
+// (loadReplace). Chrome and Edge reject the unknown property; there the
+// blocked page's own "Go back" steps over the blocked site's pages instead.
+const CAN_LOAD_REPLACE = typeof browser.runtime.getBrowserInfo === 'function';
+
+function openInTab(tabId, url, replace = false) {
+  return browser.tabs.update(tabId, CAN_LOAD_REPLACE ? { url, loadReplace: replace } : { url })
+    .catch(() => {}); // the tab may have closed meanwhile
+}
+
+function blockedPageUrl(reason, siteId, returnUrl) {
+  const params = new URLSearchParams({ reason, site: siteId });
+  if (returnUrl) params.set('return', returnUrl);
+  return browser.runtime.getURL('src/pages/blocked.html') + '?' + params.toString();
+}
+
+/**
+ * Decide what should happen to `url` in `tabId`, and do it. Returns the decision.
+ * `replace`: the tab is already showing `url` (not just starting to load it),
+ * so the blocked page takes the place of that history entry instead of being
+ * added after it — otherwise Back would land on the blocked site again.
+ * `entry` (a boolean or a promise of one): arriving from outside the site.
+ */
+async function enforce(tabId, url, replace = false, navigation = false, entry = false) {
+  await ready;
+  const settings = await loadSettings();
+  const profile = U.findProfileForUrl(url, settings);
+  if (!profile) return null;
+  const config = U.getEffectiveConfig(settings, profile.id);
+  if (!config || !config.active) return null;
+
+  // Blocked hours come first: nothing else applies while they're on.
+  let decision = U.scheduleBlocksSite(settings, profile.id, Date.now())
+    ? { action: 'block', reason: 'schedule' }
+    : U.matchNavigation(url, config, profile, { entry: await entry });
+  const redirect = decision && decision.action === 'redirect' ? decision : null;
+  if (redirect) decision = null;
+
+  // Hard time lock: the site's own limit, or the daily budget, whichever ran out.
+  if (!decision) {
+    const limit = U.limitFor(settings, await loadTime(), profile.id, Date.now());
+    if (limit.limited && limit.state === 'limit' && limit.lockBehavior === 'hard') {
+      decision = { action: 'block', reason: limit.budget ? 'budget' : 'time' };
+    }
+  }
+
+  // Opening the site (not reloading a tab already on it): a new visit may pause first.
+  if (!decision && navigation) decision = await startVisit(tabId, url, profile, config);
+
+  if (!decision) decision = redirect;
+  if (!decision) return null;
+  if (decision.action === 'block') {
+    const comeBack = ['time', 'budget', 'schedule', 'pause', 'visits'].includes(decision.reason);
+    openInTab(tabId, blockedPageUrl(decision.reason, profile.id, comeBack ? url : null), replace);
+    if (settings.analytics.enabled && decision.reason !== 'pause') updateHistory(h => { U.recordHistory(h, profile.id, 0, Date.now(), { block: true }); });
+  } else if (decision.action === 'redirect') {
+    openInTab(tabId, decision.url, replace);
+  }
+  return decision;
+}
+
+function onNavigation(details, replace) {
+  if (details.frameId !== 0 || !/^https?:/.test(details.url)) return;
+  // Read the tab now, before the load commits. In-app navigation (history
+  // updates) never counts as arriving.
+  const entry = replace ? false : isEntry(details.tabId, details.url);
+  enforce(details.tabId, details.url, replace, true, entry);
+}
+
+/**
+ * Is this page load arriving at the site from outside it? Until the load
+ * commits, the tab still shows its previous page: a new tab, another site or
+ * one of our pages means arriving; a page on the same site (a reload, a link
+ * clicked inside it) does not. Without the "tabs" permission, a page on a
+ * site we have no access to reports no URL, which is outside too.
+ */
+async function isEntry(tabId, url) {
+  let prev;
+  try {
+    prev = (await browser.tabs.get(tabId)).url;
+  } catch {
+    return true;
+  }
+  if (!prev || !/^https?:/.test(prev)) return true;
+  const settings = await loadSettings();
+  const here = U.findProfileForUrl(url, settings);
+  const before = U.findProfileForUrl(prev, settings);
+  return !here || !before || here.id !== before.id;
+}
+
+// ── Visits: a pause before opening a site ──────────────────
+// A visit starts when a site is opened after 10 minutes without activity on
+// it (U.isNewVisit). With a pause set, the new visit first shows the pause
+// page; its Continue button asks for a pass, which is only granted once the
+// pause has really elapsed (so editing the page can't skip it).
+
+async function startVisit(tabId, url, profile, config) {
+  const now = Date.now();
+  const pause = config.interventions.entryPauseSeconds || 0;
+  const maxVisits = config.interventions.maxVisitsPerDay || 0;
+  return updateVisits(async (visits) => {
+    if (!U.isNewVisit(visits[profile.id], now)) {
+      visits[profile.id] = now;
+      return null;
+    }
+    if (maxVisits && U.visitStatus((await loadTime()).sites[profile.id], config, now).full) {
+      return { action: 'block', reason: 'visits' };
+    }
+    if (pause > 0) {
+      await updatePauses(p => { p[tabId] = { siteId: profile.id, url, issuedAt: now, seconds: pause }; });
+      return { action: 'block', reason: 'pause' };
+    }
+    if (!await beginVisit(visits, profile.id, config, now)) return { action: 'block', reason: 'visits' };
+    return null;
+  });
+}
+
+/** Caller holds the visits queue through the daily count and the session update. */
+async function beginVisit(visits, siteId, config, now) {
+  if (U.isNewVisit(visits[siteId], now) && config.interventions.maxVisitsPerDay) {
+    const allowed = await updateTime(time => {
+      const st = U.rollPeriod(time.sites[siteId], config.timeLimit, now);
+      if (st.visits >= config.interventions.maxVisitsPerDay) return false;
+      st.visits++;
+      time.sites[siteId] = st;
+      return true;
+    });
+    if (!allowed) return false;
+  }
+  visits[siteId] = now;
+  return true;
+}
+
+/** The pause page's Continue: start the visit if the pause has elapsed. */
+async function grantPass(tab, siteId) {
+  if (!tab) return { ok: false };
+  const now = Date.now();
+  const rec = await updatePauses((p) => {
+    const r = p[tab.id];
+    if (!r || r.siteId !== siteId) return null;
+    if (now - r.issuedAt < r.seconds * 1000) return { early: true, waitMs: r.seconds * 1000 - (now - r.issuedAt) };
+    delete p[tab.id];
+    return r;
+  });
+  if (!rec) return { ok: false };
+  if (rec.early) return { ok: false, waitMs: rec.waitMs };
+  const config = U.getEffectiveConfig(await loadSettings(), siteId);
+  if (!config || !await updateVisits(visits => beginVisit(visits, siteId, config, now))) return { ok: false };
+  return { ok: true, url: rec.url };
+}
+
+// Forget pause pages of closed tabs.
+browser.tabs.onRemoved && browser.tabs.onRemoved.addListener((tabId) => {
+  updatePauses((p) => { delete p[tabId]; });
+  return U.withSettingsLock(async () => {
+    const key = STORAGE_KEYS.SESSION;
+    const session = (await sessionArea.get(key))[key];
+    if (session?.tabs.includes(tabId)) await browser.storage.session.remove(key);
+  });
+});
+
+browser.webNavigation.onBeforeNavigate.addListener(d => onNavigation(d, false));
+// Single-page apps only fire history updates for in-app navigation; by then
+// the new URL already has its own history entry.
+browser.webNavigation.onHistoryStateUpdated.addListener(d => onNavigation(d, true));
+
+// ── Time tracking ──────────────────────────────────────────
+
+// Notifications are optional: Firefox for Android has no notifications API.
+// Every use is guarded — a missing API at the top level would stop this
+// script before it registers its other listeners.
+function notify(id, title, message) {
+  if (!browser.notifications) return;
+  browser.notifications.create(id, {
+    type: 'basic',
+    iconUrl: browser.runtime.getURL('icons/icon96.png'),
+    title,
+    message,
+  }).catch(e => console.warn('[Kairos] Notification failed:', e));
+}
+
+// Several tabs of one site can count at once (music in one, browsing in
+// another). A site never gains more seconds than wall-clock time since the
+// last seconds it was credited, so overlapping time counts once. The last
+// credit times live in session storage: Chrome stops an idle service worker
+// after ~30 s, and in-memory times would let the next reports count twice.
+// { id: lastCreditedAt } for sites and the budget.
+const updateCredited = mutator => updateKey('mm_credited', () => ({}), mutator, sessionArea);
+
+/** Seconds to credit to each id for one report, wall-clock capped. */
+function creditSeconds(ids, seconds, now) {
+  seconds = Math.max(0, Math.min(Number(seconds) || 0, 60));
+  if (!seconds || !ids.length) return Promise.resolve(ids.map(() => 0));
+  return updateCredited((last) => ids.map((id) => {
+    const credit = last[id] === undefined ? seconds : Math.min(seconds, Math.max(0, (now - last[id]) / 1000));
+    if (credit > 0) last[id] = now;
+    return credit;
+  }));
+}
+
+async function handleHeartbeat(siteId, reported, tab) {
+  await ready;
+  const settings = await loadSettings();
+  const config = U.getEffectiveConfig(settings, siteId);
+  if (!config || !config.active) return { state: 'ok', tracking: false };
+
+  const now = Date.now();
+  if (reported > 0) await updateVisits(visits => {
+    if (visits[siteId]) visits[siteId] = now;
+  });
+  const inBudget = U.budgetCovers(settings, siteId);
+  // The budget counts wall-clock time: two of its sites open at once count once.
+  const [seconds, budgetSeconds = 0] = await creditSeconds(inBudget ? [siteId, U.BUDGET_ID] : [siteId], reported, now);
+  if (settings.analytics.enabled && seconds > 0) {
+    updateHistory(h => { U.recordHistory(h, siteId, seconds, now); });
+  }
+  if (!config.timeLimit.enabled && !inBudget) return { state: 'ok', limited: false, tracking: false };
+  const budget = U.budgetConfig(settings);
+
+  const { limit, warn } = await updateTime((time) => {
+    const warn = [];
+    const count = (id, cfg, secs) => {
+      const st = U.addUsage(time.sites[id], cfg, secs, now);
+      if (U.timeStatus(st, cfg, now).state === 'warn' && !st.warned) {
+        st.warned = true;
+        warn.push(id);
+      }
+      time.sites[id] = st;
+    };
+    if (config.timeLimit.enabled) count(siteId, config, seconds);
+    if (inBudget) count(U.BUDGET_ID, budget, budgetSeconds);
+    return { limit: U.limitFor(settings, time, siteId, now), warn };
+  });
+
+  if (warn.includes(siteId)) {
+    const mins = Math.max(1, Math.ceil(U.timeStatus((await loadTime()).sites[siteId], config, now).remainingSeconds / 60));
+    notify(NOTIFY.TIME, 'Time running out', `About ${mins} minute${mins === 1 ? '' : 's'} of ${config.siteName} left today.`);
+  }
+  if (warn.includes(U.BUDGET_ID)) {
+    const mins = Math.max(1, Math.ceil(U.timeStatus((await loadTime()).sites[U.BUDGET_ID], budget, now).remainingSeconds / 60));
+    notify(NOTIFY.TIME, 'Time running out', `About ${mins} minute${mins === 1 ? '' : 's'} of today's budget left.`);
+  }
+
+  if (limit.state === 'limit' && limit.lockBehavior === 'hard' && tab) {
+    openInTab(tab.id, blockedPageUrl(limit.budget ? 'budget' : 'time', siteId, tab.url), true);
+  }
+
+  return { ...limit, tracking: true };
+}
+
+/** The config that a limit id refers to: a site's, or the budget's. */
+function limitConfig(settings, id) {
+  return id === U.BUDGET_ID ? U.budgetConfig(settings) : U.getEffectiveConfig(settings, id);
+}
+
+/**
+ * A site's status: `status` is its own time limit (or the budget's, for
+ * BUDGET_ID); `limit` is what actually limits it now (its own limit or the
+ * budget); `visits` its visits today.
+ */
+async function getStatus(siteId) {
+  await ready;
+  const settings = await loadSettings();
+  const config = limitConfig(settings, siteId);
+  if (!config) return null;
+  const time = await loadTime();
+  const now = Date.now();
+  return {
+    config,
+    status: U.timeStatus(time.sites[siteId], config, now),
+    limit: siteId === U.BUDGET_ID ? null : U.limitFor(settings, time, siteId, now),
+    visits: siteId === U.BUDGET_ID ? null : U.visitStatus(time.sites[siteId], config, now),
+  };
+}
+
+async function useGrace(siteId) {
+  const settings = await loadSettings();
+  const config = limitConfig(settings, siteId);
+  if (!config) return { ok: false };
+  const res = await updateTime((time) => {
+    const { siteTime, ok } = U.takeGrace(time.sites[siteId], config, Date.now());
+    if (ok) time.sites[siteId] = siteTime;
+    return { ok };
+  });
+  if (res.ok && settings.analytics.enabled) updateHistory(h => { U.recordHistory(h, siteId, 0, Date.now(), { grace: true }); });
+  return res;
+}
+
+async function dismissSoft(siteId) {
+  const settings = await loadSettings();
+  const config = limitConfig(settings, siteId);
+  if (!config || config.timeLimit.lockBehavior !== 'soft') return { ok: false };
+  return updateTime((time) => {
+    const st = U.rollPeriod(time.sites[siteId], config.timeLimit, Date.now());
+    st.softDismissedUntil = Date.now() + SOFT_SNOOZE_MS;
+    time.sites[siteId] = st;
+    return { ok: true };
+  });
+}
+
+async function resetTime(siteId) {
+  if (!(await isSessionUnlocked())) return { ok: false, error: 'locked' };
+  await updateTime((time) => { delete time.sites[siteId]; });
+  return { ok: true };
+}
+
+// ── User rules from the element picker ─────────────────────
+
+async function addRuleFromPicker(url, selector, label) {
+  await ready;
+  const settings = await loadSettings();
+  const profile = U.findProfileForUrl(url, settings);
+  if (!profile) return { ok: false, error: 'This site isn’t managed by Kairos yet.' };
+  try {
+    const rule = await U.withSettingsLock(() => updateSettings((s) => {
+      const { settings: next, rule } = U.addCustomRule(U.normalizeSettings(s), profile.id, label, selector);
+      Object.keys(s).forEach(k => delete s[k]);
+      Object.assign(s, next);
+      return rule;
+    }));
+    settingsCache = null;
+    return { ok: true, rule, siteName: profile.name };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+// ── Custom sites: register content scripts dynamically ─────
+
+const CUSTOM_SCRIPT_ID = 'kairos-custom-sites';
+// Root-relative: Firefox resolves script paths against the calling page.
+const CUSTOM_SCRIPT_FILES = [
+  '/src/shared/compat.js',
+  '/src/shared/core.js',
+  '/src/content/hide.js',
+  '/src/content/text-hide.js',
+  '/src/content/tracker.js',
+];
+
+let registration = Promise.resolve();
+function syncCustomSiteScripts() {
+  registration = registration.then(registerCustomSites, registerCustomSites);
+  return registration;
+}
+
+async function registerCustomSites() {
+  if (!browser.scripting || !browser.scripting.registerContentScripts) return;
+  try {
+    const settings = await loadSettings();
+    const patterns = [];
+    for (const site of settings.customSites || []) {
+      for (const host of site.hosts) patterns.push(`*://${host}/*`, `*://*.${host}/*`);
+    }
+    const granted = [];
+    for (const p of patterns) {
+      if (await browser.permissions.contains({ origins: [p] })) granted.push(p);
+    }
+    const existing = await browser.scripting.getRegisteredContentScripts({ ids: [CUSTOM_SCRIPT_ID] });
+    // Already registered for exactly these sites (the usual case on a wake): leave it.
+    if (existing.length && granted.length && JSON.stringify([...existing[0].matches || []].sort()) === JSON.stringify([...granted].sort())) return;
+    if (existing.length) await browser.scripting.unregisterContentScripts({ ids: [CUSTOM_SCRIPT_ID] });
+    if (!granted.length) return;
+    await browser.scripting.registerContentScripts([{
+      id: CUSTOM_SCRIPT_ID,
+      matches: granted,
+      js: CUSTOM_SCRIPT_FILES,
+      runAt: 'document_start',
+    }]);
+  } catch (e) {
+    console.warn('[Kairos] Could not register custom site scripts:', e);
+  }
+}
+
+ready.then(syncCustomSiteScripts);
+if (browser.permissions && browser.permissions.onAdded) {
+  browser.permissions.onAdded.addListener(syncCustomSiteScripts);
+  browser.permissions.onRemoved.addListener(syncCustomSiteScripts);
+}
+
+// ── Alarms ─────────────────────────────────────────────────
+// This script runs again every time Firefox wakes the background, and
+// alarms.create replaces an alarm of the same name — which would push it back
+// a full period on every wake. So only create an alarm that isn't there yet.
+
+async function ensureAlarm(name, periodInMinutes) {
+  const existing = await browser.alarms.get(name).catch(() => null);
+  if (!existing || existing.periodInMinutes !== periodInMinutes) browser.alarms.create(name, { periodInMinutes });
+}
+
+// Weekly report (spec §6.2.3: Sunday evening): checked hourly.
+ensureAlarm('kairos-weekly', 60);
+// Blocked hours: once a minute, close off tabs that were already open when
+// the blocked time began (navigation checks only see new page loads).
+ensureAlarm('kairos-schedule', 1);
+
+browser.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== 'kairos-schedule') return;
+  await ready;
+  const settings = await loadSettings();
+  if (!U.scheduleActive(settings, Date.now())) return;
+  const tabs = await browser.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  for (const tab of tabs) {
+    if (!tab.url) continue;
+    const profile = U.findProfileForUrl(tab.url, settings);
+    if (profile && U.scheduleBlocksSite(settings, profile.id, Date.now())) enforce(tab.id, tab.url, true);
+  }
+});
+
+browser.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== 'kairos-weekly') return;
+  await ready;
+  const settings = await loadSettings();
+  if (!settings.enabled || !settings.analytics.enabled || !settings.analytics.weeklyReport) return;
+  const now = new Date();
+  if (now.getDay() !== 0 || now.getHours() < 18) return;
+  const weekKey = U.localDateKey(U.weekStart(now.getTime()));
+
+  // Sunday is the first day of a calendar week, so report the 7 days ending today.
+  const summary = await updateHistory((h) => {
+    if (h.lastWeeklyReport === weekKey) return null;
+    h.lastWeeklyReport = weekKey;
+    return U.lastSevenDays(h, now.getTime());
+  });
+  if (!summary) return;
+
+  const total = U.formatMinutes(summary.total);
+  let change = '';
+  if (summary.previousTotal > 0) {
+    const pct = Math.round(((summary.total - summary.previousTotal) / summary.previousTotal) * 100);
+    change = pct === 0 ? ' — the same as the week before.'
+      : pct < 0 ? ` — ${Math.abs(pct)}% less than the week before.` : ` — ${pct}% more than the week before.`;
+  }
+  notify(NOTIFY.WEEKLY, 'Weekly summary', `${total} on managed sites in the last 7 days${change || '.'}`);
+});
+
+if (browser.notifications && browser.notifications.onClicked) {
+  browser.notifications.onClicked.addListener((id) => {
+    if (id === NOTIFY.WEEKLY) {
+      browser.tabs.create({ url: browser.runtime.getURL('src/settings/settings.html#insights') });
+    }
+  });
+}
+
+// ── Messages ───────────────────────────────────────────────
+
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (!message || typeof message.type !== 'string') return undefined;
+  switch (message.type) {
+    case 'heartbeat':
+      return handleHeartbeat(message.siteId, message.seconds, sender.tab);
+    case 'checkTab':
+      return sender.tab ? enforce(sender.tab.id, sender.tab.url, true) : Promise.resolve(null);
+    case 'syncCustomSites':
+      return syncCustomSiteScripts();
+    case 'getStatus':
+      return getStatus(message.siteId);
+    case 'useGrace':
+      return useGrace(message.siteId);
+    case 'dismissSoft':
+      return dismissSoft(message.siteId);
+    case 'resetTime':
+      return resetTime(message.siteId);
+    case 'grantPass':
+      return grantPass(sender.tab, message.siteId);
+    case 'addRule':
+      return addRuleFromPicker(sender.tab ? sender.tab.url : message.url, message.selector, message.label);
+    default:
+      return undefined;
+  }
+});

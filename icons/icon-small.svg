@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Kairos">
+  <!-- Simplified for the 16 px toolbar icon: no falling thread, heavier lines, a
+       lighter edge so the dark tile shows on dark toolbars. Full version: icon.svg -->
+  <title>Kairos</title>
+  <defs>
+    <clipPath id="glass">
+      <path d="M36 26 H92 C92 45 75 55 69 64 C75 73 92 83 92 102 H36 C36 83 53 73 59 64 C53 55 36 45 36 26 Z"/>
+    </clipPath>
+  </defs>
+  <rect x="3" y="3" width="122" height="122" rx="25" fill="#131313" stroke="#4a4a4a" stroke-width="6"/>
+  <path d="M36 26 H92 C92 45 75 55 69 64 C75 73 92 83 92 102 H36 C36 83 53 73 59 64 C53 55 36 45 36 26 Z" fill="#1f1f1f"/>
+  <g clip-path="url(#glass)" fill="#e6b04a">
+    <path d="M30 44 H98 V70 H30 Z"/>
+    <path d="M30 104 V92 C46 91 55 85 64 78 C73 85 82 91 98 92 V104 Z"/>
+  </g>
+  <path d="M36 26 H92 C92 45 75 55 69 64 C75 73 92 83 92 102 H36 C36 83 53 73 59 64 C53 55 36 45 36 26 Z"
+        fill="none" stroke="#ededed" stroke-width="9" stroke-linejoin="round"/>
+  <rect x="24" y="16" width="80" height="15" rx="7.5" fill="#ededed"/>
+  <rect x="24" y="97" width="80" height="15" rx="7.5" fill="#ededed"/>
+</svg>
