@@ -15,7 +15,8 @@
     "build": "bash scripts/build.sh",
     "e2e": "node tests/e2e/smoke.js",
     "e2e:chrome": "node tests/e2e/chrome.js",
-    "build:chrome": "bash scripts/build.sh --target chrome"
+    "build:chrome": "bash scripts/build.sh --target chrome",
+    "blocklist": "node scripts/build-blocklist.js"
   },
   "devDependencies": {}
 }

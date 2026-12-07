@@ -103,9 +103,112 @@
       weeklyGoalMinutes: 0, // 0 = no goal
     },
     showMigrationNotice: false,
+    // Content filtering (Settings → Content filtering). Applies whenever
+    // protection is on, on every website, not only managed ones.
+    contentFilter: {
+      explicit: true, // the bundled explicit-content blocklist
+      safeSearch: { google: true, bing: true, duckduckgo: true, youtube: false },
+      accounts: {}, // siteId -> [account names] blocked on that site
+      words: [], // posts and videos whose titles contain these are hidden on managed sites
+      blockedDomains: [], // the user's own additions to the blocklist
+      allowedDomains: [], // never blocked by the bundled list
+    },
   };
 
 
+
+  // ── Content filtering ───────────────────────────────────
+
+  const FILTER_LISTS = ['words', 'blockedDomains', 'allowedDomains', 'accounts'];
+  const MAX_FILTER_ENTRIES = 500;
+  const MAX_FILTER_WORD = 100;
+  const SAFE_SEARCH_ENGINES = ['google', 'bing', 'duckduckgo', 'youtube'];
+
+  /** A blocked word or phrase as stored: trimmed, single spaces, at most 100 characters. */
+  function normalizeFilterWord(w) {
+    return String(w || '').replace(/\s+/g, ' ').trim().slice(0, MAX_FILTER_WORD);
+  }
+
+  /** An account name as stored: no @ or u/ prefix, no URL, lower case; null if it can't be one. */
+  function normalizeAccountName(name) {
+    let n = String(name || '').trim();
+    const fromUrl = n.match(/^(?:https?:\/\/)?[^/]+\/(?:@|r\/|u\/|user\/|channel\/|c\/)?([^/?#]+)/i);
+    if (/^https?:\/\//i.test(n) && fromUrl) n = fromUrl[1];
+    n = n.replace(/^(@|\/?(r|u|user)\/)/i, '').toLowerCase();
+    return /^[a-z0-9._-]{1,100}$/.test(n) ? n : null;
+  }
+
+  function uniqueList(list, normalize) {
+    const out = [];
+    for (const v of Array.isArray(list) ? list : []) {
+      const n = normalize(v);
+      if (n && !out.includes(n)) out.push(n);
+      if (out.length >= MAX_FILTER_ENTRIES) break;
+    }
+    return out;
+  }
+
+  function normalizeContentFilter(cf) {
+    const d = DEFAULT_SETTINGS.contentFilter;
+    cf = isPlainObject(cf) ? cf : {};
+    const safe = isPlainObject(cf.safeSearch) ? cf.safeSearch : {};
+    const accounts = {};
+    for (const [site, list] of Object.entries(isPlainObject(cf.accounts) ? cf.accounts : {})) {
+      const names = uniqueList(list, normalizeAccountName);
+      if (names.length) accounts[site] = names;
+    }
+    return {
+      explicit: typeof cf.explicit === 'boolean' ? cf.explicit : d.explicit,
+      safeSearch: Object.fromEntries(SAFE_SEARCH_ENGINES.map(k => [k, typeof safe[k] === 'boolean' ? safe[k] : d.safeSearch[k]])),
+      accounts,
+      words: uniqueList(cf.words, normalizeFilterWord),
+      blockedDomains: uniqueList(cf.blockedDomains, normalizeHost),
+      allowedDomains: uniqueList(cf.allowedDomains, normalizeHost),
+    };
+  }
+
+  /** Content filtering applies whenever protection is on. */
+  function filterActive(settings) {
+    return !!settings && settings.enabled === true && settings.onboardingComplete === true;
+  }
+
+  /** Is `host` (or a domain above it) in `domains`, a Set? */
+  function domainListed(host, domains) {
+    const labels = String(host || '').toLowerCase().replace(/\.$/, '').split('.');
+    for (let i = 0; i < labels.length - 1; i++) {
+      if (domains.has(labels.slice(i).join('.'))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The same search with SafeSearch forced on, or null when `url` isn't a
+   * search on an engine that's switched on, or already has it. Google:
+   * safe=active; Bing: adlt=strict; DuckDuckGo: kp=1 (strict).
+   */
+  function safeSearchUrl(url, safeSearch) {
+    let u;
+    try {
+      u = new URL(url);
+    } catch {
+      return null;
+    }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = u.hostname.toLowerCase();
+    let key, value;
+    if (safeSearch.google && /(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(host) && /^\/(search|images)\b/.test(u.pathname)) {
+      [key, value] = ['safe', 'active'];
+    } else if (safeSearch.bing && /(^|\.)bing\.com$/.test(host) && /^\/(search|images\/search|videos\/search)\b/.test(u.pathname)) {
+      [key, value] = ['adlt', 'strict'];
+    } else if (safeSearch.duckduckgo && /(^|\.)duckduckgo\.com$/.test(host) && u.searchParams.has('q')) {
+      [key, value] = ['kp', '1'];
+    } else {
+      return null;
+    }
+    if (u.searchParams.get(key) === value) return null;
+    u.searchParams.set(key, value);
+    return u.toString();
+  }
 
   // ── Generic helpers ─────────────────────────────────────
 
@@ -641,6 +744,7 @@
     merged.schedules = normalizeSchedules(merged.schedules, merged.schedule);
     delete merged.schedule;
     merged.customRules = normalizeRules(merged.customRules);
+    merged.contentFilter = normalizeContentFilter(merged.contentFilter);
     delete merged.loosenDelayMinutes;
     delete merged.pending;
     // Earlier single text ("lock message", then customText/customRef) becomes the first entry of the list.
@@ -1321,6 +1425,14 @@
 
   root.Kairos = {
     SCHEMA_VERSION,
+    FILTER_LISTS,
+    MAX_FILTER_ENTRIES,
+    normalizeFilterWord,
+    normalizeAccountName,
+    normalizeContentFilter,
+    filterActive,
+    domainListed,
+    safeSearchUrl,
     STORAGE_KEYS,
     PRESET_IDS,
     DEFAULT_SETTINGS,

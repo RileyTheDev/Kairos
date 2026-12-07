@@ -457,3 +457,34 @@ test('next schedule change visits both copies of the fall-back hour', () => {
     else process.env.TZ = original;
   }
 });
+
+test('content filter settings: defaults, and what an imported file can hold', () => {
+  const d = U.normalizeSettings({}).contentFilter;
+  assert.equal(d.explicit, true);
+  assert.deepEqual(d.safeSearch, { google: true, bing: true, duckduckgo: true, youtube: false });
+  const cf = U.normalizeSettings({ contentFilter: {
+    explicit: 'yes', safeSearch: { google: false, other: true },
+    accounts: { youtube: ['@A', 'a', 'bad name'], reddit: 'r/x' },
+    words: ['x'.repeat(300), '', 'ok'], blockedDomains: ['example.com', 'nope'], allowedDomains: null,
+  } }).contentFilter;
+  assert.equal(cf.explicit, true); // not a boolean: the default
+  assert.deepEqual(cf.safeSearch, { google: false, bing: true, duckduckgo: true, youtube: false });
+  assert.deepEqual(cf.accounts, { youtube: ['a'] });
+  assert.deepEqual(cf.words.map(w => w.length), [100, 2]);
+  assert.deepEqual(cf.blockedDomains, ['example.com']);
+  assert.deepEqual(cf.allowedDomains, []);
+});
+
+test('safeSearchUrl and domainListed', () => {
+  const all = { google: true, bing: true, duckduckgo: true };
+  assert.equal(U.safeSearchUrl('https://www.google.co.uk/search?q=x&safe=off', all), 'https://www.google.co.uk/search?q=x&safe=active');
+  assert.equal(U.safeSearchUrl('https://www.google.com/maps?q=x', all), null);
+  assert.equal(U.safeSearchUrl('https://notgoogle.com/search?q=x', all), null);
+  assert.equal(U.safeSearchUrl('https://www.bing.com/images/search?q=x', all), 'https://www.bing.com/images/search?q=x&adlt=strict');
+  assert.equal(U.safeSearchUrl('https://duckduckgo.com/?q=x&kp=1', all), null);
+  assert.equal(U.safeSearchUrl('https://www.google.com/search?q=x', { ...all, google: false }), null);
+  const set = new Set(['example.com']);
+  assert.equal(U.domainListed('a.b.example.com', set), true);
+  assert.equal(U.domainListed('example.com.evil.test', set), false);
+  assert.equal(U.domainListed('notexample.com', set), false);
+});

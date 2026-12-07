@@ -6,6 +6,7 @@
   "permissions": [
     "storage",
     "webNavigation",
+    "declarativeNetRequest",
     "notifications",
     "alarms",
     "scripting",
@@ -328,5 +329,14 @@
   },
   "optional_host_permissions": [
     "*://*/*"
-  ]
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "explicit",
+        "enabled": false,
+        "path": "src/blocklist/explicit-rules.json"
+      }
+    ]
+  }
 }

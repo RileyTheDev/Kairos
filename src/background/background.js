@@ -8,6 +8,8 @@
  *  - opt-in local usage history and the weekly report notification
  *  - content scripts for the user's custom sites
  *  - rules added from the element picker
+ *  - content filtering: the explicit-content blocklist, the user's own
+ *    blocked and allowed sites, safe search and YouTube Restricted Mode
  *
  * Loaded (see manifest.json) after core.js, changes.js and the profiles.
  */
@@ -89,6 +91,7 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (!before || JSON.stringify(before.customSites) !== JSON.stringify(settingsCache.customSites)) {
     syncCustomSiteScripts();
   }
+  syncFilterRules();
 });
 
 // ── Migration ──────────────────────────────────────────────
@@ -184,6 +187,7 @@ async function enforce(tabId, url, replace = false, navigation = false, entry = 
 
 function onNavigation(details, replace) {
   if (details.frameId !== 0 || !/^https?:/.test(details.url)) return;
+  enforceSafeSearch(details.tabId, details.url, replace);
   // Read the tab now, before the load commits. In-app navigation (history
   // updates) never counts as arriving.
   const entry = replace ? false : isEntry(details.tabId, details.url);
@@ -209,6 +213,114 @@ async function isEntry(tabId, url) {
   const here = U.findProfileForUrl(url, settings);
   const before = U.findProfileForUrl(prev, settings);
   return !here || !before || here.id !== before.id;
+}
+
+// ── Content filtering ──────────────────────────────────────
+// The blocklists are declarativeNetRequest rules, so the browser blocks a
+// listed site (and its images and video on other sites) before any of it
+// loads. A blocked page shows the browser's own error, so when a top-level
+// load fails on a site Kairos lists, the tab is sent to Kairos's blocked
+// page instead. Another extension may have blocked it; the lookup makes
+// sure it was one of ours.
+
+const EXPLICIT_RULESET = 'explicit';
+const RULE = { YOUTUBE: 1, ALLOW: 2, BLOCK: 3 };
+const FILTER_TYPES = ['main_frame', 'sub_frame', 'image', 'media'];
+const DNR = browser.declarativeNetRequest;
+
+function wantedFilterRules(settings) {
+  const cf = settings.contentFilter;
+  const on = U.filterActive(settings);
+  const rules = [];
+  if (on && cf.safeSearch.youtube) {
+    rules.push({
+      id: RULE.YOUTUBE, priority: 1,
+      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'YouTube-Restrict', operation: 'set', value: 'Strict' }] },
+      condition: { requestDomains: ['youtube.com', 'youtube-nocookie.com'], resourceTypes: ['main_frame', 'sub_frame', 'xmlhttprequest'] },
+    });
+  }
+  if (on && cf.allowedDomains.length) {
+    rules.push({ id: RULE.ALLOW, priority: 2, action: { type: 'allow' }, condition: { requestDomains: cf.allowedDomains, resourceTypes: FILTER_TYPES } });
+  }
+  if (on && cf.blockedDomains.length) {
+    rules.push({ id: RULE.BLOCK, priority: 1, action: { type: 'block' }, condition: { requestDomains: cf.blockedDomains, resourceTypes: FILTER_TYPES } });
+  }
+  return { explicit: on && cf.explicit, rules };
+}
+
+let filterSync = Promise.resolve();
+let appliedFilter = null;
+function syncFilterRules() {
+  filterSync = filterSync.then(applyFilterRules, applyFilterRules);
+  return filterSync;
+}
+
+async function applyFilterRules() {
+  if (!DNR) return;
+  try {
+    await ready;
+    const wanted = wantedFilterRules(await loadSettings());
+    const key = JSON.stringify(wanted);
+    if (key === appliedFilter) return;
+    const enabled = await DNR.getEnabledRulesets();
+    if (wanted.explicit !== enabled.includes(EXPLICIT_RULESET)) {
+      await DNR.updateEnabledRulesets(wanted.explicit ? { enableRulesetIds: [EXPLICIT_RULESET] } : { disableRulesetIds: [EXPLICIT_RULESET] });
+    }
+    const existing = (await DNR.getDynamicRules()).map(r => r.id);
+    await DNR.updateDynamicRules({ removeRuleIds: existing, addRules: wanted.rules });
+    appliedFilter = key;
+  } catch (e) {
+    appliedFilter = null;
+    console.warn('[Kairos] Could not update content filtering rules:', e);
+  }
+}
+
+ready.then(syncFilterRules);
+
+// The bundled list as a Set, read only when a blocked load needs checking.
+let explicitDomains = null;
+function loadExplicitDomains() {
+  if (!explicitDomains) {
+    explicitDomains = fetch(browser.runtime.getURL('src/blocklist/explicit-rules.json'))
+      .then(r => r.json())
+      .then(rules => new Set(rules.flatMap(r => r.condition.requestDomains)))
+      .catch((e) => { explicitDomains = null; throw e; });
+  }
+  return explicitDomains;
+}
+
+/** Why Kairos blocks `url`, if it does: 'domain' (the user's own list), 'explicit' (the bundled list) or null. */
+async function filterReason(settings, url) {
+  if (!U.filterActive(settings)) return null;
+  let host;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  const cf = settings.contentFilter;
+  if (U.domainListed(host, new Set(cf.allowedDomains))) return null;
+  if (U.domainListed(host, new Set(cf.blockedDomains))) return 'domain';
+  if (cf.explicit && U.domainListed(host, await loadExplicitDomains())) return 'explicit';
+  return null;
+}
+
+browser.webNavigation.onErrorOccurred.addListener(async (details) => {
+  if (details.frameId !== 0 || !/^https?:/.test(details.url)) return;
+  await ready;
+  const settings = await loadSettings();
+  const reason = await filterReason(settings, details.url).catch(() => null);
+  if (!reason) return;
+  openInTab(details.tabId, blockedPageUrl(reason, '', null), true);
+  if (settings.analytics.enabled) updateHistory(h => { U.recordHistory(h, '', 0, Date.now(), { block: true }); });
+});
+
+async function enforceSafeSearch(tabId, url, replace) {
+  await ready;
+  const settings = await loadSettings();
+  if (!U.filterActive(settings)) return;
+  const safe = U.safeSearchUrl(url, settings.contentFilter.safeSearch);
+  if (safe) openInTab(tabId, safe, replace);
 }
 
 // ── Visits: a pause before opening a site ──────────────────

@@ -29,6 +29,9 @@ const CHANGES = [
   { type: 'scheduleAdd', schedule: 'work', name: 'Work' },
   { type: 'scheduleRename', schedule: 's1', name: 'Nights' },
   { type: 'scheduleDelete', schedule: 's1' },
+  { type: 'filterAdd', list: 'words', value: 'giveaway' },
+  { type: 'filterAdd', list: 'accounts', site: 'youtube', value: '@SomeChannel' },
+  { type: 'filterRemove', list: 'blockedDomains', value: 'example.com' },
   { type: 'reset' },
 ];
 
@@ -134,4 +137,20 @@ test('reset drops optional site grants, local counters and session visit data', 
   assert.deepEqual(revoked.sort(), ['*://*.example.test/*', '*://example.test/*']);
   assert.ok(removed.includes(U.STORAGE_KEYS.HISTORY));
   assert.deepEqual(session, { mm_visits: {}, mm_pauses: {}, mm_credited: {} });
+});
+
+test('content filter lists: add, remove, normalize and refuse bad entries', () => {
+  let s = onboarded();
+  s = U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'https://www.Casino.example/x' });
+  s = U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'casino.example' }); // already there
+  assert.deepEqual(s.contentFilter.blockedDomains, ['casino.example']);
+  s = U.applyChange(s, { type: 'filterAdd', list: 'accounts', site: 'reddit', value: 'r/Funny' });
+  s = U.applyChange(s, { type: 'filterAdd', list: 'words', value: '  free   giveaway ' });
+  assert.deepEqual(s.contentFilter.accounts, { reddit: ['funny'] });
+  assert.deepEqual(s.contentFilter.words, ['free giveaway']);
+  s = U.applyChange(s, { type: 'filterRemove', list: 'accounts', site: 'reddit', value: 'funny' });
+  assert.deepEqual(s.contentFilter.accounts, {});
+  assert.throws(() => U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'not a site' }), /website address/);
+  assert.throws(() => U.applyChange(s, { type: 'filterAdd', list: 'accounts', site: 'nowhere', value: 'x' }), /No such site/);
+  assert.throws(() => U.applyChange(s, { type: 'filterAdd', list: 'passwordHash', value: 'x' }), /Unknown list/);
 });

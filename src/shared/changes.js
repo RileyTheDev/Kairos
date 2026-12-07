@@ -21,6 +21,8 @@
  *   { type: 'scheduleSite', schedule, site, value }      value: the schedule covers the site
  *   { type: 'scheduleScope', schedule, mode }            'except' (all but listed) / 'only' (listed); clears the list
  *   { type: 'scheduleAdd', schedule, name } / { type: 'scheduleRename', schedule, name } / { type: 'scheduleDelete', schedule }
+ *   Content filtering (`list`: 'words' | 'blockedDomains' | 'allowedDomains' | 'accounts', which also takes `site`):
+ *   { type: 'filterAdd', list, value, site } / { type: 'filterRemove', list, value, site }
  *   { type: 'import', settings }                            replace everything but the password
  *   { type: 'reset' }                                       erase everything
  *   { type: 'resetTime', site }                             today's time on a site back to zero (background)
@@ -150,6 +152,27 @@
         s.schedules = s.schedules.filter(x => x.id !== change.schedule);
         if (!s.schedules.length) s.schedules = U.normalizeSchedules([]);
         break;
+      case 'filterAdd':
+      case 'filterRemove': {
+        if (!U.FILTER_LISTS.includes(change.list)) throw new Error('Unknown list: ' + change.list);
+        const cf = s.contentFilter;
+        const isAccounts = change.list === 'accounts';
+        if (isAccounts && !U.getProfile(site, s)) throw new Error('No such site');
+        const value = isAccounts ? U.normalizeAccountName(change.value)
+          : change.list === 'words' ? U.normalizeFilterWord(change.value)
+            : U.normalizeHost(change.value);
+        if (!value) throw new Error(isAccounts ? 'That doesn’t look like an account name.' : change.list === 'words' ? 'Type a word or phrase.' : 'That doesn’t look like a website address.');
+        const list = isAccounts ? (cf.accounts[site] || []) : cf[change.list];
+        const next = list.filter(v => v !== value);
+        if (change.type === 'filterAdd') {
+          if (next.length >= U.MAX_FILTER_ENTRIES) throw new Error(`At most ${U.MAX_FILTER_ENTRIES} entries.`);
+          next.push(value);
+        }
+        if (!isAccounts) cf[change.list] = next;
+        else if (next.length) cf.accounts[site] = next;
+        else delete cf.accounts[site];
+        break;
+      }
       case 'import': {
         const imported = U.normalizeSettings(change.settings);
         imported.customPresets = Object.fromEntries(

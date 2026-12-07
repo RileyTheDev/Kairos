@@ -31,7 +31,7 @@ function fakeBrowser(initial) {
   const store = JSON.parse(JSON.stringify(initial || {}));
   const session = {};
   const onChanged = event();
-  const calls = { updates: [], notifications: [], registered: null, created: [], alarms: {}, alarmCreates: [], tabUrls: {} };
+  const calls = { updates: [], notifications: [], registered: null, created: [], alarms: {}, alarmCreates: [], tabUrls: {}, rulesets: [], dynamicRules: [] };
   const browser = {
     storage: {
       local: {
@@ -65,7 +65,17 @@ function fakeBrowser(initial) {
       onMessage: event(),
       openOptionsPage() {},
     },
-    webNavigation: { onBeforeNavigate: event(), onHistoryStateUpdated: event() },
+    webNavigation: { onBeforeNavigate: event(), onHistoryStateUpdated: event(), onErrorOccurred: event() },
+    declarativeNetRequest: {
+      async getEnabledRulesets() { return calls.rulesets.slice(); },
+      async updateEnabledRulesets({ enableRulesetIds = [], disableRulesetIds = [] }) {
+        calls.rulesets = [...new Set([...calls.rulesets, ...enableRulesetIds])].filter(id => !disableRulesetIds.includes(id));
+      },
+      async getDynamicRules() { return JSON.parse(JSON.stringify(calls.dynamicRules)); },
+      async updateDynamicRules({ removeRuleIds = [], addRules = [] }) {
+        calls.dynamicRules = [...calls.dynamicRules.filter(r => !removeRuleIds.includes(r.id)), ...JSON.parse(JSON.stringify(addRules))];
+      },
+    },
     tabs: {
       update: (id, props) => { calls.updates.push({ id, ...props }); return Promise.resolve(); },
       create: (props) => { calls.created.push(props); return Promise.resolve(); },
@@ -111,7 +121,9 @@ function boot(initial, { clock, fake: existing } = {}) {
   }
   const context = vm.createContext({
     browser: fake.browser, console: { log() {}, warn() {}, error: console.error },
-    setTimeout, clearTimeout, URL, URLSearchParams, Date: BgDate, Promise, JSON, Math, Map,
+    setTimeout, clearTimeout, URL, URLSearchParams, Date: BgDate, Promise, JSON, Math, Map, Set,
+    // The bundled blocklist, as the extension reads it from its package.
+    fetch: async () => ({ json: async () => [{ id: 1, condition: { requestDomains: ['explicit.example', 'adult.test'] } }] }),
     globalThis: undefined,
   });
   context.globalThis = context;
@@ -119,7 +131,8 @@ function boot(initial, { clock, fake: existing } = {}) {
   vm.runInContext(SRC, context, { filename: 'background.js' });
   const msg = (message, sender = {}) => fake.browser.runtime.onMessage.listeners[0](message, sender);
   const navigate = (url, tabId = 7) => fake.browser.webNavigation.onBeforeNavigate.fire({ url, tabId, frameId: 0 });
-  return { ...fake, msg, navigate };
+  const fail = (url, tabId = 7) => fake.browser.webNavigation.onErrorOccurred.fire({ url, tabId, frameId: 0, error: 'net::ERR_BLOCKED_BY_CLIENT' });
+  return { ...fake, msg, navigate, fail };
 }
 
 /** A clock fixed at noon today, so a test that moves it forward never crosses midnight. */
@@ -511,4 +524,69 @@ test('LinkedIn "open on your profile": only when arriving from outside LinkedIn'
   await flush();
   const byTab = Object.fromEntries(bg.calls.updates.map(u => [u.id, u.url]));
   assert.deepEqual(byTab, { 1: 'https://www.linkedin.com/in/', 2: 'https://www.linkedin.com/in/', 4: 'https://www.linkedin.com/in/' });
+});
+
+// ── Content filtering ──────────────────────────────────────
+
+test('the explicit blocklist is on only while protection is on', async () => {
+  const off = boot({ [U.STORAGE_KEYS.SETTINGS]: U.normalizeSettings({ onboardingComplete: true }) });
+  await flush();
+  assert.deepEqual(plain(off.calls.rulesets), []);
+
+  const bg = boot(on());
+  await flush();
+  assert.deepEqual(plain(bg.calls.rulesets), ['explicit']);
+  assert.deepEqual(plain(bg.calls.dynamicRules), []); // Restricted Mode is off by default; no own lists
+
+  // Switching Block Explicit Content off disables the ruleset.
+  const s = U.normalizeSettings({ ...bg.store[U.STORAGE_KEYS.SETTINGS], contentFilter: { explicit: false } });
+  await bg.browser.storage.local.set({ [U.STORAGE_KEYS.SETTINGS]: s });
+  await flush();
+  assert.deepEqual(plain(bg.calls.rulesets), []);
+});
+
+test('own blocked and allowed sites and Restricted Mode become dynamic rules', async () => {
+  const bg = boot(on({ contentFilter: { blockedDomains: ['casino.test'], allowedDomains: ['adult.test'], safeSearch: { youtube: true } } }));
+  await flush();
+  const rules = plain(bg.calls.dynamicRules);
+  assert.deepEqual(rules.map(r => r.id).sort(), [1, 2, 3]);
+  assert.equal(rules.find(r => r.id === 1).action.requestHeaders[0].header, 'YouTube-Restrict');
+  assert.deepEqual(rules.find(r => r.id === 2), {
+    id: 2, priority: 2, action: { type: 'allow' },
+    condition: { requestDomains: ['adult.test'], resourceTypes: ['main_frame', 'sub_frame', 'image', 'media'] },
+  });
+  assert.deepEqual(rules.find(r => r.id === 3).condition.requestDomains, ['casino.test']);
+});
+
+test('a load the blocklist stopped goes to the blocked page; others are left alone', async () => {
+  const bg = boot(on({ contentFilter: { blockedDomains: ['casino.test'], allowedDomains: ['adult.test'] } }));
+  bg.fail('https://www.explicit.example/video/1', 1);
+  bg.fail('https://casino.test/', 2);
+  bg.fail('https://adult.test/', 3); // allowed by the user
+  bg.fail('https://unreachable.example/', 4); // a network error, not ours
+  bg.browser.webNavigation.onErrorOccurred.fire({ url: 'https://explicit.example/', tabId: 5, frameId: 2 }); // a frame
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 1).url, /blocked\.html\?reason=explicit&site=$/);
+  assert.match(bg.calls.updates.find(u => u.id === 2).url, /blocked\.html\?reason=domain&site=$/);
+  assert.equal(bg.calls.updates.length, 2);
+});
+
+test('nothing is filtered while protection is off', async () => {
+  const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: U.normalizeSettings({ onboardingComplete: true }) });
+  bg.fail('https://explicit.example/');
+  bg.navigate('https://www.google.com/search?q=x', 2);
+  await flush();
+  assert.equal(bg.calls.updates.length, 0);
+});
+
+test('searches get SafeSearch on the engines that are switched on', async () => {
+  const bg = boot(on({ contentFilter: { safeSearch: { bing: false } } }));
+  bg.navigate('https://www.google.com/search?q=x', 1);
+  bg.navigate('https://www.google.com/search?q=x&safe=active', 2);
+  bg.navigate('https://www.bing.com/search?q=x', 3);
+  bg.navigate('https://duckduckgo.com/?q=x', 4);
+  await flush();
+  assert.equal(bg.calls.updates.find(u => u.id === 1).url, 'https://www.google.com/search?q=x&safe=active');
+  assert.equal(bg.calls.updates.find(u => u.id === 4).url, 'https://duckduckgo.com/?q=x&kp=1');
+  assert.equal(bg.calls.updates.length, 2);
 });

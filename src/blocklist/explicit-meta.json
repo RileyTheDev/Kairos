@@ -1,0 +1,23 @@
+{
+  "builtAt": "2026-12-06",
+  "count": 237752,
+  "rules": 238,
+  "sources": [
+    {
+      "id": "shadowwhisperer-adult",
+      "name": "ShadowWhisperer BlockLists (Adult)",
+      "url": "https://github.com/ShadowWhisperer/BlockLists",
+      "license": "Unlicense",
+      "commit": "7430d64fbd3fff986db9a348b8bb3a0c6aa787ca",
+      "domains": 216433
+    },
+    {
+      "id": "sinfonietta-pornography",
+      "name": "Sinfonietta hostfiles (pornography-hosts)",
+      "url": "https://github.com/Sinfonietta/hostfiles",
+      "license": "MIT",
+      "commit": "ebc26a55c012af6ffc6978374de4f633043304c7",
+      "domains": 61193
+    }
+  ]
+}
