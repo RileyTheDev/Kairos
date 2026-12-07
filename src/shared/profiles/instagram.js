@@ -27,7 +27,7 @@
       selectors: [`${HOME} main div:has(> div > ul li canvas)`, `${HOME} main [role="menu"]:has(canvas)`],
     },
     hideSuggestedPosts: {
-      label: 'Suggested posts',
+      label: 'Suggested posts and reels',
       category: 'feed',
       textRules: [{ texts: ['Suggested for you', 'Suggested posts', 'Suggested reels'], container: 'article' }],
     },

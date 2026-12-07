@@ -60,7 +60,7 @@
 
     // ── Sidebars & header ──────────────────────────────────
     hideRecentPosts: {
-      label: 'Recent posts',
+      label: '"Recent posts" (posts you viewed)',
       category: 'side',
       selectors: ['recent-posts', '#recent-posts-container'],
     },

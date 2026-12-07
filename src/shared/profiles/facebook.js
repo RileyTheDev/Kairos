@@ -17,7 +17,8 @@
   const features = {
     // ── Feed ───────────────────────────────────────────────
     hideNewsFeed: {
-      label: 'News Feed',
+      label: 'Home feed',
+      description: 'The posts on your home page. Groups, profiles and search still work.',
       category: 'feed',
       // The feed isn't always inside [role="main"], so don't require it.
       // src/content/facebook/facebook.js also finds the feed from the
@@ -57,7 +58,7 @@
       textRules: [{ texts: ['People you may know', 'People You May Know'], container: 'div[role="feed"] > div' }],
     },
     hideStories: {
-      label: 'Stories',
+      label: 'Stories bar',
       category: 'feed',
       selectors: ['div[aria-label="Stories"]', '[data-pagelet="Stories"]', 'div[aria-label="Stories"][role="region"]'],
     },
@@ -80,12 +81,13 @@
       behavior: true,
     },
     hideWatch: {
-      label: 'Video / Watch tab',
+      label: 'Video tab',
       category: 'video',
       selectors: [`${BANNER} a[href*="/watch"]`, 'div[role="navigation"] a[href*="/watch"]'],
     },
     blockWatch: {
-      label: 'Block the Video / Watch feed',
+      label: 'Block the Video feed',
+      description: 'facebook.com/watch shows a "blocked" page. Single videos still open.',
       category: 'video',
       behavior: true,
     },
@@ -109,17 +111,17 @@
       selectors: [`${BANNER} a[href*="/groups"]`],
     },
     hideGaming: {
-      label: 'Gaming',
+      label: 'Gaming link',
       category: 'nav',
       selectors: [`${BANNER} a[href*="/gaming"]`, 'div[role="navigation"] a[href*="/gaming"]'],
     },
     hideLeftNav: {
-      label: 'Left shortcuts menu (home)',
+      label: 'Left menu on the home page (shortcuts)',
       category: 'nav',
       selectors: [`${HOME} div[role="navigation"][aria-label="Shortcuts"]`, `${HOME} [data-pagelet="LeftRail"]`],
     },
     hideRightRail: {
-      label: 'Right column (contacts, birthdays, ads)',
+      label: 'Right column on the home page (contacts, birthdays, ads)',
       description: 'Its space is kept, so the feed doesn’t shift sideways.',
       category: 'nav',
       hideWith: 'visibility',
@@ -128,7 +130,7 @@
 
     // ── Top bar ────────────────────────────────────────────
     hideNotifications: {
-      label: 'Notifications',
+      label: 'Notifications button',
       category: 'global',
       selectors: [`${BANNER} [aria-label^="Notifications"]`, `${BANNER} a[href*="/notifications"]`],
     },

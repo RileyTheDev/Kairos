@@ -30,18 +30,18 @@
   const features = {
     // ── Home ───────────────────────────────────────────────
     hideRecommendedFeed: {
-      label: 'Recommended feed',
+      label: 'Home feed',
       category: 'home',
       selectors: [`${HOME} ytd-rich-grid-renderer`, `${HOME} #contents.ytd-rich-grid-renderer`, `${M_HOME} ytm-rich-grid-renderer`],
       css: U.feedNotice(`${HOME} #primary`) + U.feedNotice(M_HOME),
     },
     hideChannelRecommendations: {
-      label: 'Topic chips bar',
+      label: 'Topic chips on the home page',
       category: 'home',
       selectors: [`${HOME} ytd-feed-filter-chip-bar-renderer`, `${HOME} #chips-wrapper`, `${M_HOME} ytm-chip-cloud-renderer`],
     },
     hideTrending: {
-      label: 'Trending / Explore',
+      label: 'Explore and Trending links in the sidebar',
       category: 'home',
       selectors: [
         'ytd-guide-section-renderer:has(a[href^="/feed/trending"])',
@@ -69,8 +69,9 @@
       ],
     },
     hideHomeSidebar: {
-      label: 'Sidebar navigation (guide)',
-      category: 'home',
+      label: 'Left sidebar',
+      description: 'The menu with Home, Subscriptions and your playlists, on every page.',
+      category: 'global',
       selectors: ['tp-yt-app-drawer#guide', 'ytd-mini-guide-renderer'],
       css: 'ytd-app ytd-page-manager#page-manager { margin-left: 0 !important; }',
     },
@@ -97,12 +98,13 @@
 
     // ── Watch page ─────────────────────────────────────────
     hideRecommendedSidebar: {
-      label: 'Recommended videos (sidebar)',
+      label: 'Recommended videos beside the player',
       category: 'watch',
       selectors: ['ytd-watch-flexy #secondary #related'],
     },
     hideSuggestedVideos: {
-      label: 'Suggested videos (below player: narrow window, phone)',
+      label: 'Recommended videos below the player',
+      description: 'Where they appear in a narrow window or on a phone.',
       category: 'watch',
       selectors: [
         'ytd-watch-flexy #below #related',
@@ -111,7 +113,7 @@
       ],
     },
     hideRelatedSearchChips: {
-      label: 'Related topic chips',
+      label: 'Topic chips above recommended videos',
       category: 'watch',
       selectors: [
         'ytd-watch-next-secondary-results-renderer yt-related-chip-cloud-renderer',
@@ -255,7 +257,7 @@
 
     // ── Channel ────────────────────────────────────────────
     hideCommunityTab: {
-      label: 'Community / Posts tab and posts in feeds',
+      label: '"Posts" tab and channel posts in feeds',
       category: 'channel',
       selectors: [
         'yt-tab-shape[tab-title="Community"]',
@@ -273,7 +275,7 @@
       selectors: ['#masthead ytd-topbar-logo-renderer', 'ytm-mobile-topbar-renderer ytm-home-logo'],
     },
     hideHamburgerMenu: {
-      label: 'Menu (hamburger) button',
+      label: 'Menu button (☰)',
       category: 'global',
       selectors: ['#masthead #guide-button'],
     },

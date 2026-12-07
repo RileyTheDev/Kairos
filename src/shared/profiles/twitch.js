@@ -10,18 +10,18 @@
 
   const features = {
     hideFrontPageCarousel: {
-      label: 'Front-page featured stream (autoplays)',
+      label: 'Featured stream on the home page (autoplays)',
       category: 'feed',
       selectors: ['[data-a-target="front-page-carousel"]', '[data-a-target="frontpage-headliner"]', '[data-a-target="frontpage-headliner-layout"]'],
     },
     hideFrontPageFeed: {
-      label: 'Front-page recommendations',
+      label: 'Recommendations on the home page',
       category: 'feed',
       selectors: [`${HOME} [data-a-target="front-page-main-content"]`],
       css: U.feedNotice(`${HOME} div:has(> [data-a-target="front-page-main-content"])`),
     },
     hideRecommendedChannels: {
-      label: 'Recommended channels in the side bar',
+      label: 'Recommended channels in the sidebar',
       description: 'Channels you follow stay.',
       category: 'feed',
       selectors: ['.side-nav-section:has([data-test-selector="recommended-channel"])', '.side-nav-section[aria-label="Recommended Channels"]', '.side-nav-section[aria-label="Live Channels"]', '.side-nav-section[aria-label="Viewers Also Watch"]'],

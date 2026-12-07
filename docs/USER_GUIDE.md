@@ -31,7 +31,7 @@ Switched on always means *hidden* (or *enforced*).
 Hiding happens with CSS before the page draws; a small "Feed hidden by Kairos." line marks where a feed was. Some pages are **blocked** instead and show a plain page: the site, what is blocked, and a button back to the site — or, when the whole site is blocked, **Go back**, which goes back past every page of that site in one click (or opens a new tab if there's nothing to go back to).
 
 - **YouTube** — home feed, recommendations, end screens, Shorts (blocked, or opened in the normal player), autoplay, comments, search suggestions.
-- **Facebook** — News Feed, Reels, Stories, Watch feed, "Suggested for you", "People you may know", sponsored posts, the Marketplace feed and link, right column.
+- **Facebook** — home feed, Reels, Stories, Video feed, "Suggested for you", "People you may know", sponsored posts, the Marketplace feed and link, right column.
 - **Instagram** — feed, Stories, Reels feed (shared Reels open as a normal post), Explore, suggested posts and accounts.
 - **X (Twitter)** — switches the home timeline to *Following*; hides trends, "Who to follow", promoted posts, Grok, Premium; Explore blocked; like/view counts.
 - **Reddit** — the home feed with its For You / Following tabs, r/popular and r/all (blocked), promoted posts, NSFW, recommended posts, trending searches.

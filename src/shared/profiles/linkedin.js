@@ -59,7 +59,7 @@
       ],
     },
     hideLeftRail: {
-      label: 'Profile & analytics column on the feed',
+      label: 'Left column on the feed (profile and stats)',
       category: 'side',
       selectors: [LEFT_RAIL, `${FEED} .scaffold-layout__sidebar`],
     },

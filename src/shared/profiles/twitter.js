@@ -22,7 +22,7 @@
       selectors: [`${HOME} [data-testid="primaryColumn"] [role="tablist"] [role="presentation"]:first-child`],
     },
     hideTimeline: {
-      label: 'Home timeline entirely',
+      label: 'Home timeline',
       category: 'timeline',
       selectors: [`${HOME} [data-testid="primaryColumn"] section[role="region"]`],
       css: U.feedNotice(`${HOME} [data-testid="primaryColumn"]`, { pseudo: '::after' }),
@@ -53,17 +53,18 @@
       selectors: [`${SIDEBAR} section:has([data-testid="trend"])`, `${SIDEBAR} div:has(> section [aria-label^="Timeline: Trending"])`, '[aria-label="Timeline: Trending now"]'],
     },
     hideWhoToFollow: {
-      label: '"Who to follow"',
+      label: '"Who to follow" in the sidebar',
       category: 'sidebar',
       selectors: [`${SIDEBAR} aside[aria-label="Who to follow"]`, `${SIDEBAR} div:has(> aside[aria-label="Who to follow"])`],
     },
     hidePremiumUpsell: {
-      label: 'Premium upsell',
+      label: 'Premium ads in the sidebar',
       category: 'sidebar',
       selectors: [`${SIDEBAR} aside[aria-label*="Premium"]`, `${SIDEBAR} div:has(> aside[aria-label*="Premium"])`, 'a[href="/i/premium_sign_up"]', 'a[href="/i/verified-choose"]'],
     },
     hideSidebar: {
-      label: 'Right sidebar entirely',
+      label: 'Right sidebar',
+      description: 'Everything in it, including the search box on wide screens.',
       category: 'sidebar',
       selectors: [SIDEBAR],
     },
@@ -85,7 +86,7 @@
       selectors: ['a[data-testid="AppTabBar_Notifications_Link"]'],
     },
     hideMessages: {
-      label: 'Messages & message drawer',
+      label: 'Messages & chat drawer',
       category: 'nav',
       selectors: ['a[data-testid="AppTabBar_DirectMessage_Link"]', '[data-testid="DMDrawer"]'],
     },
@@ -100,7 +101,7 @@
       selectors: ['a[href$="/communities"]', 'a[aria-label="Communities"]'],
     },
     hidePremiumNav: {
-      label: 'Premium / Verified Orgs',
+      label: 'Premium and Verified Orgs in the menu',
       category: 'nav',
       selectors: ['a[aria-label="Premium"]', 'a[aria-label="Verified Orgs"]', 'a[href="/i/premium_sign_up"]'],
     },

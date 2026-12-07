@@ -101,7 +101,7 @@ src/
 │   ├── tracker.js            # visible-time heartbeats, soft-lock overlay
 │   ├── picker.js             # element picker (injected on demand)
 │   ├── youtube/youtube.js    # Shorts links, autoplay off
-│   ├── facebook/facebook.js  # News Feed fallback, "What's on your mind?" post box
+│   ├── facebook/facebook.js  # home feed fallback, "What's on your mind?" post box
 │   ├── twitter/twitter.js    # "Following" instead of "For you"
 │   └── bluesky/bluesky.js    # Following feed instead of Discover
 ├── settings/                 # password-gated settings (ES modules: main, store, dom, lock, general,
