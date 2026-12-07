@@ -9,6 +9,8 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
 ### Added
 - **Content filtering**, a new settings page under General. It applies to every website while protection is on.
   - **Block Explicit Content**, on by default: about 238,000 pornographic websites are blocked, along with their images and videos on other sites. The list is built into Kairos from ShadowWhisperer's Adult list (Unlicense) and Sinfonietta's pornography list (MIT). A blocked site shows "This site is blocked", without its address.
@@ -202,6 +204,7 @@ Not published. The first prototype: a YouTube-only filter, built in a day.
 - Licensed under Mozilla Public License 2.0
 - AI-assisted development (Qwen)
 
-[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/RileyTheDev/Kairos/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/RileyTheDev/Kairos/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/RileyTheDev/Kairos/releases/tag/v0.5.1

@@ -127,7 +127,7 @@ Sites change their markup often. If something stops being hidden, the debug repo
 
 ## Roadmap
 
-Kairos 0.5.1 was the first public release, and the current version is 0.5.2; the [changelog](CHANGELOG.md) has the full history. Next: the Firefox Add-ons listing, then Firefox for Android once it passes testing on real phones.
+Kairos 0.5.1 was the first public release, and the current version is 0.6.0, which adds Content filtering and harder-to-undo settings; the [changelog](CHANGELOG.md) has the full history. Next: the Firefox Add-ons listing, then Firefox for Android once it passes testing on real phones.
 
 ## License
 
