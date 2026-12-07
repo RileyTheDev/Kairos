@@ -64,12 +64,33 @@ function listEditor({ list, site, values, placeholder, label, empty }) {
   ]);
 }
 
+/** The last update: when, what changed, or why it failed; and Check now. */
+function updateStatus(update) {
+  const when = ts => new Date(ts).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+  let text = 'Not checked yet.';
+  if (update && update.ok) {
+    text = `Checked ${when(update.checkedAt)}: ${update.added.length.toLocaleString()} sites added and ${update.removed.length.toLocaleString()} removed since this version’s list.`;
+  } else if (update && update.checkedAt) {
+    text = `Last check, ${when(update.checkedAt)}, didn’t work: ${update.error} ${update.added ? 'The previous update is still in use.' : 'The list in this version is still in use.'}`;
+  }
+  const btn = el('button', { class: 'btn', text: 'Check now' });
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    const r = await browser.runtime.sendMessage({ type: 'updateBlocklist' }).catch(() => null);
+    toast(r && r.ok ? 'The list is up to date' : 'The check didn’t work');
+    renderFilter();
+  });
+  return el('div', { class: 'row toggle-row' }, [el('span', { class: 'muted small', text }), btn]);
+}
+
 export async function renderFilter() {
   const panel = $('panel-filter');
   if (!panel) return;
   const cf = state.settings.contentFilter;
   if (!meta) meta = await fetch(browser.runtime.getURL('src/blocklist/explicit-meta.json')).then(r => r.json()).catch(() => null);
   const privateOk = await browser.extension.isAllowedIncognitoAccess().catch(() => true);
+  const update = (await browser.storage.local.get(U.STORAGE_KEYS.BLOCKLIST))[U.STORAGE_KEYS.BLOCKLIST] || null;
   panel.textContent = '';
 
   // ── Block Explicit Content ─────────────────────────────
@@ -79,7 +100,11 @@ export async function renderFilter() {
     el('p', { class: 'muted', text: 'Applies to every website while protection is on, not only the sites Kairos manages.' }),
     toggleRow('Block Explicit Content', 'Blocks pornographic websites, and their images and videos on other sites.', cf.explicit,
       on => set({ 'contentFilter.explicit': on }, on ? 'Explicit content blocked' : 'Block Explicit Content off')()),
-    meta ? el('p', { class: 'muted small', text: `${meta.count.toLocaleString()} sites, from ${meta.sources.map(s => s.name.replace(/ \(.*\)$/, '')).join(' and ')}. List from ${listDate}; it’s updated with each Kairos release.` }) : null,
+    meta ? el('p', { class: 'muted small', text: `${meta.count.toLocaleString()} sites, from ${meta.sources.map(s => s.name.replace(/ \(.*\)$/, '')).join(' and ')}. The list in this version of Kairos is from ${listDate}.` }) : null,
+    cf.explicit ? toggleRow('Keep the list up to date',
+      'Once a week, downloads the newest versions of these lists from GitHub. Nothing about you is sent. Off: the list is updated with each Kairos release.',
+      cf.explicitUpdates, on => set({ 'contentFilter.explicitUpdates': on }, on ? 'The list will be kept up to date' : 'Updates off')()) : null,
+    cf.explicit && cf.explicitUpdates ? updateStatus(update) : null,
     privateOk ? null : el('div', { class: 'filter-warning', role: 'note' }, [
       el('strong', { text: 'Private windows aren’t filtered. ' }),
       el('span', { text: privateWindowSteps() }),
@@ -133,3 +158,8 @@ export async function renderFilter() {
     listEditor({ list: 'allowedDomains', values: cf.allowedDomains, placeholder: 'example.com', label: 'Website to allow', empty: 'None.' }),
   ]));
 }
+
+// A list update finished (started by the switch or the weekly check): show it.
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[U.STORAGE_KEYS.BLOCKLIST] && !$('panel-filter').hidden) renderFilter();
+});

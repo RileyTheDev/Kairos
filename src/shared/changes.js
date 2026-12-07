@@ -205,7 +205,7 @@
     }
     if (change.type === 'reset') {
       const K = U.STORAGE_KEYS;
-      await api.storage.local.remove([K.TIME, K.SESSION, K.HISTORY]);
+      await api.storage.local.remove([K.TIME, K.SESSION, K.HISTORY, K.BLOCKLIST]);
       if (api.storage.session) {
         await api.storage.session.remove(K.SESSION);
         await api.storage.session.set({ mm_visits: {}, mm_pauses: {}, mm_credited: {} });

@@ -122,8 +122,14 @@ function boot(initial, { clock, fake: existing } = {}) {
   const context = vm.createContext({
     browser: fake.browser, console: { log() {}, warn() {}, error: console.error },
     setTimeout, clearTimeout, URL, URLSearchParams, Date: BgDate, Promise, JSON, Math, Map, Set,
-    // The bundled blocklist, as the extension reads it from its package.
-    fetch: async () => ({ json: async () => [{ id: 1, condition: { requestDomains: ['explicit.example', 'adult.test'] } }] }),
+    // The bundled blocklist, as the extension reads it from its package;
+    // other URLs answer from fake.remote (url → text), or 404.
+    fetch: async (url) => {
+      if (url.includes('explicit-rules.json')) return { ok: true, json: async () => [{ id: 1, condition: { requestDomains: ['explicit.example', 'adult.test'] } }] };
+      fake.fetched = (fake.fetched || []).concat(url);
+      const text = (fake.remote || {})[url];
+      return text === undefined ? { ok: false, status: 404 } : { ok: true, text: async () => text };
+    },
     globalThis: undefined,
   });
   context.globalThis = context;
@@ -304,11 +310,11 @@ test('blocked hours block every managed site, before any other rule', async () =
 test('alarms are created once, not reset every time the background wakes', async () => {
   const first = boot(on());
   await flush();
-  assert.deepEqual([...first.calls.alarmCreates].sort(), ['kairos-schedule', 'kairos-weekly']);
+  assert.deepEqual([...first.calls.alarmCreates].sort(), ['kairos-blocklist', 'kairos-schedule', 'kairos-weekly']);
   // Firefox runs the script again on the next wake; the alarms already exist.
   const again = boot(undefined, { fake: first });
   await flush();
-  assert.equal(again.calls.alarmCreates.length, 2, 'no alarm was replaced');
+  assert.equal(again.calls.alarmCreates.length, 3, 'no alarm was replaced');
 });
 
 test('two tabs of one site counting at once count the time once', async () => {
@@ -609,4 +615,47 @@ test('a page reported as a blocked account’s is blocked only if the account is
   assert.deepEqual(plain(await bg.msg({ type: 'blockAccount', siteId: 'reddit', account: 'somechannel' }, { tab })), { ok: false });
   assert.deepEqual(plain(await bg.msg({ type: 'blockAccount', siteId: 'youtube', account: 'somechannel' }, { tab })), { ok: true });
   assert.match(bg.calls.updates[0].url, /reason=account&site=youtube$/);
+});
+
+test('opt-in list updates keep the differences from the bundled list as rules', async () => {
+  const many = n => Array.from({ length: 1200 }, (_, i) => `site${i}-${n}.example`);
+  const fake = fakeBrowser(on({ contentFilter: { explicitUpdates: true } }));
+  fake.remote = {};
+  // Upstream added new.example and dropped adult.test; explicit.example stays.
+  fake.remote[U.EXPLICIT_SOURCES[0].raw('HEAD')] = ['explicit.example', 'new.example', ...many('a')].join('\n');
+  fake.remote[U.EXPLICIT_SOURCES[1].raw('HEAD')] = many('b').map(d => '0.0.0.0 ' + d).join('\n');
+  const bg = boot(null, { fake });
+  await flush(); await flush();
+  const saved = bg.store[U.STORAGE_KEYS.BLOCKLIST];
+  assert.equal(saved.ok, true);
+  assert.ok(saved.added.includes('new.example'));
+  assert.deepEqual(saved.removed, ['adult.test']);
+  await flush();
+  const rules = plain(bg.calls.dynamicRules);
+  assert.deepEqual(rules.find(r => r.id === 4).condition.requestDomains, ['adult.test']);
+  assert.ok(rules.find(r => r.id === 100).condition.requestDomains.includes('new.example'));
+  bg.fail('https://new.example/', 1);
+  bg.fail('https://adult.test/', 2);
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 1).url, /reason=explicit/);
+  assert.equal(bg.calls.updates.length, 1);
+});
+
+test('a failed or suspicious update keeps the bundled list and says why', async () => {
+  const fake = fakeBrowser(on({ contentFilter: { explicitUpdates: true } }));
+  fake.remote = { [U.EXPLICIT_SOURCES[0].raw('HEAD')]: 'only.example' }; // too short; the other 404s
+  const bg = boot(null, { fake });
+  await flush(); await flush();
+  const saved = bg.store[U.STORAGE_KEYS.BLOCKLIST];
+  assert.equal(saved.ok, false);
+  assert.match(saved.error, /incomplete/);
+  assert.deepEqual(plain(bg.calls.dynamicRules), []);
+});
+
+test('no downloads unless updates are switched on', async () => {
+  const fake = fakeBrowser(on());
+  const bg = boot(null, { fake });
+  await flush();
+  assert.equal(fake.fetched, undefined);
+  assert.equal(bg.store[U.STORAGE_KEYS.BLOCKLIST], undefined);
 });

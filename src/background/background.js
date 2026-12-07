@@ -92,6 +92,11 @@ browser.storage.onChanged.addListener((changes, area) => {
     syncCustomSiteScripts();
   }
   syncFilterRules();
+  if (!before || !before.contentFilter.explicitUpdates) updateBlocklist();
+});
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[STORAGE_KEYS.BLOCKLIST]) syncFilterRules();
 });
 
 // ── Migration ──────────────────────────────────────────────
@@ -232,14 +237,35 @@ async function isEntry(tabId, url) {
 // sure it was one of ours.
 
 const EXPLICIT_RULESET = 'explicit';
-const RULE = { YOUTUBE: 1, ALLOW: 2, BLOCK: 3 };
+const RULE = { YOUTUBE: 1, ALLOW: 2, BLOCK: 3, UNLISTED: 4 };
 const FILTER_TYPES = ['main_frame', 'sub_frame', 'image', 'media'];
 const DNR = browser.declarativeNetRequest;
 
-function wantedFilterRules(settings) {
+// Rules for downloaded additions to the list start here (one per PER_RULE domains).
+const UPDATE_RULE_BASE = 100;
+const PER_RULE = 1000;
+
+/** The downloaded differences from the bundled list, while updates are on. */
+async function blocklistUpdate(settings) {
+  if (!settings.contentFilter.explicitUpdates) return null;
+  const r = await browser.storage.local.get(STORAGE_KEYS.BLOCKLIST);
+  const u = r[STORAGE_KEYS.BLOCKLIST];
+  return u && Array.isArray(u.added) && Array.isArray(u.removed) ? u : null;
+}
+
+function wantedFilterRules(settings, update) {
   const cf = settings.contentFilter;
   const on = U.filterActive(settings);
   const rules = [];
+  if (on && cf.explicit && update) {
+    if (update.removed.length) {
+      // Taken off the list upstream since this version of Kairos was built.
+      rules.push({ id: RULE.UNLISTED, priority: 2, action: { type: 'allow' }, condition: { requestDomains: update.removed, resourceTypes: FILTER_TYPES } });
+    }
+    for (let i = 0; i < update.added.length; i += PER_RULE) {
+      rules.push({ id: UPDATE_RULE_BASE + i / PER_RULE, priority: 1, action: { type: 'block' }, condition: { requestDomains: update.added.slice(i, i + PER_RULE), resourceTypes: FILTER_TYPES } });
+    }
+  }
   if (on && cf.safeSearch.youtube) {
     rules.push({
       id: RULE.YOUTUBE, priority: 1,
@@ -267,7 +293,8 @@ async function applyFilterRules() {
   if (!DNR) return;
   try {
     await ready;
-    const wanted = wantedFilterRules(await loadSettings());
+    const settings = await loadSettings();
+    const wanted = wantedFilterRules(settings, await blocklistUpdate(settings));
     const key = JSON.stringify(wanted);
     if (key === appliedFilter) return;
     const enabled = await DNR.getEnabledRulesets();
@@ -285,7 +312,8 @@ async function applyFilterRules() {
 
 ready.then(syncFilterRules);
 
-// The bundled list as a Set, read only when a blocked load needs checking.
+// The bundled list as a Set, read only when it's needed (a blocked load to
+// check, an update to compare).
 let explicitDomains = null;
 function loadExplicitDomains() {
   if (!explicitDomains) {
@@ -309,9 +337,68 @@ async function filterReason(settings, url) {
   const cf = settings.contentFilter;
   if (U.domainListed(host, new Set(cf.allowedDomains))) return null;
   if (U.domainListed(host, new Set(cf.blockedDomains))) return 'domain';
-  if (cf.explicit && U.domainListed(host, await loadExplicitDomains())) return 'explicit';
+  if (!cf.explicit) return null;
+  const update = await blocklistUpdate(settings);
+  if (update && U.domainListed(host, new Set(update.added))) return 'explicit';
+  if (update && U.domainListed(host, new Set(update.removed))) return null;
+  if (U.domainListed(host, await loadExplicitDomains())) return 'explicit';
   return null;
 }
+
+// ── Keeping the list up to date (opt-in) ───────────────────
+// Once a week, the latest versions of the lists the bundled one was built
+// from are downloaded, processed the same way (U.compactDomains) and
+// compared with the bundled list. Only the differences are kept, as dynamic
+// rules. Plain GET requests to GitHub; nothing about the user is sent.
+
+const UPDATE_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_DIFFERENCE = 50000;
+let updating = null;
+
+function updateBlocklist(force = false) {
+  if (!updating) updating = runBlocklistUpdate(force).finally(() => { updating = null; });
+  return updating;
+}
+
+async function runBlocklistUpdate(force) {
+  await ready;
+  const settings = await loadSettings();
+  if (!settings.contentFilter.explicitUpdates || !settings.contentFilter.explicit) return { ok: false, error: 'off' };
+  const key = STORAGE_KEYS.BLOCKLIST;
+  const previous = (await browser.storage.local.get(key))[key] || {};
+  const now = Date.now();
+  if (!force && previous.checkedAt && now - previous.checkedAt < UPDATE_EVERY_MS) return { ok: true, skipped: true };
+  let result;
+  try {
+    const all = [];
+    for (const src of U.EXPLICIT_SOURCES) {
+      const res = await fetch(src.raw('HEAD'), { cache: 'no-store', credentials: 'omit' });
+      if (!res.ok) throw new Error(`${src.name}: HTTP ${res.status}`);
+      const list = U.parseDomainList(await res.text());
+      if (list.length < U.MIN_SOURCE_DOMAINS) throw new Error(`${src.name} was incomplete.`);
+      for (const d of list) all.push(d);
+    }
+    const { domains } = U.compactDomains(all);
+    const bundled = await loadExplicitDomains();
+    if (domains.length < bundled.size / 2) throw new Error('The downloaded list was much shorter than expected.');
+    const latest = new Set(domains);
+    const added = domains.filter(d => !bundled.has(d));
+    const removed = [...bundled].filter(d => !latest.has(d));
+    if (added.length > MAX_DIFFERENCE || removed.length > MAX_DIFFERENCE) throw new Error('The downloaded list changed too much to use; update Kairos instead.');
+    result = { checkedAt: now, ok: true, count: domains.length, added, removed };
+  } catch (e) {
+    // Keep the last good differences.
+    result = { ...previous, checkedAt: now, ok: false, error: e.message || 'The download failed.' };
+  }
+  await browser.storage.local.set({ [key]: result });
+  return { ok: result.ok, error: result.error };
+}
+
+ready.then(() => updateBlocklist());
+ensureAlarm('kairos-blocklist', 24 * 60);
+browser.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'kairos-blocklist') updateBlocklist();
+});
 
 browser.webNavigation.onErrorOccurred.addListener(async (details) => {
   if (details.frameId !== 0 || !/^https?:/.test(details.url)) return;
@@ -718,6 +805,8 @@ browser.runtime.onMessage.addListener((message, sender) => {
       return resetTime(message.siteId);
     case 'grantPass':
       return grantPass(sender.tab, message.siteId);
+    case 'updateBlocklist':
+      return updateBlocklist(true);
     case 'blockAccount':
       return blockAccountPage(sender.tab, message.siteId, message.account);
     case 'addRule':

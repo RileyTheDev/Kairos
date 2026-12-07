@@ -22,6 +22,8 @@
     TIME: 'kairos_time',
     SESSION: 'kairos_session',
     HISTORY: 'kairos_history',
+    // Opt-in blocklist updates: { checkedAt, ok, error, count, added, removed }.
+    BLOCKLIST: 'kairos_blocklist',
   };
 
   // One built-in preset; everything else is the user's own.
@@ -107,6 +109,7 @@
     // protection is on, on every website, not only managed ones.
     contentFilter: {
       explicit: true, // the bundled explicit-content blocklist
+      explicitUpdates: false, // opt-in: download the latest lists once a week
       safeSearch: { google: true, bing: true, duckduckgo: true, youtube: false },
       accounts: {}, // siteId -> [account names] blocked on that site
       words: [], // posts and videos whose titles contain these are hidden on managed sites
@@ -161,6 +164,7 @@
     }
     return {
       explicit: typeof cf.explicit === 'boolean' ? cf.explicit : d.explicit,
+      explicitUpdates: cf.explicitUpdates === true,
       safeSearch: Object.fromEntries(SAFE_SEARCH_ENGINES.map(k => [k, typeof safe[k] === 'boolean' ? safe[k] : d.safeSearch[k]])),
       accounts,
       words: uniqueList(cf.words, normalizeFilterWord),
@@ -210,6 +214,91 @@
     if (u.searchParams.get(key) === value) return null;
     u.searchParams.set(key, value);
     return u.toString();
+  }
+
+  // ── The explicit-content blocklist ──────────────────────
+  // Built into the package by scripts/build-blocklist.js from pinned
+  // versions; with "Keep the list up to date" on, the background fetches
+  // the sources' latest versions and keeps the differences (blocklistUpdate).
+
+  const EXPLICIT_SOURCES = [
+    {
+      id: 'shadowwhisperer-adult',
+      name: 'ShadowWhisperer BlockLists (Adult)',
+      url: 'https://github.com/ShadowWhisperer/BlockLists',
+      raw: ref => `https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/${ref}/Lists/Adult`,
+      licenseRaw: ref => `https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/${ref}/LICENSE`,
+      license: 'Unlicense',
+    },
+    {
+      id: 'sinfonietta-pornography',
+      name: 'Sinfonietta hostfiles (pornography-hosts)',
+      url: 'https://github.com/Sinfonietta/hostfiles',
+      raw: ref => `https://raw.githubusercontent.com/Sinfonietta/hostfiles/${ref}/pornography-hosts`,
+      licenseRaw: ref => `https://raw.githubusercontent.com/Sinfonietta/hostfiles/${ref}/LICENSE`,
+      license: 'MIT',
+    },
+  ];
+
+  /**
+   * Never blocked, nor any domain above them: the sites Kairos manages (they
+   * have their own controls) and large platforms whose blocking would break
+   * much of the web. Subdomains of these stay on the list: a listed
+   * "someone.tumblr.com" is one blog, not Tumblr.
+   */
+  const NEVER_BLOCK = [
+    'google.com', 'bing.com', 'duckduckgo.com', 'yahoo.com', 'wikipedia.org', 'wikimedia.org',
+    'github.com', 'github.io', 'githubusercontent.com', 'gitlab.com',
+    'blogspot.com', 'wordpress.com', 'tumblr.com', 'medium.com', 'substack.com',
+    'imgur.com', 'discord.com', 'discord.gg', 'discordapp.com', 'telegram.org', 't.me',
+    'cloudflare.com', 'cloudfront.net', 'amazonaws.com', 'akamaihd.net', 'akamaized.net', 'fastly.net',
+    'googleusercontent.com', 'googleapis.com', 'gstatic.com', 'ggpht.com', 'ytimg.com', 'googlevideo.com',
+    'apple.com', 'icloud.com', 'microsoft.com', 'live.com', 'office.com', 'amazon.com', 'archive.org',
+    'mozilla.org', 'firefox.com',
+  ];
+
+  /** A source list should never be this short; a broken download often is. */
+  const MIN_SOURCE_DOMAINS = 1000;
+
+  /** Domains in a list: plain ("example.com") or hosts format ("0.0.0.0 example.com"); # comments. */
+  function parseDomainList(text) {
+    const domains = [];
+    for (let line of String(text || '').split('\n')) {
+      line = line.replace(/#.*/, '').trim().toLowerCase();
+      if (!line) continue;
+      const parts = line.split(/\s+/);
+      const d = (parts.length > 1 ? parts[1] : parts[0]).replace(/\.$/, '');
+      if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d)) continue;
+      if (/^[\d.]+$/.test(d)) continue; // an IP address
+      domains.push(d);
+    }
+    return domains;
+  }
+
+  /** Every domain above `d`: a.b.c → b.c (never the top-level domain alone). */
+  function parentDomains(d) {
+    const labels = d.split('.');
+    const list = [];
+    for (let i = 1; i < labels.length - 1; i++) list.push(labels.slice(i).join('.'));
+    return list;
+  }
+
+  /**
+   * The list as it's used: never-blocked domains and anything above them
+   * removed, then domains whose parent is listed (matching covers
+   * subdomains). Sorted. Returns { domains, removed }.
+   */
+  function compactDomains(list) {
+    const never = [...getProfiles().flatMap(p => p.hosts), ...NEVER_BLOCK];
+    const neverOrAbove = new Set(never.flatMap(d => [d, ...parentDomains(d)]));
+    const all = new Set();
+    const removed = [];
+    for (const d of list) {
+      if (neverOrAbove.has(d)) removed.push(d);
+      else all.add(d);
+    }
+    const domains = [...all].filter(d => !parentDomains(d).some(p => all.has(p))).sort();
+    return { domains, removed: [...new Set(removed)].sort() };
   }
 
   // ── Blocked accounts and words (per managed site) ───────
@@ -638,8 +727,7 @@
 
   /**
    * Build the built-in preset from a profile's block list. "Default" is
-   * the recommended setup for the site — nearly everything it can hide —
-   * with no time limit; the user loosens it or saves their own presets.
+   * the recommended setup for the site, with no time limit; the user loosens it or saves their own presets.
    * spec: { default: [...featureKeys], description?: text }
    */
   function buildPresets(spec) {
@@ -1486,6 +1574,10 @@
     filterActive,
     domainListed,
     safeSearchUrl,
+    EXPLICIT_SOURCES,
+    MIN_SOURCE_DOMAINS,
+    parseDomainList,
+    compactDomains,
     accountForUrl,
     accountCss,
     blockedWordsPattern,

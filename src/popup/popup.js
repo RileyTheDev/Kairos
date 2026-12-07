@@ -3,7 +3,8 @@
  * "manage this site"), then today's usage on other sites.
  *
  * Everything here only tightens: turning protection off or loosening a
- * preset needs the password, so that lives in settings.
+ * preset needs the password, so that lives in settings. Turning on Block
+ * Explicit Content and blocking the current website are tightening too.
  */
 
 // ES module (loaded by boot.js once Kairos and the profiles are ready).
@@ -43,6 +44,35 @@ async function main() {
       if (settings.onboardingComplete) await saveSettings(U.applyChange(settings, { type: 'master', value: true }));
     });
     render();
+  });
+
+  /** Apply a tightening change from here, without the password. */
+  async function tighten(change) {
+    await U.withSettingsLock(async () => {
+      const settings = await loadSettings();
+      if (settings.onboardingComplete) await saveSettings(U.applyChange(settings, change));
+    });
+  }
+
+  $('explicit-on-btn').addEventListener('click', async () => {
+    await tighten({ type: 'set', values: { 'contentFilter.explicit': true } });
+    render();
+  });
+
+  // Two clicks (Firefox popups can't show confirm()): the first says what unblocking takes.
+  let blockConfirmed = false;
+  $('block-domain-btn').addEventListener('click', async () => {
+    const host = U.normalizeHost(tabUrl);
+    if (!host) return;
+    if (!blockConfirmed) {
+      blockConfirmed = true;
+      $('block-domain-btn').textContent = `Block ${host}`;
+      message('Unblocking it later needs your password.');
+      return;
+    }
+    await tighten({ type: 'filterAdd', list: 'blockedDomains', value: host });
+    await browser.tabs.reload(tab.id).catch(() => {});
+    window.close();
   });
 
   $('pick-btn').addEventListener('click', async () => {
@@ -105,9 +135,11 @@ async function main() {
       $('current-preset').textContent = 'Not managed';
       show('pick-btn', false);
       show('add-site-btn', !!U.normalizeHost(tabUrl));
+      show('block-domain-btn', !!U.normalizeHost(tabUrl));
       return null;
     }
     show('add-site-btn', false);
+    show('block-domain-btn', false);
     show('pick-btn');
     $('current-name').textContent = profile.name;
     const res = await browser.runtime.sendMessage({ type: 'getStatus', siteId: profile.id }).catch(() => null);
@@ -219,6 +251,7 @@ async function main() {
     badge.className = settings.enabled ? 'badge on' : 'badge';
     show('setup-needed', false);
     show('disabled', !settings.enabled);
+    show('explicit-off', settings.enabled && !settings.contentFilter.explicit);
     if (!settings.enabled) return;
 
     const currentId = await renderCurrent(settings);
