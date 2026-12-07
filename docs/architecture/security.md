@@ -2,7 +2,7 @@
 
 ## Principles
 
-1. **Nothing leaves the browser.** The extension makes no network requests: no analytics, no telemetry, no remote config, no remote code. Usage history is opt-in and stored only in `browser.storage.local`.
+1. **Nothing leaves the browser.** No analytics, no telemetry, no remote config, no remote code. Usage history is opt-in and stored only in `browser.storage.local`. The one network request: with **Keep the list up to date** on (off by default), the background downloads the two public source lists of the explicit-content blocklist from `raw.githubusercontent.com` once a week (plain GET, `credentials: 'omit'`, no data about the user). The downloads are data, never code, and are validated (minimum size per source, total at least half the bundled list, at most 50,000 differences) before use.
 2. **Off until the user opts in.** A fresh install changes no website until the user creates a password and turns protection on.
 3. **Friction for loosening, none for tightening.** The password is a speed bump against impulse, not a defense against a determined user who controls their own browser (they can always remove the extension). It should never block someone from making things *stricter*.
 
@@ -26,6 +26,7 @@
 | `optional_host_permissions: *://*/*` | requested one site at a time, only when the user adds a custom site |
 | `storage` | settings, time, history |
 | `webNavigation` | block/redirect feeds and hard-locked sites before they load |
+| `declarativeNetRequest` | Content filtering: the bundled explicit-content blocklist (a static ruleset), the user's own blocked and allowed sites, and the YouTube Restricted Mode header (only on YouTube, which Kairos already has access to) |
 | `notifications` | low-time warning, weekly summary |
 | `alarms` | hourly check for the Sunday weekly report |
 | `scripting`, `activeTab` | inject the element picker on user action; register scripts for custom sites |

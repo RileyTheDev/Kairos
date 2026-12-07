@@ -28,13 +28,14 @@ I built Kairos to help Christians set Christ-honoring boundaries with the techno
 - **Grace periods:** borrow a few minutes when your time runs out. They cost double from tomorrow's time, you confirm that first, and you can borrow at most three times a week.
 - **Daily budget:** one allowance shared by several sites, soft or hard. Time on two of them at once counts only once.
 - **Visits per day and a pause before opening:** limit how many times a day you open a site, and wait 5 to 30 seconds before each visit begins.
+- **Block Explicit Content:** on by default, a built-in list of about 238,000 pornographic websites is blocked everywhere, not only on the sites Kairos manages, and Google, Bing and DuckDuckGo use safe search. Block channels, accounts and subreddits you don't want to see, hide posts containing words you choose, and add sites of your own.
 - **Blocked hours:** up to ten named weekly schedules in half-hour steps, each covering every site or only the ones you choose, such as every night from 10:30 PM to 8:00 AM.
 - **Show in grayscale:** take the color out of any site.
 - **Your own words:** add quotes or Bible verses, or import a list. One is shown when your time runs out and, if you choose, on blocked pages, to remind you why you set the limit.
 - **Insights (opt-in):** week and month views, hourly patterns, a weekly goal and an optional Sunday summary, all kept in your browser.
 - **Password-protected settings:** loosening anything needs your password; tightening never does. That moment of pause is the point.
 - **Off until you turn it on:** after installing, nothing changes until you create a password and turn protection on.
-- **Private by design:** no accounts, no servers, no network requests. Nothing you do ever leaves your browser.
+- **Private by design:** no accounts, no servers, no analytics. Nothing you do ever leaves your browser. The only network request is an optional weekly download of the public blocklists.
 - **You stay in control:** every switch can be changed, every preset exported, and the code is open source. You decide how Kairos works for you, not us and not the platforms.
 
 ## Install

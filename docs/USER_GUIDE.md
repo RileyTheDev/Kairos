@@ -14,7 +14,7 @@ Unlocked settings take effect immediately. Upgrading cancels previously queued e
 
 ## Presets
 
-Every site starts on the built-in **Default** preset: nearly everything Kairos can hide on that site is hidden, and there is no time limit.
+Every site starts on the built-in **Default** preset, Kairos's recommended setup for that site, with no time limit.
 
 On a site's page you can flip any switch, add a time limit, and then:
 
@@ -45,6 +45,20 @@ Hiding happens with CSS before the page draws; a small "Feed hidden by Kairos." 
 
 Every site also has **Block this site completely**.
 
+## Content filtering
+
+Settings → **Content filtering** (under General) applies to **every website** while protection is on, not only the sites Kairos manages.
+
+- **Block Explicit Content** (on by default) blocks pornographic websites, and their images and videos on other sites, using a list of about 238,000 sites built into Kairos from two public lists (ShadowWhisperer's Adult list and Sinfonietta's pornography list). A blocked site shows "This site is blocked", without its address. The toolbar button offers **Turn it on** whenever it's off.
+- **Keep the list up to date** (off by default) downloads the newest versions of those lists once a week. Otherwise the list is updated with each Kairos release.
+- **Private windows** aren't filtered unless Kairos is allowed to run in them; the page says how when it isn't.
+- **Safe search** turns on Google SafeSearch, Bing's and DuckDuckGo's strict safe search (on by default) and YouTube Restricted Mode (off by default: YouTube also hides all comments in it).
+- **Blocked accounts:** pick a site and add a channel, person, page or community — `@name`, `r/name`, or just paste its address. Its pages are blocked ("This account is blocked on YouTube"), and its posts and videos are hidden in feeds and search where Kairos can recognise them. A YouTube video or Instagram post from a blocked account is blocked too.
+- **Blocked words:** posts and videos on managed sites that contain one of these words or phrases are hidden. Whole words only; capitals don't matter.
+- **Your own blocked sites:** any website; its subdomains too. The toolbar button's **Block this site** adds the site you're on. **Always allow** is for a site Block Explicit Content blocks by mistake.
+
+Turning any of this off or removing an entry needs the password, like every other setting; turning it on from the toolbar never does.
+
 ## Blocked hours
 
 Settings → **Blocked hours** blocks managed sites at set times of the week — for example every night from 10:30 PM to 8:00 AM.
@@ -68,7 +82,7 @@ Rules appear under **Your rules** on the site's settings page, where they can be
 
 ## Adding any website
 
-On any site, click the toolbar button → **Manage this site** and allow access when Firefox asks. Or go to Settings → **+ Add a site**. A custom site can be blocked completely, get its own hide rules, and get a time limit. Removing it (at the bottom of its settings page) deletes its rules and returns the site access to Firefox.
+On any site, click the toolbar button → **Manage this site** and allow access when your browser asks. Or go to Settings → **+ Add a site**. A custom site can be blocked completely, get its own hide rules, and get a time limit. Removing it (at the bottom of its settings page) deletes its rules and gives up Kairos's access to the site.
 
 ## Time limits
 
@@ -130,11 +144,11 @@ A **weekly summary** notification arrives on Sunday evening (can be turned off).
 
 ## The toolbar popup
 
-Shows the current site (preset, time left today), the two quick actions above, and today's time per site — for sites with a time limit, and for every site when usage history is on. **Turn on** works from the popup; turning *off* needs the settings password.
+Shows the current site (preset, time left today), the quick actions above (and **Block this site** on a site Kairos doesn't manage), and today's time per site — for sites with a time limit, and for every site when usage history is on. **Turn on** and **Block Explicit Content → Turn it on** work from the popup; turning anything *off* needs the settings password.
 
 ## Privacy
 
-Kairos makes **no network requests**. Settings, usage time and the optional history are stored in Firefox's extension storage on this computer and never leave it. No accounts, no analytics. See [security.md](architecture/security.md).
+Settings, usage time and the optional history are stored in your browser's extension storage on this computer and never leave it. No accounts, no analytics. Kairos makes no network requests, except the weekly list download if you turn on **Keep the list up to date**, which sends nothing about you. See the [privacy policy](PRIVACY.md) and [security.md](architecture/security.md).
 
 ## When something isn't hidden any more
 

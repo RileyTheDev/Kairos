@@ -9,7 +9,20 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
+### Added
+- **Content filtering**, a new settings page under General. It applies to every website while protection is on.
+  - **Block Explicit Content**, on by default: about 238,000 pornographic websites are blocked, along with their images and videos on other sites. The list is built into Kairos from ShadowWhisperer's Adult list (Unlicense) and Sinfonietta's pornography list (MIT). A blocked site shows "This site is blocked", without its address.
+  - **Keep the list up to date**, off by default: downloads the newest versions of those two lists from GitHub once a week. This is the only network request Kairos makes, and it sends nothing about you.
+  - **Safe search**: Google SafeSearch and Bing's and DuckDuckGo's strict safe search, on by default. YouTube Restricted Mode, off by default because YouTube also hides all comments in it.
+  - **Blocked accounts** on every managed site but Snapchat: channels, people, pages and subreddits. Their pages are blocked and their posts and videos are hidden where Kairos can recognise them; a YouTube video or Instagram post from a blocked account is blocked too.
+  - **Blocked words**: posts and videos on managed sites that contain them are hidden.
+  - **Your own blocked sites**, and **Always allow** for a site blocked by mistake.
+  - A warning, with the steps, when Kairos isn't allowed in private windows.
+- **Toolbar button:** **Block this site** on any website Kairos doesn't manage, and **Turn it on** when Block Explicit Content is off. Neither needs the password.
+- The introduction says Block Explicit Content and safe search are on.
+
 ### Changed
+- **New permission: blocking content on any page** (`declarativeNetRequest`). Your browser may ask you to approve it when Kairos updates; Chrome and Edge turn Kairos off until you do. Kairos uses it only for Content filtering.
 - **Clearer setting names.** Each switch is now named after what it hides and where. Facebook's "News Feed" is now "Home feed" and "Watch" is "Video", as Facebook calls them today. YouTube's "Recommended feed" is "Home feed", and its two recommended-video switches say whether they're beside or below the player. Switches that apply to only one page say which. Your settings don't change.
 
 ## [0.5.2] - 2026-12-05
