@@ -27,6 +27,7 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 - **Ask what I'm here to do** (a site's Opening settings): each visit asks first, and the site shows your answer in a corner until you leave. Not kept after the visit.
 - **YouTube: only these channels** (Content filtering): only the channels you list can be watched; everything else is blocked or hidden.
 - **Lock-in guide** (`docs/LOCK_IN.md`): installing Kairos through browser policies so it can't be removed, and turning off private windows and developer tools.
+- **Router and TV guide** (`docs/ROUTER_AND_TV.md`): a family DNS filter on the router for every device at home, and the parental controls of TVs and streaming apps.
 
 ### Changed
 - **Forgetting the password no longer erases Kairos on the spot.** "Forgot password?" is now **Can't get in?**: use the recovery code, or start a reset that can be finished after 24 hours. Until then everything stays on, and the lock screen, settings, the toolbar button and a notification say a reset is waiting, so it can be cancelled.

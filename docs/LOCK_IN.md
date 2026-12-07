@@ -106,7 +106,7 @@ Firefox reads a `policies.json` file in a `distribution` folder next to the Fire
 ## Other browsers and other ways around
 
 - **Other browsers.** Policies apply to one browser at a time. Remove other browsers, or block them with the operating system's parental controls: Microsoft Family Safety on Windows, Screen Time on macOS.
-- **A second layer: family-safe DNS.** Set the computer's or router's DNS to a filtering service, such as Cloudflare for Families (`1.1.1.3` and `1.0.0.3`) or CleanBrowsing's Family filter. It blocks explicit sites in every app and browser on that network, with or without Kairos. On the router, it covers every device at home.
+- **A second layer: family-safe DNS.** Set the computer's or router's DNS to a filtering service, such as Cloudflare for Families (`1.1.1.3` and `1.0.0.3`) or CleanBrowsing's Family filter. It blocks explicit sites in every app and browser on that network, with or without Kairos. On the router, it covers every device at home. See [Beyond the browser: your router and TV](ROUTER_AND_TV.md) for the steps.
 - **The clock.** A reset started from Kairos's lock screen waits 24 hours by the computer's clock. Changing the clock needs administrator rights, which is one more reason to keep them with someone else.
 
 ## Undoing it

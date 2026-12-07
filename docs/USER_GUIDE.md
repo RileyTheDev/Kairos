@@ -23,7 +23,7 @@ General → Security → **Keep my settings until** commits you to your settings
 
 ### Making Kairos harder to remove
 
-The password can't stop anyone from removing the extension. The [lock-in guide](LOCK_IN.md) shows how to install Kairos through browser policies so it can't be removed or turned off, and turn off private windows.
+The password can't stop anyone from removing the extension. The [lock-in guide](LOCK_IN.md) shows how to install Kairos through browser policies so it can't be removed or turned off, and turn off private windows. For phones, TVs and other devices at home, see [Beyond the browser: your router and TV](ROUTER_AND_TV.md).
 
 Closing an unlocked settings tab locks settings across all tabs. You can switch between open tabs while unlocked. Settings also lock after five minutes of inactivity by default.
 
