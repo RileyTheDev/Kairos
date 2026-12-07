@@ -177,6 +177,11 @@ function openingCard(profile, config) {
     selectRow('Pause before opening', iv.entryPauseSeconds || 0,
       U.ENTRY_PAUSES.map(s => [s, s ? `${s} seconds` : 'Off']), set('entryPauseSeconds'),
       'A short wait, then “Continue”, at the start of each visit.'),
+    toggleRow('Ask what I’m here to do', 'Before each visit. Your answer stays in a corner of the site until you leave, and isn’t kept after.',
+      !!iv.askIntent, async (on) => {
+        await commit({ type: 'override', site: profile.id, group: 'interventions', key: 'askIntent', value: on });
+        renderSitePanel(profile);
+      }),
     selectRow('Visits per day', iv.maxVisitsPerDay || 0,
       [[0, 'No limit'], ...[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].map(n => [n, String(n)])], set('maxVisitsPerDay'),
       'After that many visits, the site is blocked until tomorrow.'),
@@ -205,8 +210,24 @@ function timeCard(profile, config) {
     toggleRow('Limit my time on ' + profile.name, 'Counted while the site is the tab in front of you, or while it plays sound.', tl.enabled, set('timeLimit', 'enabled')),
   ];
   if (tl.enabled) {
+    const gradual = tl.stepMinutes > 0;
+    const regrade = (step, goal, start) => async () => {
+      await commit({ type: 'gradual', site: profile.id, step, goal, start });
+      renderSitePanel(profile);
+    };
+    const nextText = !gradual ? ''
+      : tl.nextStepAt
+        ? `Today: ${tl.dailyMinutes} minutes. ${Math.max(tl.goalMinutes, tl.dailyMinutes - tl.stepMinutes)} from ${new Date(tl.nextStepAt).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}, down ${tl.stepMinutes} each week to ${tl.goalMinutes}.`
+        : `Today: ${tl.dailyMinutes} minutes, the goal.`;
     body.push(
-      numberRow('Minutes per day', tl.dailyMinutes, 1, 1440, set('timeLimit', 'dailyMinutes')),
+      // With a gradual limit, a new amount starts the steps again from today.
+      numberRow(gradual ? 'Minutes per day (today)' : 'Minutes per day', tl.dailyMinutes, 1, 1440,
+        gradual ? v => regrade(tl.stepMinutes, Math.min(tl.goalMinutes, v), v)() : set('timeLimit', 'dailyMinutes')),
+      selectRow('Lower it each week', tl.stepMinutes || 0,
+        U.GRADUAL_STEPS.map(n => [n, n ? `By ${n} minutes` : 'No']),
+        v => regrade(Number(v), gradual ? tl.goalMinutes : Math.min(30, tl.dailyMinutes))(),
+        nextText || 'A limit that shrinks a little every week until it reaches your goal.'),
+      gradual ? numberRow('Until it reaches (minutes)', tl.goalMinutes, 1, tl.dailyMinutes, v => regrade(tl.stepMinutes, v)()) : null,
       selectRow('When time runs out', tl.lockBehavior, [
         ['soft', 'Soft — show a reminder I can dismiss'],
         ['hard', 'Hard — block the site'],

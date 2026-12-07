@@ -159,11 +159,12 @@ async function enforce(tabId, url, replace = false, navigation = false, entry = 
   if (!profile) return null;
   const config = U.getEffectiveConfig(settings, profile.id);
   if (!config) return null;
-  // A site switched off is left alone, except for Content filtering's blocked accounts.
+  // A site switched off is left alone, except for Content filtering's accounts.
+  const accountReason = U.accountBlockReason(settings, profile, url);
   if (!config.active) {
-    if (!U.accountForUrl(settings, profile, url)) return null;
-    openInTab(tabId, blockedPageUrl('account', profile.id, null), replace);
-    return { action: 'block', reason: 'account' };
+    if (!accountReason) return null;
+    openInTab(tabId, blockedPageUrl(accountReason, profile.id, null), replace);
+    return { action: 'block', reason: accountReason };
   }
 
   // Blocked hours come first: nothing else applies while they're on.
@@ -171,7 +172,7 @@ async function enforce(tabId, url, replace = false, navigation = false, entry = 
     ? { action: 'block', reason: 'schedule' }
     : U.matchNavigation(url, config, profile, { entry: await entry });
   // A blocked account's own pages (Content filtering).
-  if (!decision && U.accountForUrl(settings, profile, url)) decision = { action: 'block', reason: 'account' };
+  if (!decision && accountReason) decision = { action: 'block', reason: accountReason };
   const redirect = decision && decision.action === 'redirect' ? decision : null;
   if (redirect) decision = null;
 
@@ -436,7 +437,7 @@ async function startVisit(tabId, url, profile, config) {
     if (maxVisits && U.visitStatus((await loadTime()).sites[profile.id], config, now).full) {
       return { action: 'block', reason: 'visits' };
     }
-    if (pause > 0) {
+    if (pause > 0 || config.interventions.askIntent) {
       await updatePauses(p => { p[tabId] = { siteId: profile.id, url, issuedAt: now, seconds: pause }; });
       return { action: 'block', reason: 'pause' };
     }
@@ -462,7 +463,7 @@ async function beginVisit(visits, siteId, config, now) {
 }
 
 /** The pause page's Continue: start the visit if the pause has elapsed. */
-async function grantPass(tab, siteId) {
+async function grantPass(tab, siteId, intent) {
   if (!tab) return { ok: false };
   const now = Date.now();
   const rec = await updatePauses((p) => {
@@ -476,7 +477,33 @@ async function grantPass(tab, siteId) {
   if (rec.early) return { ok: false, waitMs: rec.waitMs };
   const config = U.getEffectiveConfig(await loadSettings(), siteId);
   if (!config || !await updateVisits(visits => beginVisit(visits, siteId, config, now))) return { ok: false };
+  // What the visit is for: kept for this visit only, in session storage.
+  const text = config.interventions.askIntent && typeof intent === 'string' ? intent.trim().slice(0, U.MAX_INTENT) : '';
+  await setIntent(siteId, text ? { text, visitAt: now } : null);
   return { ok: true, url: rec.url };
+}
+
+// ── What this visit is for (the pause page's question) ─────
+
+async function setIntent(siteId, value) {
+  const all = (await sessionArea.get(STORAGE_KEYS.INTENTS))[STORAGE_KEYS.INTENTS] || {};
+  if (value) all[siteId] = value;
+  else delete all[siteId];
+  await sessionArea.set({ [STORAGE_KEYS.INTENTS]: all });
+}
+
+/** The answer for the visit still going on, or null (and it's forgotten once the visit is over). */
+async function getIntent(siteId) {
+  const all = (await sessionArea.get(STORAGE_KEYS.INTENTS))[STORAGE_KEYS.INTENTS] || {};
+  const rec = all[siteId];
+  if (!rec) return null;
+  const visits = (await sessionArea.get('mm_visits')).mm_visits || {};
+  const config = U.getEffectiveConfig(await loadSettings(), siteId);
+  if (!config || !config.interventions.askIntent || U.isNewVisit(visits[siteId], Date.now())) {
+    await setIntent(siteId, null);
+    return null;
+  }
+  return rec.text;
 }
 
 // Forget pause pages of closed tabs.
@@ -630,19 +657,29 @@ async function dismissSoft(siteId) {
 
 async function resetTime(siteId) {
   if (!(await isSessionUnlocked())) return { ok: false, error: 'locked' };
+  if (U.committed(await loadSettings(), Date.now())) return { ok: false, error: 'committed' };
   await updateTime((time) => { delete time.sites[siteId]; });
   return { ok: true };
 }
 
-/** A content script found that its page belongs to a blocked account. */
-async function blockAccountPage(tab, siteId, account) {
+/**
+ * A content script found that its page belongs to a blocked account, or,
+ * with allowOnly, to an account that isn't allowed (account null: none found).
+ */
+async function blockAccountPage(tab, siteId, account, allowOnly) {
   if (!tab) return { ok: false };
   await ready;
   const settings = await loadSettings();
   const profile = U.findProfileForUrl(tab.url, settings);
+  if (!profile || profile.id !== siteId || !U.filterActive(settings)) return { ok: false };
+  if (allowOnly) {
+    const allowed = profile.accounts && profile.accounts.allowOnly ? U.allowOnlyList(settings, siteId) : null;
+    if (!allowed || (account && allowed.includes(account))) return { ok: false };
+    openInTab(tab.id, blockedPageUrl('allowonly', siteId, null), true);
+    return { ok: true };
+  }
   // Only for a name really on the user's list, on the site the tab is on.
-  if (!profile || profile.id !== siteId || !U.filterActive(settings)
-    || !(settings.contentFilter.accounts[siteId] || []).includes(account)) return { ok: false };
+  if (!(settings.contentFilter.accounts[siteId] || []).includes(account)) return { ok: false };
   openInTab(tab.id, blockedPageUrl('account', siteId, null), true);
   return { ok: true };
 }
@@ -818,11 +855,13 @@ browser.runtime.onMessage.addListener((message, sender) => {
     case 'resetTime':
       return resetTime(message.siteId);
     case 'grantPass':
-      return grantPass(sender.tab, message.siteId);
+      return grantPass(sender.tab, message.siteId, message.intent);
+    case 'getIntent':
+      return sender.tab ? getIntent(message.siteId) : null;
     case 'updateBlocklist':
       return updateBlocklist(true);
     case 'blockAccount':
-      return blockAccountPage(sender.tab, message.siteId, message.account);
+      return blockAccountPage(sender.tab, message.siteId, message.account, message.allowOnly === true);
     case 'addRule':
       return addRuleFromPicker(sender.tab ? sender.tab.url : message.url, message.selector, message.label);
     default:

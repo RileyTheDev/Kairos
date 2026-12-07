@@ -33,16 +33,37 @@ async function save(next, message = 'Saved') {
   if (message) toast(message);
 }
 
+/** Settings were left as they were (a commitment): main.js redraws the page. */
+let onRefused = () => {};
+export function whenRefused(fn) { onRefused = fn; }
+
 export async function commit(change, message = 'Saved') {
   return U.withSettingsLock(async () => {
     const before = await load();
     // Without the password, only a reset whose 24-hour wait is over.
     const recovery = change.type === 'reset' && U.resetStatus(await readReset(), before, Date.now()).state === 'ready';
+    if (change.type === 'resetTime' && U.committed(before, Date.now())) {
+      toast(`Kept until ${new Date(before.commitUntil).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}: today’s time can’t be reset.`);
+      return false;
+    }
     if (!recovery && !(await sessionValid())) {
       location.reload();
       throw new Error('Unlock settings to save changes.');
     }
-    await save(U.applyChange(before, change), message);
+    const after = U.applyChange(before, change);
+    // A commitment: nothing can be loosened until it ends (the reset above still can).
+    const now = Date.now();
+    if (!recovery && U.committed(before, now)) {
+      const reasons = U.loosenings(U.normalizeSettings(before), U.normalizeSettings(after), now);
+      if (reasons.length) {
+        const until = new Date(before.commitUntil).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+        toast(`Kept until ${until}: not ${reasons[0]}.`);
+        onRefused();
+        return false;
+      }
+    }
+    await save(after, message);
+    return true;
     await U.changeEffects(change, before);
     if (change.type === 'resetTime') {
       const r = await browser.runtime.sendMessage({ type: 'resetTime', siteId: change.site }).catch(() => null);

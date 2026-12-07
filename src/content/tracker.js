@@ -154,6 +154,15 @@
     button.primary { background: #ededed; border-color: #ededed; color: #0b0b0b; font-weight: 600; }
     button.primary:hover { background: #ffffff; border-color: #ffffff; }
     .small { font-size: 12px; color: #757575; margin: 0; }
+    .intent {
+      position: fixed; left: 16px; bottom: 16px; z-index: 2147483646; max-width: min(360px, calc(100vw - 32px));
+      display: flex; align-items: center; gap: 10px;
+      background: #131313; border: 1px solid #232323; color: #ededed; border-radius: 999px;
+      padding: 6px 6px 6px 14px; font: 13px ${FONT}; box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+    }
+    .intent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .intent b { font-weight: 600; color: #a8a8a8; }
+    .intent button { padding: 2px 9px; border-radius: 999px; font-size: 13px; line-height: 1.4; }
     .toast {
       position: fixed; right: 20px; bottom: 20px; z-index: 2147483647;
       background: #131313; border: 1px solid #232323; border-left: 3px solid #9b2335; color: #ededed; border-radius: 8px;
@@ -254,6 +263,18 @@
     overlayHost.remove();
     overlayHost = null;
     document.removeEventListener('play', pauseWhileLocked, true);
+  }
+
+  // ── What this visit is for (asked on the pause page) ─────
+  if (window === window.top) {
+    browser.runtime.sendMessage({ type: 'getIntent', siteId: profile.id }).then((text) => {
+      if (typeof text !== 'string' || !text) return;
+      const { host, shadow } = makeHost();
+      shadow.appendChild(el('div', { class: 'intent', role: 'note' }, [
+        el('span', {}, [el('b', { text: 'Here to: ' }), document.createTextNode(text)]),
+        el('button', { text: '×', 'aria-label': 'Hide', title: 'Hide', onclick: () => host.remove() }),
+      ]));
+    }).catch(() => {});
   }
 
   function showToast(text) {

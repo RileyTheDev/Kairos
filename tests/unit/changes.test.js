@@ -154,3 +154,115 @@ test('content filter lists: add, remove, normalize and refuse bad entries', () =
   assert.throws(() => U.applyChange(s, { type: 'filterAdd', list: 'accounts', site: 'nowhere', value: 'x' }), /No such site/);
   assert.throws(() => U.applyChange(s, { type: 'filterAdd', list: 'passwordHash', value: 'x' }), /Unknown list/);
 });
+
+// ── Commitment: what counts as loosening ──────────────────
+test('loosenings: each kind of loosening is caught; tightening and neutral changes pass', () => {
+  const base = onboarded({
+    siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 30, lockBehavior: 'hard' }, interventions: { entryPauseSeconds: 10, maxVisitsPerDay: 3, askIntent: true } } },
+    budget: { enabled: true, dailyMinutes: 60, lockBehavior: 'hard', scope: { mode: 'except', sites: [] } },
+    contentFilter: { words: ['spoiler'], blockedDomains: ['bad.example'], accounts: { youtube: ['someone'] }, allowOnly: { youtube: ['good'] } },
+    unlockDelayMinutes: 10,
+  });
+  const loose = change => U.loosenings(base, U.normalizeSettings(U.applyChange(base, change)));
+  const caught = [
+    { type: 'master', value: false },
+    { type: 'siteEnabled', site: 'youtube', value: false },
+    { type: 'override', site: 'youtube', group: 'toggles', key: Object.keys(U.getEffectiveConfig(base, 'youtube').toggles).find(k => U.getEffectiveConfig(base, 'youtube').toggles[k]), value: false },
+    { type: 'override', site: 'youtube', group: 'timeLimit', key: 'enabled', value: false },
+    { type: 'override', site: 'youtube', group: 'timeLimit', key: 'dailyMinutes', value: 45 },
+    { type: 'override', site: 'youtube', group: 'timeLimit', key: 'lockBehavior', value: 'soft' },
+    { type: 'override', site: 'youtube', group: 'interventions', key: 'entryPauseSeconds', value: 5 },
+    { type: 'override', site: 'youtube', group: 'interventions', key: 'maxVisitsPerDay', value: 0 },
+    { type: 'override', site: 'youtube', group: 'interventions', key: 'askIntent', value: false },
+    { type: 'discardOverrides', site: 'youtube' },
+    { type: 'set', values: { 'budget.dailyMinutes': 90 } },
+    { type: 'set', values: { 'budget.enabled': false } },
+    { type: 'set', values: { 'contentFilter.explicit': false } },
+    { type: 'set', values: { 'contentFilter.safeSearch.google': false } },
+    { type: 'set', values: { unlockDelayMinutes: 5 } },
+    { type: 'filterRemove', list: 'words', value: 'spoiler' },
+    { type: 'filterRemove', list: 'blockedDomains', value: 'bad.example' },
+    { type: 'filterAdd', list: 'allowedDomains', value: 'fine.example' },
+    { type: 'filterRemove', list: 'accounts', site: 'youtube', value: 'someone' },
+    { type: 'filterAdd', list: 'allowOnly', site: 'youtube', value: '@another' },
+    { type: 'allowOnly', site: 'youtube', value: false },
+    { type: 'reset' },
+  ];
+  for (const change of caught) assert.ok(loose(change).length, 'caught: ' + JSON.stringify(change));
+  const fine = [
+    { type: 'override', site: 'youtube', group: 'timeLimit', key: 'dailyMinutes', value: 20 },
+    { type: 'override', site: 'reddit', group: 'toggles', key: 'blockSite', value: true },
+    { type: 'set', values: { 'budget.dailyMinutes': 45 } },
+    { type: 'set', values: { unlockDelayMinutes: 30 } },
+    { type: 'set', values: { 'analytics.enabled': true, 'reminders.words': [{ id: 'a', text: 'Hi' }] } },
+    { type: 'filterAdd', list: 'words', value: 'gossip' },
+    { type: 'filterRemove', list: 'allowOnly', site: 'youtube', value: 'good' },
+    { type: 'scheduleSlots', schedule: base.schedules[0].id, slots: Array(7).fill('1'.repeat(48)), enable: true },
+  ];
+  for (const change of fine) assert.deepEqual(loose(change), [], 'allowed: ' + JSON.stringify(change));
+});
+
+test('loosenings: fewer blocked hours, and a site left out of them', () => {
+  const sch = U.normalizeSchedules([{ id: 'n', enabled: true, slots: Array(7).fill('1'.repeat(10) + '0'.repeat(38)), scope: { mode: 'except', sites: [] } }]);
+  const base = onboarded({ schedules: sch });
+  const after = c => U.loosenings(base, U.normalizeSettings(U.applyChange(base, c)));
+  assert.ok(after({ type: 'scheduleEnabled', schedule: 'n', value: false }).length);
+  assert.ok(after({ type: 'scheduleSite', schedule: 'n', site: 'reddit', value: false }).length);
+  assert.ok(after({ type: 'scheduleSlots', schedule: 'n', slots: Array(7).fill('1'.repeat(9) + '0'.repeat(39)) }).length);
+});
+
+test('gradual limits: down by the step each week to the goal; restarting keeps today’s limit', () => {
+  const now = new Date(2026, 11, 7, 12).getTime(); // a Monday
+  const day = 86400000;
+  let s = onboarded({ siteOverrides: { reddit: { timeLimit: { enabled: true, dailyMinutes: 60 } } } });
+  s = U.applyChange(s, { type: 'gradual', site: 'reddit', step: 10, goal: 25, now });
+  const at = t => U.getEffectiveConfig(s, 'reddit', t).timeLimit;
+  assert.equal(at(now).dailyMinutes, 60);
+  assert.equal(at(now + 6 * day).dailyMinutes, 60);
+  assert.equal(at(now + 7 * day).dailyMinutes, 50);
+  assert.equal(at(now + 21 * day).dailyMinutes, 30);
+  assert.equal(at(now + 28 * day).dailyMinutes, 25, 'stops at the goal');
+  assert.equal(at(now + 90 * day).dailyMinutes, 25);
+  assert.equal(at(now + 28 * day).nextStepAt, null);
+  assert.equal(at(now).nextStepAt, new Date(2026, 11, 14).getTime());
+  // Restarting from week 2: today's 50 is the new start.
+  const later = U.applyChange(s, { type: 'gradual', site: 'reddit', step: 5, goal: 25, now: now + 7 * day });
+  assert.equal(U.getEffectiveConfig(later, 'reddit', now + 7 * day).timeLimit.dailyMinutes, 50);
+  // Turning it off keeps today's limit rather than going back up.
+  const off = U.applyChange(s, { type: 'gradual', site: 'reddit', step: 0, now: now + 14 * day });
+  assert.equal(U.getEffectiveConfig(off, 'reddit', now + 30 * day).timeLimit.dailyMinutes, 40);
+  // A slower schedule is a loosening during a commitment; turning it off isn't (today's limit stays).
+  assert.ok(U.loosenings(s, later, now + 7 * day).length);
+  // A saved preset keeps today's amount without the schedule.
+  const p = U.presetFromEffective(U.getEffectiveConfig(s, 'reddit', now + 14 * day), 'Mine', '');
+  assert.equal(p.timeLimit.dailyMinutes, 40);
+  assert.equal(p.timeLimit.stepMinutes, 0);
+});
+
+test('gradual limits count whole days across a daylight-saving change', () => {
+  // US clocks go forward on 2027-03-14; a week from 2027-03-10 is still 7 days.
+  const tl = { dailyMinutes: 60, stepMinutes: 10, goalMinutes: 20, stepFrom: '2027-03-10' };
+  assert.equal(U.gradualMinutes(tl, new Date(2027, 2, 17, 0, 30).getTime()).minutes, 50);
+  assert.equal(U.gradualMinutes(tl, new Date(2027, 2, 16, 23, 30).getTime()).minutes, 60);
+});
+
+test('only these channels: list, address check and hiding CSS', () => {
+  let s = onboarded();
+  assert.throws(() => U.applyChange(s, { type: 'allowOnly', site: 'reddit', value: true }), /Not available/);
+  s = U.applyChange(s, { type: 'allowOnly', site: 'youtube', value: true });
+  assert.deepEqual(s.contentFilter.allowOnly.youtube, []);
+  const yt = U.getProfile('youtube', s);
+  assert.equal(U.accountBlockReason(s, yt, 'https://www.youtube.com/@anyone'), 'allowonly');
+  assert.match(U.allowOnlyCss(s, yt), /^:is\(.*\) \{ display: none !important; \}$/, 'nothing allowed: every item hidden');
+  s = U.applyChange(s, { type: 'filterAdd', list: 'allowOnly', site: 'youtube', value: 'https://www.youtube.com/@BibleProject/videos' });
+  assert.deepEqual(s.contentFilter.allowOnly.youtube, ['bibleproject']);
+  assert.equal(U.accountBlockReason(s, yt, 'https://www.youtube.com/@BibleProject'), null);
+  assert.equal(U.accountBlockReason(s, yt, 'https://www.youtube.com/@other/videos'), 'allowonly');
+  assert.equal(U.accountBlockReason(s, yt, 'https://www.youtube.com/results?search_query=x'), null, 'not an account page');
+  assert.match(U.allowOnlyCss(s, yt), /:not\(:has\(a\[href="\/@bibleproject" i\]/);
+  s = U.applyChange(s, { type: 'filterRemove', list: 'allowOnly', site: 'youtube', value: 'bibleproject' });
+  assert.deepEqual(s.contentFilter.allowOnly.youtube, [], 'an empty list stays on');
+  assert.equal(U.normalizeSettings(s).contentFilter.allowOnly.youtube.length, 0);
+  // Protection off: nothing applies.
+  assert.equal(U.accountBlockReason(U.applyChange(s, { type: 'master', value: false }), yt, 'https://www.youtube.com/@x'), null);
+});

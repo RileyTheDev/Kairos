@@ -11,7 +11,7 @@
  */
 
 import { $, el } from './dom.js';
-import { state, load, joinSession, sessionValid, refreshSession } from './store.js';
+import { state, load, joinSession, sessionValid, refreshSession, whenRefused } from './store.js';
 import { showSetup, showLock, renderLockReset } from './lock.js';
 import { renderGeneral, renderNotice, renderAbout } from './general.js';
 import { renderSchedule } from './schedule.js';
@@ -200,5 +200,7 @@ browser.storage.onChanged.addListener(async (changes, area) => {
   if (!state.settings.onboardingComplete) return showSetup();
   if (!$('settings-screen').hidden) renderAll();
 });
+
+whenRefused(() => renderAll());
 
 init();

@@ -30,6 +30,8 @@
   let profile = null;
   let reportedOwner = null;
   let timer = null;
+  let ownerWait = { url: null, since: 0, timer: null };
+  const OWNER_WAIT_MS = 8000; // Only these channels: no channel found by then means blocked
 
   function collectRules() {
     if (!profile) return [];
@@ -92,24 +94,47 @@
     }
   }
 
-  /** This page belongs to a blocked account (its owner link says so): have the background block the tab. */
+  /**
+   * This page belongs to a blocked account (its owner link says so), or,
+   * with Only these channels, to one that isn't allowed or can't be found:
+   * have the background block the tab.
+   */
   function checkOwner() {
     const sel = profile && profile.accounts && profile.accounts.owner;
-    if (!sel || window !== window.top) return;
+    if (!sel || window !== window.top || reportedOwner === location.href) return;
     let link;
     try {
       link = document.querySelector(sel);
     } catch {
       return;
     }
-    const name = link && U.accountForUrl(settings, profile, link.getAttribute('href'));
-    if (!name || reportedOwner === location.href) return;
-    reportedOwner = location.href;
-    browser.runtime.sendMessage({ type: 'blockAccount', siteId: profile.id, account: name }).catch(() => {});
+    const href = link && link.getAttribute('href');
+    const report = (extra) => {
+      reportedOwner = location.href;
+      browser.runtime.sendMessage({ type: 'blockAccount', siteId: profile.id, ...extra }).catch(() => {});
+    };
+    const name = href && U.accountForUrl(settings, profile, href);
+    if (name) return report({ account: name });
+
+    const a = profile.accounts.allowOnly;
+    const allowed = a && U.allowOnlyList(settings, profile.id);
+    if (!allowed || !(a.ownerPages || []).some(p => new RegExp(p).test(location.pathname))) return;
+    const owner = href && U.accountNameFromUrl(profile, href);
+    if (owner) {
+      if (!allowed.includes(owner)) report({ account: owner, allowOnly: true });
+      return;
+    }
+    // No channel link yet: wait a little, then block (unknown means not allowed).
+    if (ownerWait.url !== location.href) {
+      clearTimeout(ownerWait.timer);
+      ownerWait = { url: location.href, since: Date.now(), timer: setTimeout(scan, OWNER_WAIT_MS + 100) };
+    } else if (Date.now() - ownerWait.since >= OWNER_WAIT_MS) {
+      report({ account: null, allowOnly: true });
+    }
   }
 
   function needed() {
-    return rules.length || words || (profile && profile.accounts && profile.accounts.owner && U.filterActive(settings));
+    return rules.length || words || (profile && profile.accounts && (profile.accounts.owner || profile.accounts.allowOnly) && U.filterActive(settings));
   }
 
   function schedule() {

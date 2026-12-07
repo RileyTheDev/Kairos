@@ -34,3 +34,8 @@ button:hover, .button:hover { border-color: var(--color-border-hover); }
 .small { font-size: 12px; color: var(--color-text-tertiary); margin: 0; }
 button:disabled { opacity: 0.55; cursor: default; }
 .primary:disabled:hover { background: var(--color-primary); border-color: var(--color-primary); }
+.intent { display: block; margin-top: 28px; text-align: left; font-size: 14px; font-weight: 500; }
+.intent input {
+  display: block; width: 100%; margin-top: 8px; padding: 10px 12px; font: inherit; font-weight: 400;
+  border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-secondary, transparent); color: var(--color-text-primary);
+}

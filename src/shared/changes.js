@@ -21,8 +21,10 @@
  *   { type: 'scheduleSite', schedule, site, value }      value: the schedule covers the site
  *   { type: 'scheduleScope', schedule, mode }            'except' (all but listed) / 'only' (listed); clears the list
  *   { type: 'scheduleAdd', schedule, name } / { type: 'scheduleRename', schedule, name } / { type: 'scheduleDelete', schedule }
- *   Content filtering (`list`: 'words' | 'blockedDomains' | 'allowedDomains' | 'accounts', which also takes `site`):
+ *   Content filtering (`list`: 'words' | 'blockedDomains' | 'allowedDomains' | 'accounts' | 'allowOnly'; the last two take `site`):
  *   { type: 'filterAdd', list, value, site } / { type: 'filterRemove', list, value, site }
+ *   { type: 'allowOnly', site, value }                  only the listed accounts on the site (on/off)
+ *   { type: 'gradual', site, step, goal, start }       a gradual time limit from today (step 0 = off; keeps today's limit)
  *   { type: 'import', settings }                            replace everything but the password
  *   { type: 'reset' }                                       erase everything
  *   { type: 'resetTime', site }                             today's time on a site back to zero (background)
@@ -156,22 +158,44 @@
       case 'filterRemove': {
         if (!U.FILTER_LISTS.includes(change.list)) throw new Error('Unknown list: ' + change.list);
         const cf = s.contentFilter;
-        const isAccounts = change.list === 'accounts';
-        if (isAccounts && !U.getProfile(site, s)) throw new Error('No such site');
+        const perSite = change.list === 'accounts' || change.list === 'allowOnly';
+        const isAccounts = perSite;
+        if (perSite && !U.getProfile(site, s)) throw new Error('No such site');
+        if (change.list === 'allowOnly' && !U.getProfile(site, s).accounts?.allowOnly) throw new Error('Not available on this site');
         const value = isAccounts ? U.normalizeAccountName(change.value)
           : change.list === 'words' ? U.normalizeFilterWord(change.value)
             : U.normalizeHost(change.value);
         if (!value) throw new Error(isAccounts ? 'That doesn’t look like an account name.' : change.list === 'words' ? 'Type a word or phrase.' : 'That doesn’t look like a website address.');
-        const list = isAccounts ? (cf.accounts[site] || []) : cf[change.list];
+        const list = perSite ? (cf[change.list][site] || []) : cf[change.list];
         const next = list.filter(v => v !== value);
         if (change.type === 'filterAdd') {
           if (next.length >= U.MAX_FILTER_ENTRIES) throw new Error(`At most ${U.MAX_FILTER_ENTRIES} entries.`);
           next.push(value);
         }
-        if (!isAccounts) cf[change.list] = next;
-        else if (next.length) cf.accounts[site] = next;
+        if (!perSite) cf[change.list] = next;
+        else if (next.length || change.list === 'allowOnly') cf[change.list][site] = next;
         else delete cf.accounts[site];
         break;
+      }
+      case 'allowOnly': {
+        const p = U.getProfile(site, s);
+        if (!p || !p.accounts?.allowOnly) throw new Error('Not available on this site');
+        if (change.value) s.contentFilter.allowOnly[site] = s.contentFilter.allowOnly[site] || [];
+        else delete s.contentFilter.allowOnly[site];
+        break;
+      }
+      case 'gradual': {
+        // Starts (or restarts) from today at `start` minutes, or today's limit.
+        const now = change.now || Date.now();
+        const c = U.getEffectiveConfig(s, site, now);
+        if (!c) throw new Error('No such site');
+        const step = U.GRADUAL_STEPS.includes(change.step) ? change.step : 0;
+        const start = Number.isFinite(change.start) ? Math.min(1440, Math.max(1, Math.round(change.start))) : c.timeLimit.dailyMinutes;
+        const goal = Math.min(start, Math.max(1, Math.round(Number(change.goal) || 1)));
+        let next = U.setOverride(s, site, 'timeLimit', 'dailyMinutes', start);
+        next = U.setOverride(next, site, 'timeLimit', 'stepMinutes', step);
+        next = U.setOverride(next, site, 'timeLimit', 'goalMinutes', step ? goal : U.DEFAULT_TIME_LIMIT.goalMinutes);
+        return U.setOverride(next, site, 'timeLimit', 'stepFrom', step ? U.localDateKey(now) : null);
       }
       case 'import': {
         const imported = U.normalizeSettings(change.settings);

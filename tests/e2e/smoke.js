@@ -521,6 +521,43 @@ async function urlOf(context) {
   await unlockWith('grace123');
   check('the original password works again', !!await waitFor(ext, `!document.getElementById('settings-screen').hidden`));
 
+  // ── Approved ideas: ask why, only these channels, gradual limits, commitment ──
+  await setS(`s.siteOverrides.twitch = { interventions: { askIntent: true } }`);
+  await expectNav('https://www.twitch.tv/kairos_test_channel', /reason=pause&site=twitch/, 'ask why: a new visit stops at the pause page, even without a pause');
+  check('ask why: the question is shown and Continue waits for an answer', !!await waitFor(web, `!document.getElementById('intent').hidden && document.getElementById('continue-btn').disabled`));
+  await evaluate(web, `(() => { const i = document.getElementById('intent-input'); i.value = 'Watch the stream I planned'; i.dispatchEvent(new Event('input')); document.getElementById('continue-btn').click(); return true; })()`);
+  let afterAsk = '';
+  for (let i = 0; i < 50 && !/twitch\.tv\/kairos_test_channel/.test(afterAsk); i++) { await sleep(200); afterAsk = await urlOf(web); }
+  check('ask why: Continue opens the site', /twitch\.tv\/kairos_test_channel/.test(afterAsk), afterAsk);
+  check('ask why: the answer is kept for the visit, in session storage only', !!await waitFor(ext, `browser.storage.session.get('kairos_intents').then(r => r.kairos_intents?.twitch?.text === 'Watch the stream I planned')`)
+    && await evaluate(ext, `browser.storage.local.get(null).then(r => !JSON.stringify(r).includes('stream I planned'))`));
+  await setS(`delete s.siteOverrides.twitch`);
+
+  await setS(`s.contentFilter.allowOnly = { youtube: ['bibleproject'] }`);
+  await expectNav('https://www.youtube.com/@someoneelse', /reason=allowonly&site=youtube/, 'only these channels: another channel is blocked');
+  check('only these channels: blocked page title', /Only your chosen channels on YouTube/.test(await waitFor(web, `document.getElementById('title').textContent`) || ''));
+  await expectNav('https://www.youtube.com/@BibleProject', /youtube\.com\/@BibleProject/, 'only these channels: an allowed channel opens');
+  await setS(`s.contentFilter.allowOnly = {}`);
+
+  await extPage('src/settings/settings.html#youtube');
+  if (await evaluate(ext, `!document.getElementById('lock-screen').hidden`)) await unlockWith('grace123');
+  await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
+  await evaluate(ext, `import('./store.js').then(m => m.commit({ type: 'override', site: 'youtube', group: 'timeLimit', key: 'enabled', value: true })).then(() => import('./store.js')).then(m => m.commit({ type: 'gradual', site: 'youtube', step: 10, goal: 20, start: 60 }))`);
+  await evaluate(ext, `location.reload()`).catch(() => {});
+  await sleep(1500);
+  const gradualText = await waitFor(ext, `[...document.querySelectorAll('#panel-youtube .muted.small.block')].map(e => e.textContent).find(t => t.startsWith('Today:'))`);
+  check('gradual limit: the site page says what comes next', /^Today: 60 minutes\. 50 from .+, down 10 each week to 20\.$/.test(gradualText || ''), gradualText + ' / ' + await evaluate(ext, `${S}.then(s => JSON.stringify(s.siteOverrides.youtube))`));
+
+  await evaluate(ext, `window.confirm = () => true; (() => { const d = document.getElementById('commit-date'); d.value = d.min; document.getElementById('commit-btn').click(); return true; })()`);
+  check('commitment: kept until the chosen day', !!await waitFor(ext, `${S}.then(s => s.commitUntil > Date.now() + 3600000)`));
+  check('commitment: loosening is refused, even unlocked', (await evaluate(ext, `import('./store.js').then(m => m.commit({ type: 'master', value: false }))`)) === false
+    && await evaluate(ext, `${S}.then(s => s.enabled)`));
+  check('commitment: more time is refused too', (await evaluate(ext, `import('./store.js').then(m => m.commit({ type: 'gradual', site: 'youtube', step: 0, start: 90 }))`)) === false);
+  check('commitment: tightening still works', (await evaluate(ext, `import('./store.js').then(m => m.commit({ type: 'filterAdd', list: 'words', value: 'gossip' }))`)) === true);
+  check('commitment: the page says so', /Kept until the end of/.test(await waitFor(ext, `document.getElementById('commit-status').textContent`) || ''));
+  // Test cleanup only: no way to end a commitment early from the page.
+  await setS(`s.commitUntil = null; delete s.siteOverrides.youtube; s.contentFilter.words = []`);
+
   // Phone width (Firefox for Android): no page scrolls sideways. Each page is
   // loaded in a 390 px iframe (BiDi can't resize privileged pages; media
   // queries follow the iframe's width).

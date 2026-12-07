@@ -141,6 +141,24 @@ export async function renderFilter() {
     }) : null,
   ]));
 
+  // ── Only these channels (YouTube) ──────────────────────
+  for (const p of U.getProfiles(state.settings).filter(x => x.accounts && x.accounts.allowOnly)) {
+    const allowed = cf.allowOnly[p.id];
+    panel.append(el('div', { class: 'card' }, [
+      el('h2', { text: `${p.name}: only these channels` }),
+      toggleRow(`Only let me watch the channels I choose`,
+        'Videos from any other channel are blocked, and hidden on the home page, in search and beside videos. A video whose channel Kairos can’t find is blocked too.',
+        !!allowed, async (on) => {
+          if (await commit({ type: 'allowOnly', site: p.id, value: on }, on ? `${p.name}: only your channels` : `${p.name}: every channel`)) renderFilter();
+        }),
+      allowed ? listEditor({
+        list: 'allowOnly', site: p.id, values: allowed,
+        placeholder: 'Channel, like @name', label: `Allowed channel on ${p.name}`,
+        empty: 'No channels yet: nothing can be watched. Add a channel’s @name, or paste its address.',
+      }) : null,
+    ]));
+  }
+
   // ── Blocked words ──────────────────────────────────────
   panel.append(el('div', { class: 'card' }, [
     el('h2', { text: 'Blocked words' }),

@@ -17,6 +17,10 @@
 
 General → Security → **Wait before settings open** (no wait, or 1 minute to 1 hour) makes you wait after entering the password, with the settings page open and one of your own words, if you have any. Closing the page starts the wait over, and changing the computer's clock doesn't shorten it. Turning the wait off needs the wait too. Adding restrictions from the toolbar button never waits.
 
+### Keep my settings until a date
+
+General → Security → **Keep my settings until** commits you to your settings until the end of a day you pick, up to a year ahead. Until then, nothing can be loosened, **even with the password**: protection can't be turned off, no switch turned off, no limit raised, no blocked word, account or site removed, and today's time can't be reset. Stricter changes still work, and a later date extends the commitment. If you forget the password meanwhile, the recovery code and the 24-hour reset still work.
+
 ### Making Kairos harder to remove
 
 The password can't stop anyone from removing the extension. The [lock-in guide](LOCK_IN.md) shows how to install Kairos through browser policies so it can't be removed or turned off, and turn off private windows.
@@ -67,6 +71,7 @@ Settings → **Content filtering** (under General) applies to **every website** 
 - **Private windows** aren't filtered unless Kairos is allowed to run in them; the page says how when it isn't.
 - **Safe search** turns on Google SafeSearch, Bing's and DuckDuckGo's strict safe search (on by default) and YouTube Restricted Mode (off by default: YouTube also hides all comments in it).
 - **Blocked accounts:** pick a site and add a channel, person, page or community — `@name`, `r/name`, or just paste its address. Its pages are blocked ("This account is blocked on YouTube"), and its posts and videos are hidden in feeds and search where Kairos can recognise them. A YouTube video or Instagram post from a blocked account is blocked too.
+- **YouTube: only these channels:** only the channels you list can be watched. Other channels' pages and videos are blocked, and their videos are hidden on the home page, in search and beside videos. Add a channel's `@name`, or paste its address. A video whose channel Kairos can't find is blocked too, so a channel added by its `/channel/…` address may need its `@name` instead.
 - **Blocked words:** posts and videos on managed sites that contain one of these words or phrases are hidden. Whole words only; capitals don't matter.
 - **Your own blocked sites:** any website; its subdomains too. The toolbar button's **Block this site** adds the site you're on. **Always allow** is for a site Block Explicit Content blocks by mistake.
 
@@ -108,6 +113,10 @@ Time limits are off in Default; turn one on from a site's page.
 - **Hard lock:** the site is replaced by a page showing when time comes back.
 - **When a time limit runs out** (General) sets soft or hard for every site at once; a site's own choice still wins.
 
+### Lowering a limit gradually
+
+With a time limit on, **Lower it each week** (by 5, 10 or 15 minutes) brings the limit down every 7 days until it reaches the goal you set (**Until it reaches**). The site's page says today's limit and when the next step comes. Changing the amount, the step or the goal starts again from today; turning it off keeps today's limit.
+
 ### Borrowing time
 
 From the lock screen you can **borrow** a few minutes. You confirm the cost first: borrowed minutes cost **double** from tomorrow's allowance, at most **three times a week**. It can be switched off per site.
@@ -126,6 +135,7 @@ General → **Daily budget** is one amount of time a day shared by several sites
 A site's page has **Opening the site** settings. A *visit* starts when you open the site after 10 minutes away from it; moving around the site, other tabs of it and reloading don't start a new one.
 
 - **Pause before opening** (off, 5, 10, 20 or 30 seconds): each new visit first shows "Opening *site*" with a countdown, then **Continue** — or **Go back**. Reloading the pause page doesn't skip the wait.
+- **Ask what I'm here to do:** each new visit first asks "What are you here to do?"; **Continue** waits for an answer. The answer stays in a small note in a corner of the site until the visit ends (× hides it), and isn't kept after.
 - **Visits per day** (no limit, or 1–20): after that many visits the site is blocked until the day resets, with "all *n* visits used" and when it comes back.
 
 ## Grayscale

@@ -675,3 +675,41 @@ test('a reset started on the lock screen: one notification once its 24-hour wait
   assert.equal(bg.calls.notifications.filter(n => n.id === 'kairos-reset').length, 1, 'once');
   assert.equal(bg.store[U.STORAGE_KEYS.RESET].notified, true);
 });
+
+test('only these channels: other channels are blocked, by address and by the page’s report', async () => {
+  const bg = boot(on({ contentFilter: { allowOnly: { youtube: ['good'] } } }));
+  bg.navigate('https://www.youtube.com/@good/videos', 1);
+  bg.navigate('https://www.youtube.com/@other', 2);
+  await flush();
+  assert.equal(bg.calls.updates.filter(u => u.id === 1).length, 0);
+  assert.match(bg.calls.updates.find(u => u.id === 2).url, /reason=allowonly&site=youtube/);
+  const tab = { id: 3, url: 'https://www.youtube.com/watch?v=x' };
+  assert.equal((await bg.msg({ type: 'blockAccount', siteId: 'youtube', account: 'good', allowOnly: true }, { tab })).ok, false);
+  assert.equal((await bg.msg({ type: 'blockAccount', siteId: 'youtube', account: 'other', allowOnly: true }, { tab })).ok, true);
+  assert.equal((await bg.msg({ type: 'blockAccount', siteId: 'youtube', account: null, allowOnly: true }, { tab })).ok, true, 'no channel found: blocked');
+  const plainBg = boot(on());
+  assert.equal((await plainBg.msg({ type: 'blockAccount', siteId: 'youtube', account: 'other', allowOnly: true }, { tab })).ok, false, 'only when it’s on');
+});
+
+test('ask what the visit is for: the pause page asks even without a pause, and the answer lasts the visit', async () => {
+  const clock = noonClock();
+  const bg = boot(on({ siteOverrides: { reddit: { interventions: { askIntent: true } } } }), { clock });
+  const tab = { id: 7, url: 'moz-extension://id/src/pages/blocked.html' };
+  bg.navigate('https://www.reddit.com/r/linux/');
+  await flush();
+  assert.match(bg.calls.updates[0].url, /reason=pause&site=reddit/);
+  const pass = await bg.msg({ type: 'grantPass', siteId: 'reddit', intent: '  Read the release notes  ' }, { tab });
+  assert.equal(pass.ok, true);
+  const site = { tab: { id: 7, url: 'https://www.reddit.com/r/linux/' } };
+  assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, site), 'Read the release notes');
+  assert.equal(await bg.msg({ type: 'getIntent', siteId: 'youtube' }, site), null);
+  clock.advance(11 * 60000); // the visit is over after 10 minutes away
+  assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, site), null);
+  assert.deepEqual(plain(bg.session[U.STORAGE_KEYS.INTENTS]), {}, 'forgotten');
+});
+
+test('a commitment: today’s time can’t be reset, even unlocked', async () => {
+  const bg = boot(on({ commitUntil: Date.now() + 86400000 }));
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [] };
+  assert.deepEqual(plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' })), { ok: false, error: 'committed' });
+});

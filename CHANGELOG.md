@@ -22,6 +22,10 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 - The introduction says Block Explicit Content and safe search are on.
 - **Wait before settings open** (General → Security, off by default): after the password, wait 1 minute to 1 hour with the settings page open before settings open. Closing the page starts over. The first time, Kairos explains it before turning it on.
 - **Recovery code** (General → Security, optional): a code that sets a new password once, to copy, download or print, or to give to someone you trust.
+- **Keep my settings until** a date (General → Security, optional): until then nothing can be loosened, even with the password. Stricter changes still work.
+- **Lower a time limit gradually:** by 5, 10 or 15 minutes a week, until it reaches your goal.
+- **Ask what I'm here to do** (a site's Opening settings): each visit asks first, and the site shows your answer in a corner until you leave. Not kept after the visit.
+- **YouTube: only these channels** (Content filtering): only the channels you list can be watched; everything else is blocked or hidden.
 - **Lock-in guide** (`docs/LOCK_IN.md`): installing Kairos through browser policies so it can't be removed, and turning off private windows and developer tools.
 
 ### Changed

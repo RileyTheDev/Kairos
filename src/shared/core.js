@@ -26,7 +26,10 @@
     BLOCKLIST: 'kairos_blocklist',
     // A reset started from the lock screen without the password: { startedAt, notified }.
     RESET: 'kairos_reset',
+    // Session storage: siteId -> { text, visitAt }, what the current visit is for.
+    INTENTS: 'kairos_intents',
   };
+  const MAX_INTENT = 100;
 
   // ── Unlock delay and reset without the password ────────
 
@@ -58,7 +61,27 @@
     lockBehavior: 'soft', // 'soft' | 'hard'
     resetMode: 'calendar', // 'calendar' | 'rolling'
     warningMinutes: 5,
+    // Gradual limit: from stepFrom (a local date), dailyMinutes goes down by
+    // stepMinutes every 7 days until it reaches goalMinutes. 0 = off.
+    stepMinutes: 0,
+    goalMinutes: 30,
+    stepFrom: null,
   };
+  const GRADUAL_STEPS = [0, 5, 10, 15];
+
+  /** The limit today, for a gradual limit: { minutes, nextAt (ms) or null when the goal is reached }. */
+  function gradualMinutes(tl, now) {
+    const start = tl.dailyMinutes;
+    if (!(tl.stepMinutes > 0) || typeof tl.stepFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tl.stepFrom) || tl.goalMinutes >= start) {
+      return { minutes: start, nextAt: null };
+    }
+    const [y, m, d] = tl.stepFrom.split('-').map(Number);
+    const from = new Date(y, m - 1, d).getTime();
+    // Whole days, rounded: a day with a daylight-saving change is 23 or 25 hours.
+    const weeks = Math.max(0, Math.floor(Math.round((startOfDay(now) - from) / 86400000) / 7));
+    const minutes = Math.max(tl.goalMinutes, start - tl.stepMinutes * weeks);
+    return { minutes, nextAt: minutes > tl.goalMinutes ? new Date(y, m - 1, d + 7 * (weeks + 1)).getTime() : null };
+  }
 
   const DEFAULT_INTERVENTIONS = {
     playQuote: true, // show the user's own words on the lock screens
@@ -66,6 +89,7 @@
     graceCostMultiplier: 2,
     maxGracePerWeek: 3,
     entryPauseSeconds: 0, // a pause page before each new visit (0 = none)
+    askIntent: false, // the pause page asks what the visit is for; the site shows the answer
     maxVisitsPerDay: 0, // visits allowed per day (0 = no limit)
   };
 
@@ -89,6 +113,8 @@
     // Opt-in: minutes to wait after the password before settings open.
     unlockDelayMinutes: 0,
     unlockDelayWarned: false, // the first-time explanation was confirmed
+    // Opt-in commitment: until this time (ms), nothing can be loosened, even with the password.
+    commitUntil: null,
     onboardingComplete: false,
     tourComplete: false,
     // Preset applied to any site without its own selection.
@@ -148,7 +174,7 @@
 
   // ── Content filtering ───────────────────────────────────
 
-  const FILTER_LISTS = ['words', 'blockedDomains', 'allowedDomains', 'accounts'];
+  const FILTER_LISTS = ['words', 'blockedDomains', 'allowedDomains', 'accounts', 'allowOnly'];
   const MAX_FILTER_ENTRIES = 500;
   const MAX_FILTER_WORD = 100;
   const SAFE_SEARCH_ENGINES = ['google', 'bing', 'duckduckgo', 'youtube'];
@@ -188,11 +214,17 @@
       const names = uniqueList(list, normalizeAccountName);
       if (names.length) accounts[site] = names;
     }
+    // siteId -> the only accounts allowed there (an empty list allows none).
+    const allowOnly = {};
+    for (const [site, list] of Object.entries(isPlainObject(cf.allowOnly) ? cf.allowOnly : {})) {
+      if (Array.isArray(list)) allowOnly[site] = uniqueList(list, normalizeAccountName);
+    }
     return {
       explicit: typeof cf.explicit === 'boolean' ? cf.explicit : d.explicit,
       explicitUpdates: cf.explicitUpdates === true,
       safeSearch: Object.fromEntries(SAFE_SEARCH_ENGINES.map(k => [k, typeof safe[k] === 'boolean' ? safe[k] : d.safeSearch[k]])),
       accounts,
+      allowOnly,
       words: uniqueList(cf.words, normalizeFilterWord),
       blockedDomains: uniqueList(cf.blockedDomains, normalizeHost),
       allowedDomains: uniqueList(cf.allowedDomains, normalizeHost),
@@ -358,6 +390,56 @@
       }
     }
     return null;
+  }
+
+  // ── Only these channels (YouTube) ──────────────────────
+  // A profile with `accounts.allowOnly` can be limited to a list of accounts:
+  // their pages and videos open, every other account's are blocked, and
+  // videos from anyone else are hidden in lists. Unknown means blocked:
+  // a video whose channel can't be found is blocked too.
+
+  /** The allowed accounts on a site, or null when the site isn't limited. */
+  function allowOnlyList(settings, siteId) {
+    if (!filterActive(settings)) return null;
+    const list = settings.contentFilter.allowOnly && settings.contentFilter.allowOnly[siteId];
+    return Array.isArray(list) ? list : null;
+  }
+
+  /** The account whose page `url` is (any account, not only listed ones), or null. */
+  function accountNameFromUrl(profile, url) {
+    if (!profile || !profile.accounts) return null;
+    let path;
+    try {
+      path = new URL(url, 'https://' + profile.hosts[0]).pathname;
+    } catch {
+      return null;
+    }
+    for (const p of profile.accounts.paths || []) {
+      const m = path.match(new RegExp(p.replace(/\{name\}/g, '([^/?#]+)'), 'i'));
+      if (!m) continue;
+      let raw = m[1];
+      try { raw = decodeURIComponent(raw); } catch { /* keep as is */ }
+      return normalizeAccountName(raw) || null;
+    }
+    return null;
+  }
+
+  /** Why Content filtering blocks this page of a managed site: 'account', 'allowonly' or null. */
+  function accountBlockReason(settings, profile, url) {
+    if (accountForUrl(settings, profile, url)) return 'account';
+    const allowed = profile && profile.accounts && profile.accounts.allowOnly ? allowOnlyList(settings, profile.id) : null;
+    if (!allowed) return null;
+    const name = accountNameFromUrl(profile, url);
+    return name && !allowed.includes(name) ? 'allowonly' : null;
+  }
+
+  /** CSS hiding every list item that isn't from an allowed account. */
+  function allowOnlyCss(settings, profile) {
+    const a = profile && profile.accounts && profile.accounts.allowOnly;
+    const allowed = a ? allowOnlyList(settings, profile.id) : null;
+    if (!allowed) return '';
+    const links = allowed.flatMap(name => a.links.map(l => l.replace(/\{name\}/g, name)));
+    return `${a.items}${links.length ? `:not(:has(${links.join(', ')}))` : ''} { display: none !important; }`;
   }
 
   /** CSS hiding blocked accounts' posts and videos on a site (one rule per selector). */
@@ -841,6 +923,89 @@
   }
 
   /** Built-in profiles, plus the user's custom sites when settings are given. */
+  // ── Commitment: is a change a loosening? ───────────────
+
+  const MAX_COMMIT_DAYS = 366;
+
+  function committed(settings, now) {
+    return !!(settings && settings.commitUntil && settings.commitUntil > now);
+  }
+
+  /**
+   * Everything `after` allows that `before` didn't, as short descriptions
+   * (empty: nothing is less strict). Compares what each site actually does
+   * (its effective config, blocked hours, the budget) rather than how the
+   * settings are written, so a preset switch or an import is judged by its
+   * effect. Changes that neither tighten nor loosen (words, history,
+   * the password) pass.
+   */
+  function loosenings(before, after, now = Date.now()) {
+    const out = [];
+    const add = text => { if (!out.includes(text)) out.push(text); };
+    if (before.enabled && !after.enabled) add('turning protection off');
+    if ((after.unlockDelayMinutes || 0) < (before.unlockDelayMinutes || 0)) add('a shorter wait before settings open');
+    if ((after.commitUntil || 0) < (before.commitUntil || 0)) add('an earlier end to the commitment');
+
+    const ids = new Set([...getProfiles(before), ...getProfiles(after)].map(p => p.id));
+    for (const id of ids) {
+      const b = getEffectiveConfig(before, id, now);
+      if (!b || !b.active) continue;
+      const a = getEffectiveConfig(after, id, now);
+      const name = b.siteName;
+      if (!a) { add(`removing ${name}`); continue; }
+      if (!a.active) { add(`switching ${name} off`); continue; }
+      for (const [key, on] of Object.entries(b.toggles)) if (on && !a.toggles[key]) add(`showing something hidden on ${name}`);
+      const bt = b.timeLimit, at = a.timeLimit;
+      if (bt.enabled) {
+        if (!at.enabled) add(`removing ${name}’s time limit`);
+        else {
+          if (at.dailyMinutes > bt.dailyMinutes) add(`more time on ${name}`);
+          if (bt.lockBehavior === 'hard' && at.lockBehavior !== 'hard') add(`a soft lock on ${name}`);
+          const bi = b.interventions, ai = a.interventions;
+          if (!bi.enableGrace && ai.enableGrace) add(`borrowing time on ${name}`);
+          if (ai.enableGrace && (at.gracePeriodMinutes > bt.gracePeriodMinutes || ai.maxGracePerWeek > bi.maxGracePerWeek || ai.graceCostMultiplier < bi.graceCostMultiplier)) add(`borrowing more on ${name}`);
+          if (bt.resetMode !== at.resetMode) add(`when ${name}’s day resets`);
+        }
+      }
+      const bv = b.interventions.maxVisitsPerDay || 0, av = a.interventions.maxVisitsPerDay || 0;
+      if (bv && (!av || av > bv)) add(`more visits to ${name}`);
+      if ((a.interventions.entryPauseSeconds || 0) < (b.interventions.entryPauseSeconds || 0)) add(`a shorter pause before ${name}`);
+      if (b.interventions.askIntent && !a.interventions.askIntent) add(`not asking why you opened ${name}`);
+      if (bt.enabled && at.enabled && bt.stepMinutes > 0 && (at.stepMinutes < bt.stepMinutes || at.goalMinutes > bt.goalMinutes)) add(`a slower gradual limit on ${name}`);
+      const bs = siteSlots(before, id);
+      if (bs) {
+        const as = siteSlots(after, id);
+        if (bs.some((row, d) => [...row].some((c, i) => c === '1' && (!as || as[d][i] !== '1')))) add(`fewer blocked hours for ${name}`);
+      }
+      // A site blocked outright isn't counted by the budget, and needs no budget.
+      if (budgetCovers(before, id) && !budgetCovers(after, id) && !a.toggles.blockSite) add(`leaving ${name} out of the daily budget`);
+      const ba = blockedAccounts(before, id), aa = blockedAccounts(after, id);
+      if (ba.some(x => !aa.includes(x))) add(`unblocking an account on ${name}`);
+      const bo = allowOnlyList(before, id), ao = allowOnlyList(after, id);
+      if (bo && (!ao || ao.some(x => !bo.includes(x)))) add(`allowing more channels on ${name}`);
+    }
+
+    const bb = before.budget || {}, ab = after.budget || {};
+    if (before.enabled && bb.enabled) {
+      if (!ab.enabled) add('turning the daily budget off');
+      else {
+        if (ab.dailyMinutes > bb.dailyMinutes) add('a bigger daily budget');
+        if (bb.lockBehavior === 'hard' && ab.lockBehavior !== 'hard') add('a soft lock for the daily budget');
+      }
+    }
+
+    const bf = before.contentFilter || {}, af = after.contentFilter || {};
+    if (before.enabled) {
+      if (bf.explicit && !af.explicit) add('turning Block Explicit Content off');
+      for (const [k, on] of Object.entries(bf.safeSearch || {})) if (on && !(af.safeSearch || {})[k]) add('turning safe search off');
+      const removed = (x, y) => (x || []).some(v => !(y || []).includes(v));
+      if (removed(bf.words, af.words)) add('removing a blocked word');
+      if (removed(bf.blockedDomains, af.blockedDomains)) add('unblocking a site');
+      if (removed(af.allowedDomains, bf.allowedDomains)) add('always allowing a site');
+    }
+    return out;
+  }
+
   function getProfiles(settings) {
     const list = PROFILES.slice();
     if (settings && Array.isArray(settings.customSites)) {
@@ -915,6 +1080,7 @@
     if (!UNLOCK_DELAYS.includes(merged.unlockDelayMinutes)) merged.unlockDelayMinutes = 0;
     merged.unlockDelayWarned = merged.unlockDelayWarned === true;
     if (typeof merged.recoveryHash !== 'string') merged.recoveryHash = null;
+    if (!Number.isFinite(merged.commitUntil) || merged.commitUntil <= 0) merged.commitUntil = null;
     delete merged.loosenDelayMinutes;
     delete merged.pending;
     // Earlier single text ("lock message", then customText/customRef) becomes the first entry of the list.
@@ -1135,7 +1301,7 @@
       type: 'custom',
       site: p.site || null,
       blockList: Array.isArray(p.blockList) ? p.blockList.filter(k => typeof k === 'string' && !k.startsWith('rule:')) : [],
-      timeLimit: { ...DEFAULT_TIME_LIMIT, ...(isPlainObject(p.timeLimit) ? p.timeLimit : {}) },
+      timeLimit: (({ startMinutes, nextStepAt, ...tl }) => tl)({ ...DEFAULT_TIME_LIMIT, ...(isPlainObject(p.timeLimit) ? p.timeLimit : {}) }),
       interventions: { ...DEFAULT_INTERVENTIONS, ...(isPlainObject(p.interventions) ? p.interventions : {}) },
     };
   }
@@ -1190,7 +1356,7 @@
    * The configuration actually enforced on a site: preset + the user's overrides
    * + the user's own rules. Returns null when the site has no profile.
    */
-  function getEffectiveConfig(settings, siteId) {
+  function getEffectiveConfig(settings, siteId, now = Date.now()) {
     const profile = getProfile(siteId, settings);
     if (!profile) return null;
 
@@ -1212,6 +1378,12 @@
     }
 
     const timeLimit = { ...baseTimeLimit(settings, preset), ...(overrides.timeLimit || {}) };
+    if (timeLimit.stepMinutes > 0) {
+      const g = gradualMinutes(timeLimit, now);
+      timeLimit.startMinutes = timeLimit.dailyMinutes;
+      timeLimit.dailyMinutes = g.minutes;
+      timeLimit.nextStepAt = g.nextAt;
+    }
     const interventions = { ...DEFAULT_INTERVENTIONS, ...((preset && preset.interventions) || {}), ...(overrides.interventions || {}) };
 
     const siteOn = !settings.siteEnabled || settings.siteEnabled[siteId] !== false;
@@ -1284,7 +1456,8 @@
       description,
       site: effective.siteId,
       blockList: Object.keys(effective.toggles).filter(k => effective.toggles[k] && !k.startsWith('rule:')),
-      timeLimit: effective.timeLimit,
+      // A preset keeps today's limit, not the schedule that lowers it.
+      timeLimit: { ...effective.timeLimit, stepMinutes: 0, stepFrom: null, startMinutes: undefined, nextStepAt: undefined },
       interventions: effective.interventions,
     });
   }
@@ -1598,6 +1771,16 @@
     UNLOCK_DELAYS,
     RESET_WAIT_MS,
     resetStatus,
+    MAX_COMMIT_DAYS,
+    MAX_INTENT,
+    GRADUAL_STEPS,
+    gradualMinutes,
+    allowOnlyList,
+    accountNameFromUrl,
+    accountBlockReason,
+    allowOnlyCss,
+    committed,
+    loosenings,
     FILTER_LISTS,
     MAX_FILTER_ENTRIES,
     normalizeFilterWord,

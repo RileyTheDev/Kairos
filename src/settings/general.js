@@ -60,6 +60,7 @@ export function renderGeneral() {
 
   $('session-timeout').value = String(settings.sessionTimeout);
   $('unlock-delay').value = String(settings.unlockDelayMinutes);
+  renderCommitment();
   $('recovery-status').textContent = settings.recoveryHash
     ? 'Set. It can choose a new password once, from the lock screen.'
     : 'Optional: a code that can set a new password if you forget it.';
@@ -145,6 +146,39 @@ $('delay-confirm').addEventListener('click', async () => {
   const minutes = parseInt($('delay-dialog').dataset.minutes, 10) || 0;
   $('delay-dialog').close();
   await commit({ type: 'set', values: { unlockDelayMinutes: minutes, unlockDelayWarned: true } }, `Settings open after ${minutesText(minutes)}`);
+  renderGeneral();
+});
+
+// ── Commitment: nothing can be loosened until a date ───────
+
+const dayKey = ts => U.localDateKey(ts);
+const longDate = ts => new Date(ts).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+/** The end of a chosen day: the start of the next one, local time. */
+const endOfDay = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d + 1).getTime(); };
+
+function renderCommitment() {
+  const now = Date.now();
+  const until = U.committed(state.settings, now) ? state.settings.commitUntil : null;
+  const input = $('commit-date');
+  // From tomorrow (or the current end) to a year ahead.
+  input.min = dayKey(until ? until - 1 : now + 86400000);
+  input.max = dayKey(now + U.MAX_COMMIT_DAYS * 86400000);
+  if (!input.value || input.value < input.min) input.value = input.min;
+  $('commit-status').textContent = until
+    ? `Kept until the end of ${longDate(until - 1)}. Until then nothing can be loosened, even with the password; it can only be made stricter. Pick a later date to extend it.`
+    : 'Optional: until a date you choose, nothing can be loosened, even with the password.';
+  $('commit-btn').textContent = until ? 'Extend' : 'Commit';
+}
+
+$('commit-btn').addEventListener('click', async () => {
+  const key = $('commit-date').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return toast('Pick a date');
+  const until = endOfDay(key);
+  const now = Date.now();
+  if (until <= now + 3600000 || until > now + (U.MAX_COMMIT_DAYS + 1) * 86400000) return toast('Pick a date from tomorrow to a year from now');
+  if (U.committed(state.settings, now) && until <= state.settings.commitUntil) return toast('Pick a later date to extend it');
+  if (!confirm(`Keep your settings until the end of ${longDate(until - 1)}?\n\nUntil then nothing can be turned off, unblocked or given more time, even with the password. Only stricter changes will be possible.\n\nIf you forget the password meanwhile, the recovery code and the 24-hour reset still work.`)) return;
+  await commit({ type: 'set', values: { commitUntil: until } }, `Kept until ${longDate(until - 1)}`);
   renderGeneral();
 });
 

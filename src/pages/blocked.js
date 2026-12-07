@@ -139,14 +139,21 @@ async function main() {
   // ── A pause before opening the site ──────────────────────
   if (reason === 'pause') {
     const seconds = config ? config.interventions.entryPauseSeconds || 0 : 0;
-    if (!config?.active || !returnUrl || !seconds) { availableAgain(); return; }
+    const ask = !!config?.interventions.askIntent;
+    if (!config?.active || !returnUrl || (!seconds && !ask)) { availableAgain(); return; }
     setTitle(`Opening ${siteName}`);
     ownWords('pause');
     const btn = $('continue-btn');
+    const input = $('intent-input');
     show('continue-btn');
     show('back-btn');
+    show('intent', ask);
+    if (ask) input.focus();
     $('back-btn').classList.remove('primary');
     const start = Date.now();
+    let waited = false;
+    // Continue needs the wait to be over and, when asked, an answer.
+    const ready = () => { btn.disabled = !waited || (ask && !input.value.trim()); };
     const tick = () => {
       const left = Math.ceil((seconds * 1000 - (Date.now() - start)) / 1000);
       if (left > 0) {
@@ -155,17 +162,20 @@ async function main() {
       }
       clearInterval(timer);
       btn.textContent = `Continue to ${siteName}`;
-      btn.disabled = false;
+      waited = true;
+      ready();
     };
     const timer = setInterval(tick, 250);
     tick();
+    input.addEventListener('input', ready);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !btn.disabled) btn.click(); });
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      const r = await browser.runtime.sendMessage({ type: 'grantPass', siteId }).catch(() => null);
+      const r = await browser.runtime.sendMessage({ type: 'grantPass', siteId, intent: ask ? input.value : undefined }).catch(() => null);
       if (r && r.ok) { location.replace(r.url); return; }
       // Not long enough yet (e.g. the page was reloaded), or the pause is gone: try again shortly.
       if (!r?.waitMs) { location.replace(returnUrl); return; }
-      setTimeout(() => { btn.disabled = false; }, r.waitMs);
+      setTimeout(ready, r.waitMs);
     });
     return;
   }
@@ -239,6 +249,16 @@ async function main() {
         if (r && r.ok) location.replace(returnUrl || profile.homeUrl);
       });
     }
+    return;
+  }
+
+  // ── Only these channels (Content filtering) ────────────
+  if (reason === 'allowonly') {
+    setTitle(`Only your chosen channels on ${siteName}`);
+    $('detail').textContent = 'This channel isn’t on your list.';
+    show('detail');
+    ownWords('blocked');
+    wayOut();
     return;
   }
 
