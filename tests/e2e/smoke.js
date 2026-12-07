@@ -233,6 +233,13 @@ async function urlOf(context) {
     && await evaluate(web, `!document.getElementById('return-link').hidden && /Return to Facebook/.test(document.getElementById('return-link').textContent)`));
   check('blocked page has no settings link', await evaluate(web, `!document.getElementById('settings-btn')`));
 
+  // Content filtering: the browser blocks a listed site before it loads; Kairos shows its page.
+  const listed = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/blocklist/explicit-rules.json'), 'utf8'))[0].condition.requestDomains[0];
+  await expectNav(`https://${listed}/`, /blocked\.html\?reason=explicit/, 'Block Explicit Content: a listed site shows the blocked page');
+  check('explicit blocked page: plain title, no address', (await waitFor(web, `document.getElementById('title').textContent`)) === 'This site is blocked'
+    && !(await evaluate(web, 'document.body.textContent')).includes(listed));
+  await expectNav('https://www.google.com/search?q=kairos', /google\.com\/search\?q=kairos&safe=active/, 'safe search: Google gets safe=active');
+
   // Time limits: Reddit with a 15-minute hard limit, used up.
   const useUp = (site, seconds) => evaluate(ext, `(async () => {
     const U = globalThis.Kairos;

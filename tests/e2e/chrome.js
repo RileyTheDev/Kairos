@@ -210,6 +210,9 @@ async function main() {
   await nav('https://www.instagram.com/reel/Cabc123/', /instagram\.com\/p\/Cabc123\//, 'Instagram reel opens as a post');
   await nav('https://www.reddit.com/r/popular/', /reason=popular&site=reddit/, 'Reddit r/popular is blocked');
   check('blocked page renders', /blocked/i.test(await waitFor(web, `document.getElementById('title') && document.getElementById('title').textContent`) || ''));
+  const listed = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/blocklist/explicit-rules.json'), 'utf8'))[0].condition.requestDomains[0];
+  await nav(`https://${listed}/`, /blocked\.html\?reason=explicit/, 'Block Explicit Content: a listed site shows the blocked page');
+  await nav('https://www.google.com/search?q=kairos', /google\.com\/search\?q=kairos&safe=active/, 'safe search: Google gets safe=active');
 
   // "Go back" without loadReplace (Firefox-only): the blocked page steps back over the blocked site.
   await nav(BASE + 'src/debug/debug.html', /debug\.html$/, 'a page to go back to');

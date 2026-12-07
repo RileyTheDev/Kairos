@@ -242,6 +242,19 @@ async function main() {
     return;
   }
 
+  // ── Content filtering: any website, not a managed one ────
+  // No site name or address: the user knows what they opened.
+  if (reason === 'explicit' || reason === 'domain') {
+    setTitle('This site is blocked');
+    $('detail').textContent = reason === 'explicit'
+      ? 'Block Explicit Content is on.'
+      : 'It’s on your list of blocked sites.';
+    show('detail');
+    ownWords('blocked');
+    show('back-btn');
+    return;
+  }
+
   // ── A feed or section blocked by a site rule ─────────────
   const rule = profile && (profile.navRules || []).find(r => r.reason === reason);
   if (!config?.active || (rule && !config.toggles[rule.feature])) { availableAgain(); return; }
