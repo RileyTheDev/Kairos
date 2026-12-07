@@ -23,3 +23,7 @@ If you enable Insights, Kairos records daily totals by managed site, hourly tota
 ## Exports
 
 Settings, presets, personal words and Insights can be exported to local files at your request. Settings exports omit the password hash. You control where exported files go and who receives them. Resetting Kairos leaves files you previously exported on disk.
+
+## Contact
+
+Questions about privacy: [kairos@rileyeldridge.com](mailto:kairos@rileyeldridge.com). To report a security problem, use [GitHub's private vulnerability reporting](https://github.com/RileyTheDev/Kairos/security/advisories/new) rather than a public issue.

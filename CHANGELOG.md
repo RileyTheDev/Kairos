@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Development began on November 28, 2026. 0.5.1 is the first public release. Earlier versions were development milestones that were never published; their dates are when the work was done.
 
-## [Unreleased]
-
 ## [0.6.0] - 2026-12-07
 
 ### Added
@@ -41,6 +39,8 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 - **Forgetting the password no longer erases Kairos on the spot.** "Forgot password?" is now **Can't get in?**: use the recovery code, or start a reset that can be finished after 24 hours. Until then everything stays on, and the lock screen, settings, the toolbar button and a notification say a reset is waiting, so it can be cancelled.
 - **New permission: blocking content on any page** (`declarativeNetRequest`). Your browser may ask you to approve it when Kairos updates; Chrome and Edge turn Kairos off until you do. Kairos uses it only for Content filtering.
 - **Clearer setting names.** Each switch is now named after what it hides and where. Facebook's "News Feed" is now "Home feed" and "Watch" is "Video", as Facebook calls them today. YouTube's "Recommended feed" is "Home feed", and its two recommended-video switches say whether they're beside or below the player. Switches that apply to only one page say which. Your settings don't change.
+- **Requires Firefox 140+** (Firefox for Android 142+), up from 128: the first versions that read Kairos's declaration that it collects no data. Chrome and Edge are unchanged (120+).
+- **About:** new text on why Kairos exists, and the verse is now Ephesians 5:15–16 (BSB), “redeeming the time”, where Paul uses the word *kairos*. It was 1 Corinthians 6:12. The privacy line mentions the optional blocklist download.
 
 ## [0.5.2] - 2026-12-05
 

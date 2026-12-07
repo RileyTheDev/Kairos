@@ -4,7 +4,7 @@ Kairos's password stops impulses. It can't stop someone who controls the browser
 
 This guide is for the person who will hold the computer's administrator password. **That person should not be the one Kairos is for.** Anyone with administrator rights can undo every step here. Keep that password with a spouse, parent, friend or accountability partner, and use a standard (non-administrator) account day to day.
 
-Every step needs administrator rights, and each takes effect when the browser restarts. Check the result on `chrome://policy`, `edge://policy` or `about:policies`.
+A setup helper that does this in a few clicks is planned (see the [roadmap](https://kairosblocker.com/roadmap.html)). Until then, every step needs administrator rights, and each takes effect when the browser restarts. Check the result on `chrome://policy`, `edge://policy` or `about:policies`.
 
 ## What each step does
 

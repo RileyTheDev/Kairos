@@ -4,11 +4,21 @@
 
 > *Time is a gift. Steward it well.*
 > 
-> “Everything is permissible for me,” but not everything is beneficial. “Everything is permissible for me,” but I will not be mastered by anything. — 1 Corinthians 6:12 (BSB)
+> Pay careful attention, then, to how you walk, not as unwise but as wise, redeeming the time, because the days are evil. — Ephesians 5:15–16 (BSB)
 
-**Kairos** (which means "time" or "opportunity" in Greek) is a browser extension for Firefox, Chrome and Edge. It removes algorithmic feeds, recommendations, Shorts and Reels from social media, so you only see what you go looking for, and it helps you keep the time limits you set for yourself.
+**Kairos** is a free browser extension for Firefox, Chrome and Edge. It removes algorithmic feeds, recommendations, Shorts and Reels from social media, so you only see what you go looking for, and it helps you keep the time limits you set for yourself.
 
-I built Kairos to help Christians set Christ-honoring boundaries with the technology they use every day. Used rightly, social media can be a great tool that Christians enjoy and use to the glory of God. However, algorithmic feeds, rampant data collection, and an economy built around selling your attention complicate that vision. Kairos exists to give users, families, and churches control over the technology they use—and not the other way around.
+**Website:** [kairosblocker.com](https://kairosblocker.com/)
+
+### Why I built Kairos
+
+*Kairos* is the Greek word for time (or opportunity). It's the word Paul uses in Ephesians 5:16, quoted above, to exhort the church in Ephesus to steward the time God had given them wisely.
+
+I built Kairos to help Christians set Christ-honoring boundaries with the technology they use every day. Used rightly, social media can be a great tool that we enjoy and use to the glory of God. But algorithmic feeds, rampant data collection and an economy built around selling your attention complicate that vision.
+
+Kairos exists to give users, families, and churches control over the technology they use, and not the other way around. It's free, it's open source, and every control is yours to change.
+
+— Riley Eldridge, creator of Kairos
 
 <p align="center">
   <img src="docs/screenshots/settings-youtube.png" width="32%" alt="Kairos settings for YouTube: the Default preset and switches for each part of the site">
@@ -36,7 +46,8 @@ I built Kairos to help Christians set Christ-honoring boundaries with the techno
 - **Password-protected settings:** loosening anything needs your password; tightening never does. That moment of pause is the point.
 - **Off until you turn it on:** after installing, nothing changes until you create a password and turn protection on.
 - **Commitments:** keep your settings until a date, so nothing can be loosened even with the password; lower a time limit a little every week; have a site ask what you're there to do; on YouTube, allow only the channels you choose.
-- **Wait before settings open:** an optional wait of up to an hour after the password, so loosening a setting is a decision, not an impulse. Forgetting the password means a recovery code, if you made one, or a reset after 24 hours, not an instant wipe. The [lock-in guide](docs/LOCK_IN.md) shows how to install Kairos so it can't be removed.
+- **Wait before settings open:** an optional wait of up to an hour after the password, so loosening a setting is a decision, not an impulse. Forgetting the password means a recovery code, if you made one, or a reset after 24 hours, not an instant wipe.
+- **For families and churches:** the [lock-in guide](docs/LOCK_IN.md) shows how to install Kairos so it can't be removed, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both are also on the website's [families page](https://kairosblocker.com/families.html).
 - **Private by design:** no accounts, no servers, no analytics. Nothing you do ever leaves your browser. The only network request is an optional weekly download of the public blocklists.
 - **You stay in control:** every switch can be changed, every preset exported, and the code is open source. You decide how Kairos works for you, not us and not the platforms.
 
@@ -52,7 +63,7 @@ Once installed, the settings page opens: create a password, then follow the shor
 
 ### Firefox
 
-Requires Firefox 128 or newer.
+Requires Firefox 140 or newer.
 
 1. Open `about:debugging` → **This Firefox** → **Load Temporary Add-on…**
 2. Choose `manifest.json` in this folder.
@@ -62,7 +73,7 @@ A temporary add-on is removed when Firefox closes. To build a package, run `npm 
 
 ### Firefox for Android
 
-The same package runs on Firefox for Android 128+, but Android support is still being tested. To try it on a phone, see [docs/ANDROID.md](docs/ANDROID.md).
+The same package runs on Firefox for Android 142+, but Android support is still being tested. To try it on a phone, see [docs/ANDROID.md](docs/ANDROID.md).
 
 ### Chrome and Edge
 
@@ -127,10 +138,26 @@ Sites change their markup often. If something stops being hidden, the debug repo
 
 ## Roadmap
 
-Kairos 0.5.1 was the first public release, and the current version is 0.6.0, which adds Content filtering and harder-to-undo settings; the [changelog](CHANGELOG.md) has the full history. Next: the Firefox Add-ons listing, then Firefox for Android once it passes testing on real phones.
+Kairos 0.5.1 was the first public release, and the current version is 0.6.0, which adds Content filtering, a wait before settings open, recovery codes and commitments; the [changelog](CHANGELOG.md) has the full history.
+
+- **Now:** the Firefox Add-ons listing, awaiting Mozilla's review.
+- **Next:** Firefox for Android, once it has been tested on a real Android phone.
+- **Planned:** a setup helper for families: a small app for Windows, macOS and Linux that locks Kairos in (and undoes it) in a few clicks.
+- **When funded:** Safari on Mac, iPhone and iPad, which needs the Apple Developer Program and a Mac to build on.
+- **Being considered:** an optional, open source and self-hostable sync service, so a family or church group can share one set of settings.
+
+The [roadmap page](https://kairosblocker.com/roadmap.html) has the details and what support pays for.
+
+## Made with AI
+
+Kairos is built with help from AI assistants, and a person makes every final decision and reviews the code. The extension itself has no AI in it and sends nothing to AI services.
 
 ## License
 
 [Mozilla Public License 2.0](LICENSE). See [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
-[Changelog](CHANGELOG.md) · [Privacy policy](docs/PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+Scripture quotations are from the [Berean Standard Bible](https://berean.bible/) (BSB), dedicated to the public domain.
+
+Questions or ideas: [kairos@rileyeldridge.com](mailto:kairos@rileyeldridge.com).
+
+[Website](https://kairosblocker.com/) · [Changelog](CHANGELOG.md) · [Privacy policy](docs/PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)

@@ -17,4 +17,4 @@
 
 ---
 
-*Kairos is built with help from AI assistants. All final decisions and code reviews are made by the human maintainer.*
+*Kairos is built with help from AI assistants, and a person makes every final decision and reviews the code. The extension itself has no AI in it and sends nothing to AI services.*

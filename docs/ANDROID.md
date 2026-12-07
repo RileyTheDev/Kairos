@@ -1,6 +1,6 @@
 # Firefox for Android — test checklist
 
-Kairos runs in Firefox for Android 128+ from the same package as desktop
+Kairos runs in Firefox for Android 142+ from the same package as desktop
 (`gecko_android` in the manifest). Android ships as its own release, after
 desktop 0.5, once this list has been checked on a real phone.
 
