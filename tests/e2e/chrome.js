@@ -156,9 +156,9 @@ async function main() {
   for (const type of ['keyDown', 'keyUp']) {
     await send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }, ext.sessionId);
   }
-  check('keyboard selects and focuses Blocked hours', await evaluate(ext, `document.activeElement.id === 'tab-schedule' && !document.getElementById('panel-schedule').hidden`));
+  check('keyboard selects and focuses Content filtering', await evaluate(ext, `document.activeElement.id === 'tab-filter' && !document.getElementById('panel-filter').hidden`));
 
-  for (const id of ['general', 'schedule', 'insights', 'youtube', 'custom-sites']) {
+  for (const id of ['general', 'filter', 'schedule', 'insights', 'youtube', 'custom-sites']) {
     await evaluate(ext, `document.getElementById('tab-${id}').click(); true`);
     check(`settings: ${id} panel renders`, await waitFor(ext, `(() => { const p = document.getElementById('panel-${id}'); return !!p && !p.hidden && p.children.length > 0; })()`));
   }

@@ -136,6 +136,13 @@
       { id: 'nav', label: 'Menu' },
     ],
     features,
+    accounts: {
+      placeholder: 'Account, like @name',
+      paths: ['^/{name}(/|$)'],
+      // Posts by the account (its name block links to its profile), and it in "Who to follow".
+      hide: ['[data-testid="cellInnerDiv"]:has([data-testid="User-Name"] a[href="/{name}" i])', '[data-testid="UserCell"]:has(a[href="/{name}" i])'],
+    },
+    filterItems: ['article[data-testid="tweet"]'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'hideTimeline', 'hideSidebar', 'hideNotifications', 'hideMetrics'],

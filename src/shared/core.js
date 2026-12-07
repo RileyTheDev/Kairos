@@ -132,9 +132,11 @@
   /** An account name as stored: no @ or u/ prefix, no URL, lower case; null if it can't be one. */
   function normalizeAccountName(name) {
     let n = String(name || '').trim();
-    const fromUrl = n.match(/^(?:https?:\/\/)?[^/]+\/(?:@|r\/|u\/|user\/|channel\/|c\/)?([^/?#]+)/i);
-    if (/^https?:\/\//i.test(n) && fromUrl) n = fromUrl[1];
-    n = n.replace(/^(@|\/?(r|u|user)\/)/i, '').toLowerCase();
+    // An address ("https://www.youtube.com/@name/videos", "linkedin.com/in/name"): its account part.
+    const url = n.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}\/(.*)$/i);
+    if (url) n = url[1];
+    n = n.replace(/^\/+/, '').replace(/^(r|u|user|channel|c|in|company|school|profile)\//i, '').replace(/^@/, '');
+    n = n.split(/[/?#]/)[0].toLowerCase();
     return /^[a-z0-9._-]{1,100}$/.test(n) ? n : null;
   }
 
@@ -208,6 +210,57 @@
     if (u.searchParams.get(key) === value) return null;
     u.searchParams.set(key, value);
     return u.toString();
+  }
+
+  // ── Blocked accounts and words (per managed site) ───────
+  // A profile can describe its accounts:
+  //   accounts: {
+  //     placeholder: 'Channel handle, like @name',
+  //     paths: ['^/@{name}(/|$)'],          // an account's own pages; {name} is filled in
+  //     hide: ['ytd-rich-item-renderer:has(a[href="/@{name}" i])'], // its posts and videos
+  //     owner: '#owner a[href]',             // on a page, the link to whose page it is
+  //   },
+  //   filterItems: ['ytd-rich-item-renderer', …],  // posts and videos, checked for blocked words
+
+  const regexEscape = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  function blockedAccounts(settings, siteId) {
+    return (filterActive(settings) && settings.contentFilter.accounts[siteId]) || [];
+  }
+
+  /** The blocked account whose page `url` is, or null. */
+  function accountForUrl(settings, profile, url) {
+    if (!profile || !profile.accounts) return null;
+    let path;
+    try {
+      path = new URL(url, 'https://' + profile.hosts[0]).pathname;
+    } catch {
+      return null;
+    }
+    for (const name of blockedAccounts(settings, profile.id)) {
+      for (const p of profile.accounts.paths || []) {
+        if (new RegExp(p.replace(/\{name\}/g, regexEscape(name)), 'i').test(path)) return name;
+      }
+    }
+    return null;
+  }
+
+  /** CSS hiding blocked accounts' posts and videos on a site (one rule per selector). */
+  function accountCss(settings, profile) {
+    if (!profile || !profile.accounts || !profile.accounts.hide) return '';
+    const rules = [];
+    for (const name of blockedAccounts(settings, profile.id)) {
+      // Names are [a-z0-9._-] only (normalizeAccountName), safe inside quotes.
+      for (const sel of profile.accounts.hide) rules.push(`${sel.replace(/\{name\}/g, name)} { display: none !important; }`);
+    }
+    return rules.join('\n');
+  }
+
+  /** A test for the user's blocked words: whole words, any capitals. Null when there are none. */
+  function blockedWordsPattern(settings) {
+    const words = filterActive(settings) ? settings.contentFilter.words : [];
+    if (!words.length) return null;
+    return new RegExp(`(^|[^\\p{L}\\p{N}])(${words.map(regexEscape).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'iu');
   }
 
   // ── Generic helpers ─────────────────────────────────────
@@ -1433,6 +1486,9 @@
     filterActive,
     domainListed,
     safeSearchUrl,
+    accountForUrl,
+    accountCss,
+    blockedWordsPattern,
     STORAGE_KEYS,
     PRESET_IDS,
     DEFAULT_SETTINGS,

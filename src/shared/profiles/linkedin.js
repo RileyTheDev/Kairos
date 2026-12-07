@@ -127,6 +127,12 @@
       { id: 'nav', label: 'Top bar' },
     ],
     features,
+    accounts: {
+      placeholder: 'Person or company, like linkedin.com/in/name',
+      paths: ['^/in/{name}(/|$)', '^/company/{name}(/|$)', '^/school/{name}(/|$)'],
+      hide: [`:is(${POST}):has(a[href*="/in/{name}/" i], a[href*="/in/{name}?" i], a[href*="/company/{name}/" i])`],
+    },
+    filterItems: [POST],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'openProfile', 'hidePostBox', 'hideLeftRail', 'hideNotifications', 'hideMyNetwork'],

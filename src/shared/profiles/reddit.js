@@ -111,6 +111,16 @@
       { id: 'side', label: 'Sidebars & header' },
     ],
     features,
+    accounts: {
+      placeholder: 'Subreddit or user, like r/name or u/name',
+      paths: ['^/r/{name}(/|$)', '^/user/{name}(/|$)', '^/u/{name}(/|$)'],
+      hide: [
+        'shreddit-post[subreddit-prefixed-name="r/{name}" i]', 'shreddit-post[author="{name}" i]',
+        'shreddit-comment[author="{name}" i]',
+        '.thing[data-subreddit="{name}" i]', '.thing[data-author="{name}" i]',
+      ],
+    },
+    filterItems: ['shreddit-post', '.thing.link'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'hideNotifications', 'hideChat'],

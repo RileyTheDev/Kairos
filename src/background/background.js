@@ -153,12 +153,20 @@ async function enforce(tabId, url, replace = false, navigation = false, entry = 
   const profile = U.findProfileForUrl(url, settings);
   if (!profile) return null;
   const config = U.getEffectiveConfig(settings, profile.id);
-  if (!config || !config.active) return null;
+  if (!config) return null;
+  // A site switched off is left alone, except for Content filtering's blocked accounts.
+  if (!config.active) {
+    if (!U.accountForUrl(settings, profile, url)) return null;
+    openInTab(tabId, blockedPageUrl('account', profile.id, null), replace);
+    return { action: 'block', reason: 'account' };
+  }
 
   // Blocked hours come first: nothing else applies while they're on.
   let decision = U.scheduleBlocksSite(settings, profile.id, Date.now())
     ? { action: 'block', reason: 'schedule' }
     : U.matchNavigation(url, config, profile, { entry: await entry });
+  // A blocked account's own pages (Content filtering).
+  if (!decision && U.accountForUrl(settings, profile, url)) decision = { action: 'block', reason: 'account' };
   const redirect = decision && decision.action === 'redirect' ? decision : null;
   if (redirect) decision = null;
 
@@ -539,6 +547,19 @@ async function resetTime(siteId) {
   return { ok: true };
 }
 
+/** A content script found that its page belongs to a blocked account. */
+async function blockAccountPage(tab, siteId, account) {
+  if (!tab) return { ok: false };
+  await ready;
+  const settings = await loadSettings();
+  const profile = U.findProfileForUrl(tab.url, settings);
+  // Only for a name really on the user's list, on the site the tab is on.
+  if (!profile || profile.id !== siteId || !U.filterActive(settings)
+    || !(settings.contentFilter.accounts[siteId] || []).includes(account)) return { ok: false };
+  openInTab(tab.id, blockedPageUrl('account', siteId, null), true);
+  return { ok: true };
+}
+
 // ── User rules from the element picker ─────────────────────
 
 async function addRuleFromPicker(url, selector, label) {
@@ -697,6 +718,8 @@ browser.runtime.onMessage.addListener((message, sender) => {
       return resetTime(message.siteId);
     case 'grantPass':
       return grantPass(sender.tab, message.siteId);
+    case 'blockAccount':
+      return blockAccountPage(sender.tab, message.siteId, message.account);
     case 'addRule':
       return addRuleFromPicker(sender.tab ? sender.tab.url : message.url, message.selector, message.label);
     default:

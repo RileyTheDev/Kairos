@@ -56,6 +56,12 @@
       { id: 'nav', label: 'Menu' },
     ],
     features,
+    accounts: {
+      placeholder: 'Account, like @name',
+      paths: ['^/@{name}(/|$)'],
+      hide: ['[data-pressable-container="true"]:has(a[href="/@{name}" i])'],
+    },
+    filterItems: ['[data-pressable-container="true"]'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: ['hideFeed', 'hideSuggested', 'blockFeed', 'hideActivity'],

@@ -82,6 +82,12 @@
       { id: 'nav', label: 'Menu' },
     ],
     features,
+    accounts: {
+      placeholder: 'Profile, like pinterest.com/name',
+      paths: ['^/{name}(/|$)'],
+      hide: ['[data-test-id="pinWrapper"]:has(a[href="/{name}/" i])'],
+    },
+    filterItems: ['[data-test-id="pinWrapper"]'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'hideNotifications', 'hideMessages'],

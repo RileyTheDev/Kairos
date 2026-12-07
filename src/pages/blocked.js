@@ -242,6 +242,16 @@ async function main() {
     return;
   }
 
+  // ── A blocked account (Content filtering) ──────────────
+  if (reason === 'account') {
+    setTitle(`This account is blocked on ${siteName}`);
+    $('detail').textContent = 'It’s on your list of blocked accounts.';
+    show('detail');
+    ownWords('blocked');
+    wayOut();
+    return;
+  }
+
   // ── Content filtering: any website, not a managed one ────
   // No site name or address: the user knows what they opened.
   if (reason === 'explicit' || reason === 'domain') {

@@ -374,6 +374,17 @@
       { id: 'global', label: 'Top bar & menus' },
     ],
     features,
+    accounts: {
+      placeholder: 'Channel, like @name',
+      paths: ['^/@{name}(/|$)', '^/c/{name}(/|$)', '^/channel/{name}(/|$)', '^/user/{name}(/|$)'],
+      // Video tiles, search results, comments and channel results that link to the channel.
+      hide: [
+        ':is(ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-playlist-renderer, ytd-channel-renderer, ytd-reel-item-renderer, ytd-comment-thread-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer):has(a[href="/@{name}" i], a[href^="/@{name}/" i], a[href="/channel/{name}" i], a[href="/c/{name}" i], a[href="/user/{name}" i])',
+      ],
+      // A video's page: the channel under the player.
+      owner: 'ytd-watch-metadata #owner a[href], ytd-video-owner-renderer a[href], ytm-slim-owner-renderer a[href]',
+    },
+    filterItems: ['ytd-rich-item-renderer', 'ytd-video-renderer', 'ytd-compact-video-renderer', 'ytd-grid-video-renderer', 'yt-lockup-view-model', 'ytd-reel-item-renderer', 'ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'ytm-rich-item-renderer'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       // Shorts open in the normal player rather than being blocked; comments,

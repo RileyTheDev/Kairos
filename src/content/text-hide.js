@@ -10,6 +10,12 @@
  * Any `container` element that has a descendant whose own text is exactly one
  * of `texts` gets hidden. Containers are re-checked as the page changes,
  * because infinite lists recycle their elements.
+ *
+ * Content filtering also lives here: posts and videos (the profile's
+ * `filterItems`) that contain one of the user's blocked words are hidden,
+ * and a page that belongs to a blocked account without saying so in its
+ * address (a YouTube video, an Instagram post) asks the background to
+ * block the tab, found through the profile's `accounts.owner` link.
  */
 
 'use strict';
@@ -20,10 +26,12 @@
   const LEAF = 'span, h2, h3, h4, a, div[dir="auto"], p';
   let settings = null;
   let rules = [];
+  let words = null; // RegExp of blocked words, or null
+  let profile = null;
+  let reportedOwner = null;
   let timer = null;
 
   function collectRules() {
-    const profile = U.findProfileForUrl(location.href, settings);
     if (!profile) return [];
     const config = U.getEffectiveConfig(settings, profile.id);
     if (!config || !config.active) return [];
@@ -61,6 +69,20 @@
         if (!wanted.has(c) && matches(c, rule.texts)) wanted.set(c, rule.key);
       }
     }
+    if (words && profile.filterItems) {
+      for (const sel of profile.filterItems) {
+        let items;
+        try {
+          items = document.querySelectorAll(sel);
+        } catch {
+          continue;
+        }
+        for (const item of items) {
+          if (!wanted.has(item) && words.test(item.textContent || '')) wanted.set(item, 'blockedWords');
+        }
+      }
+    }
+    checkOwner();
     // Unhide anything that no longer matches (recycled list items, toggles off).
     for (const el of document.querySelectorAll(`[${ATTR}]`)) {
       if (!wanted.has(el)) el.removeAttribute(ATTR);
@@ -70,13 +92,35 @@
     }
   }
 
+  /** This page belongs to a blocked account (its owner link says so): have the background block the tab. */
+  function checkOwner() {
+    const sel = profile && profile.accounts && profile.accounts.owner;
+    if (!sel || window !== window.top) return;
+    let link;
+    try {
+      link = document.querySelector(sel);
+    } catch {
+      return;
+    }
+    const name = link && U.accountForUrl(settings, profile, link.getAttribute('href'));
+    if (!name || reportedOwner === location.href) return;
+    reportedOwner = location.href;
+    browser.runtime.sendMessage({ type: 'blockAccount', siteId: profile.id, account: name }).catch(() => {});
+  }
+
+  function needed() {
+    return rules.length || words || (profile && profile.accounts && profile.accounts.owner && U.filterActive(settings));
+  }
+
   function schedule() {
-    if (!timer && rules.length) timer = setTimeout(scan, 300);
+    if (!timer && needed()) timer = setTimeout(scan, 300);
   }
 
   function refresh() {
+    profile = U.findProfileForUrl(location.href, settings);
     rules = collectRules();
-    if (!rules.length) {
+    words = profile && profile.filterItems ? U.blockedWordsPattern(settings) : null;
+    if (!needed()) {
       for (const el of document.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR);
       return;
     }

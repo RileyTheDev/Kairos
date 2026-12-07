@@ -126,6 +126,14 @@
       { id: 'global', label: 'Menu' },
     ],
     features,
+    accounts: {
+      placeholder: 'Account, like @name',
+      paths: ['^/{name}(/|$)', '^/stories/{name}(/|$)'],
+      hide: ['article:has(header a[href="/{name}/" i])'],
+      // A post's page: the author in its header.
+      owner: 'main article header a[href], main header a[role="link"][href]',
+    },
+    filterItems: ['article'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'hideNotifications'],

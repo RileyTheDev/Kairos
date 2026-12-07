@@ -153,3 +153,15 @@ test('LinkedIn "open on your profile": entry-only redirect of the home page and 
   assert.equal(go('https://www.linkedin.com/in/', true), null);
   assert.equal(nav('https://www.linkedin.com/feed/', on('linkedin')), null); // off unless chosen
 });
+
+test('blocked-account descriptions are complete', () => {
+  for (const p of U.getProfiles()) {
+    if (!p.accounts) continue;
+    assert.ok(p.accounts.placeholder, `${p.id}: placeholder`);
+    assert.ok(p.accounts.paths.length && p.accounts.paths.every(x => x.includes('{name}') && x.startsWith('^/')), `${p.id}: paths`);
+    for (const x of p.accounts.paths) new RegExp(x.replace(/\{name\}/g, 'abc'));
+    assert.ok((p.accounts.hide || []).every(x => x.includes('{name}')), `${p.id}: hide`);
+    assert.ok(Array.isArray(p.filterItems) && p.filterItems.length, `${p.id}: filterItems`);
+  }
+  assert.equal(U.getProfiles().filter(p => p.accounts).length, 11); // every site but Snapchat
+});

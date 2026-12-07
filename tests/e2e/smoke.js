@@ -166,7 +166,7 @@ async function urlOf(context) {
   check('protection on, tour done, history opted in', s.enabled && s.tourComplete && s.analytics.enabled);
   check('password stored as PBKDF2', /^pbkdf2\$210000\$/.test(s.passwordHash));
 
-  for (const id of ['general', 'schedule', 'insights', 'youtube', 'facebook', 'tiktok', 'custom-sites', 'about']) {
+  for (const id of ['general', 'filter', 'schedule', 'insights', 'youtube', 'facebook', 'tiktok', 'custom-sites', 'about']) {
     await evaluate(ext, `document.getElementById('tab-${id}').click()`);
     await sleep(300);
     check(`settings: ${id} panel renders`, await evaluate(ext, `(() => { const p = document.getElementById('panel-${id}'); return !!p && !p.hidden && p.children.length > 0; })()`));
@@ -239,6 +239,17 @@ async function urlOf(context) {
   check('explicit blocked page: plain title, no address', (await waitFor(web, `document.getElementById('title').textContent`)) === 'This site is blocked'
     && !(await evaluate(web, 'document.body.textContent')).includes(listed));
   await expectNav('https://www.google.com/search?q=kairos', /google\.com\/search\?q=kairos&safe=active/, 'safe search: Google gets safe=active');
+
+  // Blocked accounts: added in Content filtering, the channel's pages are blocked.
+  await evaluate(ext, `document.getElementById('tab-filter').click(); true`);
+  await waitFor(ext, `!!document.querySelector('#panel-filter [data-list="accounts"] input')`);
+  await evaluate(ext, `(() => { const box = document.querySelector('#panel-filter [data-list="accounts"]');
+    box.querySelector('input').value = 'https://www.youtube.com/@Some.Channel/videos';
+    box.querySelector('form').requestSubmit(); return true; })()`);
+  check('content filtering: an account added from its address', !!await waitFor(ext, `browser.storage.local.get('kairos_settings').then(r => (r.kairos_settings.contentFilter.accounts.youtube || []).includes('some.channel'))`));
+  check('content filtering: the account is listed', !!await waitFor(ext, `[...document.querySelectorAll('#panel-filter .filter-entries li')].some(li => li.textContent.includes('some.channel'))`));
+  await expectNav('https://www.youtube.com/@some.channel', /reason=account&site=youtube/, 'blocked account: the channel page is blocked');
+  check('blocked account page title', (await waitFor(web, `document.getElementById('title').textContent`)) === 'This account is blocked on YouTube');
 
   // Time limits: Reddit with a 15-minute hard limit, used up.
   const useUp = (site, seconds) => evaluate(ext, `(async () => {

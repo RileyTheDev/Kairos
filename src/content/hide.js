@@ -65,7 +65,8 @@
       return;
     }
     const config = U.getEffectiveConfig(settings, profile.id);
-    const css = buildCss(config, U.getFeatures(profile, settings));
+    // Blocked accounts (Content filtering) apply while protection is on, even on a site switched off.
+    const css = [buildCss(config, U.getFeatures(profile, settings)), U.accountCss(settings, profile)].filter(Boolean).join('\n');
     let style = document.getElementById(STYLE_ID);
     if (!css) {
       if (style) style.remove();

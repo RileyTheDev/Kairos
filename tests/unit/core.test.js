@@ -488,3 +488,21 @@ test('safeSearchUrl and domainListed', () => {
   assert.equal(U.domainListed('example.com.evil.test', set), false);
   assert.equal(U.domainListed('notexample.com', set), false);
 });
+
+test('blocked accounts and words on managed sites', () => {
+  const s = U.normalizeSettings({ enabled: true, onboardingComplete: true, contentFilter: { accounts: { youtube: ['mr.beast'] }, words: ['giveaway', 'c++'] } });
+  const yt = U.getProfile('youtube');
+  assert.equal(U.accountForUrl(s, yt, 'https://www.youtube.com/@Mr.Beast/videos'), 'mr.beast');
+  assert.equal(U.accountForUrl(s, yt, '/@mr.beast'), 'mr.beast'); // a link on the page
+  assert.equal(U.accountForUrl(s, yt, 'https://www.youtube.com/@mrxbeast'), null); // the dot is literal
+  assert.equal(U.accountForUrl(s, yt, 'https://www.youtube.com/@mr.beast2'), null);
+  assert.match(U.accountCss(s, yt), /a\[href="\/@mr\.beast" i\]/);
+  const off = U.normalizeSettings({ ...s, enabled: false });
+  assert.equal(U.accountForUrl(off, yt, 'https://www.youtube.com/@mr.beast'), null);
+  assert.equal(U.accountCss(off, yt), '');
+  const words = U.blockedWordsPattern(s);
+  assert.ok(words.test('Huge GIVEAWAY today'));
+  assert.ok(!words.test('giveaways')); // whole words only
+  assert.ok(words.test('Learn C++ fast'));
+  assert.equal(U.blockedWordsPattern(off), null);
+});

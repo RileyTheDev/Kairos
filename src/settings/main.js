@@ -7,7 +7,7 @@
  * registered profiles.
  *
  * Modules: dom (helpers) · store (state, commit, session) · lock · general ·
- * schedule · site-panel · presets-io · custom-sites · tour · insights.
+ * filter · schedule · site-panel · presets-io · custom-sites · tour · insights.
  */
 
 import { $, el } from './dom.js';
@@ -18,6 +18,7 @@ import { renderSchedule } from './schedule.js';
 import { renderSitePanel } from './site-panel.js';
 import { renderCustomSites } from './custom-sites.js';
 import { renderInsights } from './insights-panel.js';
+import { renderFilter } from './filter.js';
 import { startTour } from './tour.js';
 
 const U = globalThis.Kairos;
@@ -58,6 +59,7 @@ function tabs() {
   return [
     { group: 'General' },
     { id: 'general', label: 'General' },
+    { id: 'filter', label: 'Content filtering' },
     { id: 'schedule', label: 'Blocked hours' },
     { id: 'insights', label: 'Insights' },
     { id: 'about', label: 'About' },
@@ -145,6 +147,7 @@ export function renderAll() {
   renderTabs();
   for (const p of U.getProfiles(state.settings)) renderSitePanel(p);
   renderGeneral();
+  renderFilter();
   renderSchedule();
   renderCustomSites();
   renderAbout();

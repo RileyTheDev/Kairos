@@ -66,6 +66,12 @@
       { id: 'channel', label: 'Channel pages' },
     ],
     features,
+    accounts: {
+      placeholder: 'Channel, like name',
+      paths: ['^/{name}(/|$)'],
+      hide: [':is(article, .side-nav-card, [data-a-target="side-nav-card"]):has(a[href="/{name}" i], a[href^="/{name}/" i])'],
+    },
+    filterItems: ['article'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'hideChat'],

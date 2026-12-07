@@ -80,7 +80,7 @@
 
         <div class="card">
           <h2>Default preset</h2>
-          <p class="muted">Every site starts on <strong>Default</strong>: nearly everything Kairos can hide on that site is hidden, with no time limit. Each site’s page can switch things back on, add a time limit, or save the setup as a preset.</p>
+          <p class="muted">Every site starts on <strong>Default</strong>, Kairos’s recommended setup for that site, with no time limit. Each site’s page can switch things back on, add a time limit, or save the setup as a preset.</p>
           <div class="row toggle-row">
             <label for="default-lock"><span>When a time limit runs out</span><span class="muted small block">For every site with a limit, unless you change it on the site's page.</span></label>
             <select id="default-lock" class="select">
@@ -158,6 +158,9 @@
           <button id="reset-all-btn" class="btn btn-danger">Reset Kairos</button>
         </div>
       </section>
+
+      <!-- Content filtering (rendered by filter.js) -->
+      <section id="panel-filter" class="panel" role="tabpanel" hidden></section>
 
       <!-- Insights (opt-in, local only) -->
       <section id="panel-insights" class="panel" role="tabpanel" hidden></section>

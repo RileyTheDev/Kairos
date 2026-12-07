@@ -590,3 +590,23 @@ test('searches get SafeSearch on the engines that are switched on', async () => 
   assert.equal(bg.calls.updates.find(u => u.id === 4).url, 'https://duckduckgo.com/?q=x&kp=1');
   assert.equal(bg.calls.updates.length, 2);
 });
+
+test('a blocked account’s pages are blocked, even on a site switched off', async () => {
+  const bg = boot(on({ siteEnabled: { reddit: false }, contentFilter: { accounts: { youtube: ['somechannel'], reddit: ['gaming'] } } }));
+  bg.navigate('https://www.youtube.com/@SomeChannel/videos', 1);
+  bg.navigate('https://www.youtube.com/@otherchannel', 2);
+  bg.navigate('https://www.reddit.com/r/gaming/comments/abc/x/', 3);
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 1).url, /reason=account&site=youtube$/);
+  assert.match(bg.calls.updates.find(u => u.id === 3).url, /reason=account&site=reddit$/);
+  assert.equal(bg.calls.updates.length, 2);
+});
+
+test('a page reported as a blocked account’s is blocked only if the account is on the list', async () => {
+  const bg = boot(on({ contentFilter: { accounts: { youtube: ['somechannel'] } } }));
+  const tab = { id: 4, url: 'https://www.youtube.com/watch?v=abc' };
+  assert.deepEqual(plain(await bg.msg({ type: 'blockAccount', siteId: 'youtube', account: 'someoneelse' }, { tab })), { ok: false });
+  assert.deepEqual(plain(await bg.msg({ type: 'blockAccount', siteId: 'reddit', account: 'somechannel' }, { tab })), { ok: false });
+  assert.deepEqual(plain(await bg.msg({ type: 'blockAccount', siteId: 'youtube', account: 'somechannel' }, { tab })), { ok: true });
+  assert.match(bg.calls.updates[0].url, /reason=account&site=youtube$/);
+});

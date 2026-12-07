@@ -97,6 +97,12 @@
       { id: 'nav', label: 'Menu & page' },
     ],
     features,
+    accounts: {
+      placeholder: 'Account, like @name',
+      paths: ['^/@{name}(/|$)'],
+      hide: [':is(article, [data-e2e="recommend-list-item-container"], [data-e2e="search_top-item"], [data-e2e="search-card-container"]):has(a[href$="/@{name}" i], a[href*="/@{name}/" i], a[href*="/@{name}?" i])'],
+    },
+    filterItems: ['article', '[data-e2e="recommend-list-item-container"]', '[data-e2e="search_top-item"]', '[data-e2e="search-card-container"]'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'blockFollowing', 'hideComments', 'hideNotifications', 'hideMessages'],

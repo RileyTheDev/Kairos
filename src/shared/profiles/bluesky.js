@@ -89,6 +89,12 @@
       { id: 'nav', label: 'Menu & side column' },
     ],
     features,
+    accounts: {
+      placeholder: 'Handle, like name.bsky.social',
+      paths: ['^/profile/{name}(/|$)'],
+      hide: ['[data-testid="feedItem-by-{name}" i]', '[data-testid="postThreadItem-by-{name}" i]'],
+    },
+    filterItems: ['[data-testid^="feedItem-by-"]', '[data-testid^="postThreadItem-by-"]'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'hideHomeFeed', 'hideTrending', 'hideMetrics', 'hideNotifications'],

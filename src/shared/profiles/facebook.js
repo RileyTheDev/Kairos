@@ -175,6 +175,13 @@
       { id: 'global', label: 'Top bar' },
     ],
     features,
+    accounts: {
+      placeholder: 'Page or profile, like facebook.com/name',
+      paths: ['^/{name}(/|$)'],
+      // Feed posts whose heading links to the page.
+      hide: ['div[role="feed"] > div:has(:is(h2, h3, h4) a[href^="https://www.facebook.com/{name}?" i], :is(h2, h3, h4) a[href^="https://www.facebook.com/{name}/" i], :is(h2, h3, h4) a[href="https://www.facebook.com/{name}" i])'],
+    },
+    filterItems: ['div[role="feed"] > div'],
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
       default: [...FOCUS, 'hidePostBox', 'hideMarketplaceFeed', 'hideLeftNav', 'hideNotifications'],
