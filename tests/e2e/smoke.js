@@ -251,6 +251,11 @@ async function urlOf(context) {
   await expectNav('https://www.youtube.com/@some.channel', /reason=account&site=youtube/, 'blocked account: the channel page is blocked');
   check('blocked account page title', (await waitFor(web, `document.getElementById('title').textContent`)) === 'This account is blocked on YouTube');
 
+  // Keep the list up to date: a real download from GitHub, from the extension (needs network).
+  await evaluate(ext, `browser.storage.local.get('kairos_settings').then(r => { const s = r.kairos_settings; s.contentFilter.explicitUpdates = true; return browser.storage.local.set({ kairos_settings: s }); })`);
+  const update = await waitFor(ext, `browser.storage.local.get('kairos_blocklist').then(r => r.kairos_blocklist && JSON.stringify({ ok: r.kairos_blocklist.ok, error: r.kairos_blocklist.error, added: r.kairos_blocklist.added?.length, removed: r.kairos_blocklist.removed?.length }))`, 60000);
+  check('list update: downloads and compares the latest lists', /"ok":true/.test(update || ''), update);
+
   // Time limits: Reddit with a 15-minute hard limit, used up.
   const useUp = (site, seconds) => evaluate(ext, `(async () => {
     const U = globalThis.Kairos;
