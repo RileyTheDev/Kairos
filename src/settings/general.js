@@ -137,10 +137,9 @@ $('unlock-delay').addEventListener('change', async (e) => {
   renderGeneral();
 });
 
-$('delay-cancel').addEventListener('click', () => {
-  $('delay-dialog').close();
-  renderGeneral();
-});
+$('delay-cancel').addEventListener('click', () => $('delay-dialog').close());
+// Closed any way (Cancel, Escape) without confirming: show the setting as it is.
+$('delay-dialog').addEventListener('close', () => renderGeneral());
 
 $('delay-confirm').addEventListener('click', async () => {
   const minutes = parseInt($('delay-dialog').dataset.minutes, 10) || 0;
@@ -171,6 +170,7 @@ function renderCommitment() {
 }
 
 $('commit-btn').addEventListener('click', async () => {
+  if (!state.settings.enabled) return toast('Turn protection on first: a commitment keeps what’s on.');
   const key = $('commit-date').value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return toast('Pick a date');
   const until = endOfDay(key);

@@ -558,6 +558,21 @@ async function urlOf(context) {
   // Test cleanup only: no way to end a commitment early from the page.
   await setS(`s.commitUntil = null; delete s.siteOverrides.youtube; s.contentFilter.words = []`);
 
+  // Wrong passwords: after five in a row, a wait.
+  await lockNow();
+  for (let i = 0; i < 5; i++) {
+    await evaluate(ext, `document.getElementById('lock-password').value = 'wrong${'$'}{i}'; document.getElementById('lock-form').requestSubmit(); true`);
+    await waitFor(ext, `!document.getElementById('lock-button').disabled && !document.getElementById('lock-error').hidden`);
+    await sleep(300);
+  }
+  check('wrong passwords: the fifth starts a wait', /Too many wrong tries\. Try again in 0:(30|29|28)/.test(await evaluate(ext, `document.getElementById('lock-error').textContent`)));
+  await evaluate(ext, `document.getElementById('lock-password').value = 'grace123'; document.getElementById('lock-form').requestSubmit(); true`);
+  await sleep(1500);
+  check('wrong passwords: even the right one waits', await evaluate(ext, `document.getElementById('settings-screen').hidden && /Too many/.test(document.getElementById('lock-error').textContent)`));
+  await evaluate(ext, `browser.storage.local.remove('kairos_fails')`);
+  await unlockWith('grace123');
+  await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
+
   // Phone width (Firefox for Android): no page scrolls sideways. Each page is
   // loaded in a 390 px iframe (BiDi can't resize privileged pages; media
   // queries follow the iframe's width).

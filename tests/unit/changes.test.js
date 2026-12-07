@@ -266,3 +266,10 @@ test('only these channels: list, address check and hiding CSS', () => {
   // Protection off: nothing applies.
   assert.equal(U.accountBlockReason(U.applyChange(s, { type: 'master', value: false }), yt, 'https://www.youtube.com/@x'), null);
 });
+
+test('an imported settings file can’t start, end or change a commitment', () => {
+  const now = Date.now();
+  const mine = onboarded({ commitUntil: now + 86400000 });
+  assert.equal(U.applyChange(mine, { type: 'import', settings: { commitUntil: null } }).commitUntil, now + 86400000);
+  assert.equal(U.applyChange(onboarded(), { type: 'import', settings: { commitUntil: now + 1e12 } }).commitUntil, null);
+});

@@ -28,7 +28,14 @@
     RESET: 'kairos_reset',
     // Session storage: siteId -> { text, visitAt }, what the current visit is for.
     INTENTS: 'kairos_intents',
+    // Wrong passwords or recovery codes in a row: { count, until }.
+    FAILS: 'kairos_fails',
   };
+
+  /** After 5 wrong tries in a row, a wait before the next: 30 s, doubling to at most 15 minutes. */
+  function failWaitMs(count) {
+    return count < 5 ? 0 : Math.min(15 * 60000, 30000 * 2 ** (count - 5));
+  }
   const MAX_INTENT = 100;
 
   // ── Unlock delay and reset without the password ────────
@@ -1773,6 +1780,7 @@
     resetStatus,
     MAX_COMMIT_DAYS,
     MAX_INTENT,
+    failWaitMs,
     GRADUAL_STEPS,
     gradualMinutes,
     allowOnlyList,

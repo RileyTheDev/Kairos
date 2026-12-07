@@ -238,7 +238,11 @@ async function isEntry(tabId, url) {
 // sure it was one of ours.
 
 const EXPLICIT_RULESET = 'explicit';
-const RULE = { YOUTUBE: 1, ALLOW: 2, BLOCK: 3, UNLISTED: 4 };
+const RULE = { YOUTUBE: 1, ALLOW: 2, BLOCK: 3, UNLISTED: 4, EMBEDS: 5, EMBEDS_NOCOOKIE: 6 };
+// Which rule wins, highest first: the user's Always allow, the user's own
+// blocked sites, sites taken off the list upstream (opt-in updates), then
+// the bundled list and sites added upstream.
+const PRIORITY = { ALLOW: 4, BLOCK: 3, UNLISTED: 2, LIST: 1 };
 const FILTER_TYPES = ['main_frame', 'sub_frame', 'image', 'media'];
 const DNR = browser.declarativeNetRequest;
 
@@ -247,11 +251,15 @@ const UPDATE_RULE_BASE = 100;
 const PER_RULE = 1000;
 
 /** The downloaded differences from the bundled list, while updates are on. */
+// The differences are against the list of one version of Kairos; after an
+// update they no longer apply until the next check (made right away).
+const VERSION = browser.runtime.getManifest ? browser.runtime.getManifest().version : '';
+
 async function blocklistUpdate(settings) {
   if (!settings.contentFilter.explicitUpdates) return null;
   const r = await browser.storage.local.get(STORAGE_KEYS.BLOCKLIST);
   const u = r[STORAGE_KEYS.BLOCKLIST];
-  return u && Array.isArray(u.added) && Array.isArray(u.removed) ? u : null;
+  return u && u.version === VERSION && Array.isArray(u.added) && Array.isArray(u.removed) ? u : null;
 }
 
 function wantedFilterRules(settings, update) {
@@ -261,10 +269,10 @@ function wantedFilterRules(settings, update) {
   if (on && cf.explicit && update) {
     if (update.removed.length) {
       // Taken off the list upstream since this version of Kairos was built.
-      rules.push({ id: RULE.UNLISTED, priority: 2, action: { type: 'allow' }, condition: { requestDomains: update.removed, resourceTypes: FILTER_TYPES } });
+      rules.push({ id: RULE.UNLISTED, priority: PRIORITY.UNLISTED, action: { type: 'allow' }, condition: { requestDomains: update.removed, resourceTypes: FILTER_TYPES } });
     }
     for (let i = 0; i < update.added.length; i += PER_RULE) {
-      rules.push({ id: UPDATE_RULE_BASE + i / PER_RULE, priority: 1, action: { type: 'block' }, condition: { requestDomains: update.added.slice(i, i + PER_RULE), resourceTypes: FILTER_TYPES } });
+      rules.push({ id: UPDATE_RULE_BASE + i / PER_RULE, priority: PRIORITY.LIST, action: { type: 'block' }, condition: { requestDomains: update.added.slice(i, i + PER_RULE), resourceTypes: FILTER_TYPES } });
     }
   }
   if (on && cf.safeSearch.youtube) {
@@ -275,10 +283,16 @@ function wantedFilterRules(settings, update) {
     });
   }
   if (on && cf.allowedDomains.length) {
-    rules.push({ id: RULE.ALLOW, priority: 2, action: { type: 'allow' }, condition: { requestDomains: cf.allowedDomains, resourceTypes: FILTER_TYPES } });
+    rules.push({ id: RULE.ALLOW, priority: PRIORITY.ALLOW, action: { type: 'allow' }, condition: { requestDomains: cf.allowedDomains, resourceTypes: FILTER_TYPES } });
   }
   if (on && cf.blockedDomains.length) {
-    rules.push({ id: RULE.BLOCK, priority: 1, action: { type: 'block' }, condition: { requestDomains: cf.blockedDomains, resourceTypes: FILTER_TYPES } });
+    rules.push({ id: RULE.BLOCK, priority: PRIORITY.BLOCK, action: { type: 'block' }, condition: { requestDomains: cf.blockedDomains, resourceTypes: FILTER_TYPES } });
+  }
+  // YouTube, only these channels: a video embedded in another website can't
+  // be checked, so embeds are blocked while it's on.
+  if (U.allowOnlyList(settings, 'youtube')) {
+    rules.push({ id: RULE.EMBEDS, priority: PRIORITY.BLOCK, action: { type: 'block' }, condition: { urlFilter: '||youtube.com/embed/', resourceTypes: ['sub_frame'] } });
+    rules.push({ id: RULE.EMBEDS_NOCOOKIE, priority: PRIORITY.BLOCK, action: { type: 'block' }, condition: { urlFilter: '||youtube-nocookie.com/embed/', resourceTypes: ['sub_frame'] } });
   }
   return { explicit: on && cf.explicit, rules };
 }
@@ -368,7 +382,7 @@ async function runBlocklistUpdate(force) {
   const key = STORAGE_KEYS.BLOCKLIST;
   const previous = (await browser.storage.local.get(key))[key] || {};
   const now = Date.now();
-  if (!force && previous.checkedAt && now - previous.checkedAt < UPDATE_EVERY_MS) return { ok: true, skipped: true };
+  if (!force && previous.version === VERSION && previous.checkedAt && now - previous.checkedAt < UPDATE_EVERY_MS) return { ok: true, skipped: true };
   let result;
   try {
     const all = [];
@@ -386,7 +400,7 @@ async function runBlocklistUpdate(force) {
     const added = domains.filter(d => !bundled.has(d));
     const removed = [...bundled].filter(d => !latest.has(d));
     if (added.length > MAX_DIFFERENCE || removed.length > MAX_DIFFERENCE) throw new Error('The downloaded list changed too much to use; update Kairos instead.');
-    result = { checkedAt: now, ok: true, count: domains.length, added, removed };
+    result = { checkedAt: now, version: VERSION, ok: true, count: domains.length, added, removed };
   } catch (e) {
     // Keep the last good differences.
     result = { ...previous, checkedAt: now, ok: false, error: e.message || 'The download failed.' };
@@ -490,6 +504,13 @@ async function setIntent(siteId, value) {
   if (value) all[siteId] = value;
   else delete all[siteId];
   await sessionArea.set({ [STORAGE_KEYS.INTENTS]: all });
+}
+
+/** Only a tab on the site itself is told what the visit is for. */
+async function intentForTab(tab, siteId) {
+  if (!tab) return null;
+  const profile = U.findProfileForUrl(tab.url, await loadSettings());
+  return profile && profile.id === siteId ? getIntent(siteId) : null;
 }
 
 /** The answer for the visit still going on, or null (and it's forgotten once the visit is over). */
@@ -857,7 +878,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
     case 'grantPass':
       return grantPass(sender.tab, message.siteId, message.intent);
     case 'getIntent':
-      return sender.tab ? getIntent(message.siteId) : null;
+      return intentForTab(sender.tab, message.siteId);
     case 'updateBlocklist':
       return updateBlocklist(true);
     case 'blockAccount':

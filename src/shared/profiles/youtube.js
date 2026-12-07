@@ -390,7 +390,7 @@
       allowOnly: {
         items: ':is(ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-playlist-renderer, ytd-channel-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer)',
         links: ['a[href="/@{name}" i]', 'a[href^="/@{name}/" i]', 'a[href="/channel/{name}" i]', 'a[href="/c/{name}" i]', 'a[href="/user/{name}" i]'],
-        ownerPages: ['^/watch', '^/shorts/'],
+        ownerPages: ['^/watch', '^/shorts/', '^/embed/', '^/live/'],
       },
     },
     filterItems: ['ytd-rich-item-renderer', 'ytd-video-renderer', 'ytd-compact-video-renderer', 'ytd-grid-video-renderer', 'yt-lockup-view-model', 'ytd-reel-item-renderer', 'ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'ytm-rich-item-renderer'],

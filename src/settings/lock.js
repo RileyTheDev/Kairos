@@ -4,11 +4,19 @@
  */
 
 import { $, showError, toast } from './dom.js';
-import { state, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset } from './store.js';
+import { state, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset, tryWait, recordTry } from './store.js';
 import { showScreen, showSettings } from './main.js';
 
 const U = globalThis.Kairos;
 const C = globalThis.KairosCrypto;
+
+/** "Too many tries" with the time left, or null when a try is allowed. */
+async function tooMany() {
+  const ms = await tryWait();
+  if (!ms) return null;
+  const s = Math.ceil(ms / 1000);
+  return `Too many wrong tries. Try again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.`;
+}
 
 export function showSetup() {
   showScreen('setup-screen');
@@ -43,10 +51,14 @@ $('lock-form').addEventListener('submit', async (e) => {
   btn.disabled = true;
   try {
     await load();
+    const wait = await tooMany();
+    if (wait) return showError($('lock-error'), wait);
     const pw = $('lock-password').value;
     const hash = state.settings.passwordHash;
-    if (!(await C.verifyPassword(pw, hash))) {
-      showError($('lock-error'), 'Incorrect password.');
+    const ok = await C.verifyPassword(pw, hash);
+    await recordTry(ok);
+    if (!ok) {
+      showError($('lock-error'), (await tooMany()) || 'Incorrect password.');
       $('lock-password').select();
       return;
     }
@@ -160,8 +172,11 @@ $('recover-code-form').addEventListener('submit', async (e) => {
   const pw = $('recover-new').value;
   if (pw.length < 4) return showError(err, 'Use at least 4 characters for the password.');
   if (pw !== $('recover-confirm').value) return showError(err, "The passwords don't match.");
+  const wait = await tooMany();
+  if (wait) return showError(err, wait);
   const ok = await recoverPassword(C.normalizeRecoveryCode($('recover-code').value), await C.hashPassword(pw));
-  if (!ok) return showError(err, 'That recovery code isn’t right.');
+  await recordTry(ok);
+  if (!ok) return showError(err, (await tooMany()) || 'That recovery code isn’t right.');
   e.target.reset();
   $('recover-dialog').close();
   showLock('Password changed. Enter the new password to unlock.');

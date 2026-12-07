@@ -173,6 +173,9 @@
 
   function makeHost() {
     const host = document.createElement('kairos-ui');
+    // Inline !important beats any stylesheet, so the user's own hide rules
+    // (the element picker needs no password) can't hide the time-up notice.
+    for (const [prop, value] of [['display', 'block'], ['visibility', 'visible'], ['opacity', '1']]) host.style.setProperty(prop, value, 'important');
     const shadow = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = CSS;

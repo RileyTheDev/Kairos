@@ -96,6 +96,22 @@ export function recoverPassword(code, passwordHash) {
   });
 }
 
+// ── Wrong tries (STORAGE_KEYS.FAILS) ───────────────────────
+// Kept in local storage, so closing the browser doesn't clear the wait.
+
+/** Milliseconds until the next try is allowed (0: now). */
+export async function tryWait() {
+  const f = (await browser.storage.local.get(STORAGE_KEYS.FAILS))[STORAGE_KEYS.FAILS];
+  return f && f.until > Date.now() ? f.until - Date.now() : 0;
+}
+
+export async function recordTry(ok) {
+  if (ok) return browser.storage.local.remove(STORAGE_KEYS.FAILS);
+  const f = (await browser.storage.local.get(STORAGE_KEYS.FAILS))[STORAGE_KEYS.FAILS] || { count: 0 };
+  const count = (f.count || 0) + 1;
+  await browser.storage.local.set({ [STORAGE_KEYS.FAILS]: { count, until: Date.now() + U.failWaitMs(count) } });
+}
+
 // ── A reset without the password (STORAGE_KEYS.RESET) ──────
 // Starting and cancelling only make things stricter or leave them as they
 // are, so they need no password; finishing waits 24 hours (see commit).

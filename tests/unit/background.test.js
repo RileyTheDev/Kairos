@@ -60,6 +60,7 @@ function fakeBrowser(initial) {
     },
     runtime: {
       getURL: p => 'moz-extension://id/' + p,
+      getManifest: () => ({ version: '9.9.9' }),
       getBrowserInfo: async () => ({ name: 'Firefox' }),
       onInstalled: event(),
       onMessage: event(),
@@ -558,7 +559,7 @@ test('own blocked and allowed sites and Restricted Mode become dynamic rules', a
   assert.deepEqual(rules.map(r => r.id).sort(), [1, 2, 3]);
   assert.equal(rules.find(r => r.id === 1).action.requestHeaders[0].header, 'YouTube-Restrict');
   assert.deepEqual(rules.find(r => r.id === 2), {
-    id: 2, priority: 2, action: { type: 'allow' },
+    id: 2, priority: 4, action: { type: 'allow' },
     condition: { requestDomains: ['adult.test'], resourceTypes: ['main_frame', 'sub_frame', 'image', 'media'] },
   });
   assert.deepEqual(rules.find(r => r.id === 3).condition.requestDomains, ['casino.test']);
@@ -712,4 +713,49 @@ test('a commitment: today’s time can’t be reset, even unlocked', async () =>
   const bg = boot(on({ commitUntil: Date.now() + 86400000 }));
   bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [] };
   assert.deepEqual(plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' })), { ok: false, error: 'committed' });
+});
+
+test('rule order: Always allow, then your own blocked sites, then sites taken off the list upstream', async () => {
+  const fake = fakeBrowser(on({ contentFilter: { explicitUpdates: true, blockedDomains: ['adult.test'], allowedDomains: ['fine.example'] } }));
+  fake.store[U.STORAGE_KEYS.BLOCKLIST] = { version: '9.9.9', ok: true, checkedAt: Date.now(), added: [], removed: ['adult.test'] };
+  const bg = boot(null, { fake });
+  await flush(); await flush();
+  const rules = plain(bg.calls.dynamicRules);
+  const p = id => rules.find(r => r.id === id).priority;
+  assert.ok(p(2) > p(3), 'Always allow beats your own block');
+  assert.ok(p(3) > p(4), 'your own block beats a site taken off the list upstream');
+});
+
+test('list differences from another version of Kairos are ignored until checked again', async () => {
+  const fake = fakeBrowser(on({ contentFilter: { explicitUpdates: true } }));
+  fake.store[U.STORAGE_KEYS.BLOCKLIST] = { version: '9.9.8', ok: true, checkedAt: Date.now(), added: ['new.example'], removed: ['adult.test'] };
+  const bg = boot(null, { fake });
+  await flush(); await flush();
+  assert.ok(!plain(bg.calls.dynamicRules).some(r => r.id === 4 || r.id >= 100), 'stale differences not applied');
+  assert.ok((fake.fetched || []).length > 0, 'checked again right away, though checked recently');
+  bg.fail('https://adult.test/', 2);
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 2).url, /reason=explicit/, 'the built-in list applies');
+});
+
+test('only these channels: YouTube embeds in other websites are blocked while it’s on', async () => {
+  const bg = boot(on({ contentFilter: { allowOnly: { youtube: ['good'] } } }));
+  await flush(); await flush();
+  const rules = plain(bg.calls.dynamicRules);
+  assert.equal(rules.find(r => r.id === 5).condition.urlFilter, '||youtube.com/embed/');
+  assert.deepEqual(rules.find(r => r.id === 5).condition.resourceTypes, ['sub_frame']);
+  assert.ok(rules.find(r => r.id === 6));
+  const off = boot(on());
+  await flush(); await flush();
+  assert.ok(!plain(off.calls.dynamicRules).some(r => r.id === 5));
+});
+
+test('what the visit is for is only told to a tab on that site', async () => {
+  const clock = noonClock();
+  const bg = boot(on({ siteOverrides: { reddit: { interventions: { askIntent: true } } } }), { clock });
+  bg.navigate('https://www.reddit.com/');
+  await flush();
+  await bg.msg({ type: 'grantPass', siteId: 'reddit', intent: 'Check one thread' }, { tab: { id: 7, url: 'moz-extension://id/src/pages/blocked.html' } });
+  assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, { tab: { id: 8, url: 'https://www.youtube.com/' } }), null);
+  assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, { tab: { id: 9, url: 'https://old.reddit.com/' } }), 'Check one thread');
 });

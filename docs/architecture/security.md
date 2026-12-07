@@ -11,7 +11,12 @@
 - Hashed with **PBKDF2-SHA-256, 210,000 iterations**, 16-byte random salt, stored as `pbkdf2$iterations$salt$hash` (`src/utils/crypto.js`).
 - Compared in constant time.
 - Legacy unsalted SHA-256 hashes from 0.1 still verify and are re-hashed on the next unlock.
-- No recovery: "Forgot password?" erases all settings, time and history.
+- After 5 wrong passwords or recovery codes in a row, the lock screen waits 30 seconds before the next try, doubling to at most 15 minutes (`kairos_fails` in `storage.local`, so restarting the browser doesn't clear it).
+- **Recovery code** (opt-in): 25 characters from a 32-letter alphabet (125 bits), hashed like the password, usable once, never exported or imported.
+- **Can't get in?** without a code: a reset request (`kairos_reset`) that can be finished only after 24 hours (or the unlock wait, if longer), by the computer's clock. Setting the clock back can't shorten it; setting it forward needs administrator rights.
+- **Wait before settings open** (opt-in): counted in the settings page with `performance.now()`; closing the page starts over.
+- **Commitment** (opt-in, `commitUntil`): `commit()` in the settings page compares the settings before and after each change with `U.loosenings()` (what each site actually does, blocked hours, the budget, Content filtering) and refuses anything less strict; the background refuses `resetTime`. The lock-screen reset and the recovery code still work.
+- All of these run in the extension's own pages, which write storage directly: anyone who can open the developer tools on a Kairos page can change settings. The [lock-in guide](../LOCK_IN.md) turns developer tools off by policy.
 
 ## Settings session
 

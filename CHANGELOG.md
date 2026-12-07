@@ -29,6 +29,12 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 - **Lock-in guide** (`docs/LOCK_IN.md`): installing Kairos through browser policies so it can't be removed, and turning off private windows and developer tools.
 - **Router and TV guide** (`docs/ROUTER_AND_TV.md`): a family DNS filter on the router for every device at home, and the parental controls of TVs and streaming apps.
 
+### Security
+- **Wrong passwords:** after 5 in a row, the lock screen waits 30 seconds before the next try, doubling up to 15 minutes. The same applies to recovery codes.
+- **Your own blocked sites always block.** With list updates on, a site you blocked yourself stayed open if the upstream lists had removed it since the release.
+- **List updates after updating Kairos:** differences downloaded for the previous version are no longer applied to the new version's list; Kairos checks again right away.
+- **The time-up notice can't be hidden** with the element picker.
+
 ### Changed
 - **Forgetting the password no longer erases Kairos on the spot.** "Forgot password?" is now **Can't get in?**: use the recovery code, or start a reset that can be finished after 24 hours. Until then everything stays on, and the lock screen, settings, the toolbar button and a notification say a reset is waiting, so it can be cancelled.
 - **New permission: blocking content on any page** (`declarativeNetRequest`). Your browser may ask you to approve it when Kairos updates; Chrome and Edge turn Kairos off until you do. Kairos uses it only for Content filtering.

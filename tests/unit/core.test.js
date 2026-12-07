@@ -531,3 +531,7 @@ test('importing settings never brings a recovery code or replaces the password',
   assert.equal(after.recoveryHash, 'my-code');
   assert.equal(after.unlockDelayMinutes, 5);
 });
+
+test('wrong tries: free for 5, then 30 s doubling to 15 minutes', () => {
+  assert.deepEqual([0, 4, 5, 6, 7, 9, 10, 50].map(U.failWaitMs), [0, 0, 30000, 60000, 120000, 480000, 900000, 900000]);
+});
