@@ -506,3 +506,28 @@ test('blocked accounts and words on managed sites', () => {
   assert.ok(words.test('Learn C++ fast'));
   assert.equal(U.blockedWordsPattern(off), null);
 });
+
+test('unlock delay and recovery hash are normalized; a reset waits 24 hours', () => {
+  const d = U.normalizeSettings({});
+  assert.equal(d.unlockDelayMinutes, 0);
+  assert.equal(d.recoveryHash, null);
+  assert.equal(U.normalizeSettings({ unlockDelayMinutes: 7 }).unlockDelayMinutes, 0); // not one of the choices
+  assert.equal(U.normalizeSettings({ unlockDelayMinutes: 30 }).unlockDelayMinutes, 30);
+  assert.equal(U.normalizeSettings({ recoveryHash: 42 }).recoveryHash, null);
+
+  const t0 = Date.UTC(2026, 11, 7, 12);
+  const H = 3600000;
+  assert.deepEqual(U.resetStatus(null, d, t0), { state: 'none' });
+  assert.equal(U.resetStatus({ startedAt: t0 }, d, t0 + 23 * H).state, 'waiting');
+  assert.equal(U.resetStatus({ startedAt: t0 }, d, t0 + 24 * H).state, 'ready');
+  // A clock set back before the start doesn't count toward the wait.
+  assert.equal(U.resetStatus({ startedAt: t0 }, d, t0 - H).readyAt, t0 - H + 24 * H);
+});
+
+test('importing settings never brings a recovery code or replaces the password', () => {
+  const s = U.normalizeSettings({ onboardingComplete: true, passwordHash: 'mine', recoveryHash: 'my-code' });
+  const after = U.applyChange(s, { type: 'import', settings: { passwordHash: 'theirs', recoveryHash: 'their-code', unlockDelayMinutes: 5 } });
+  assert.equal(after.passwordHash, 'mine');
+  assert.equal(after.recoveryHash, 'my-code');
+  assert.equal(after.unlockDelayMinutes, 5);
+});

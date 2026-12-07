@@ -6,7 +6,20 @@
 2. A short introduction explains the Default preset and asks whether to keep a **private usage history** (for Insights).
 3. Make sure **Protection** is on (General → Protection). Until then, Kairos changes nothing.
 
-There is no password recovery. "Forgot password?" on the lock screen resets Kairos completely.
+### If you forget the password
+
+**Can't get in?** on the lock screen offers two ways:
+
+- **Recovery code**, if you made one (General → Security → **Create a recovery code**): it sets a new password, once. Kairos shows the code once, to copy, download or print; it keeps only a scrambled form of it. Keep it somewhere you won't see every day, or give it to someone you trust. **Make a new code** replaces the old one.
+- **Reset Kairos**, after a **24-hour wait** (or the wait before settings open, if that's longer). Until then everything stays on, and the lock screen, settings and the toolbar button say a reset is waiting; anyone can cancel it. When the wait is over, a notification says so, and the lock screen offers **Erase everything now**.
+
+### Wait before settings open
+
+General → Security → **Wait before settings open** (no wait, or 1 minute to 1 hour) makes you wait after entering the password, with the settings page open and one of your own words, if you have any. Closing the page starts the wait over, and changing the computer's clock doesn't shorten it. Turning the wait off needs the wait too. Adding restrictions from the toolbar button never waits.
+
+### Making Kairos harder to remove
+
+The password can't stop anyone from removing the extension. The [lock-in guide](LOCK_IN.md) shows how to install Kairos through browser policies so it can't be removed or turned off, and turn off private windows.
 
 Closing an unlocked settings tab locks settings across all tabs. You can switch between open tabs while unlocked. Settings also lock after five minutes of inactivity by default.
 

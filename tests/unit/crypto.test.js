@@ -31,3 +31,13 @@ test('rejects garbage', async () => {
   assert.equal(await C.verifyPassword('', 'pbkdf2$1$00$00'), false);
   assert.equal(C.isValidHash('nope'), false);
 });
+
+test('recovery codes: 25 unambiguous characters in groups of five; typed loosely, they still verify', async () => {
+  const C = globalThis.KairosCrypto;
+  const code = C.recoveryCode();
+  assert.match(code, /^[A-HJ-NP-Z2-9]{5}(-[A-HJ-NP-Z2-9]{5}){4}$/);
+  assert.notEqual(code, C.recoveryCode());
+  const hash = await C.hashPassword(C.normalizeRecoveryCode(code));
+  assert.ok(await C.verifyPassword(C.normalizeRecoveryCode(' ' + code.toLowerCase().replace(/-/g, ' ') + ' '), hash));
+  assert.ok(!(await C.verifyPassword(C.normalizeRecoveryCode(C.recoveryCode()), hash)));
+});

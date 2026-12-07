@@ -35,6 +35,7 @@ I built Kairos to help Christians set Christ-honoring boundaries with the techno
 - **Insights (opt-in):** week and month views, hourly patterns, a weekly goal and an optional Sunday summary, all kept in your browser.
 - **Password-protected settings:** loosening anything needs your password; tightening never does. That moment of pause is the point.
 - **Off until you turn it on:** after installing, nothing changes until you create a password and turn protection on.
+- **Wait before settings open:** an optional wait of up to an hour after the password, so loosening a setting is a decision, not an impulse. Forgetting the password means a recovery code, if you made one, or a reset after 24 hours, not an instant wipe. The [lock-in guide](docs/LOCK_IN.md) shows how to install Kairos so it can't be removed.
 - **Private by design:** no accounts, no servers, no analytics. Nothing you do ever leaves your browser. The only network request is an optional weekly download of the public blocklists.
 - **You stay in control:** every switch can be changed, every preset exported, and the code is open source. You decide how Kairos works for you, not us and not the platforms.
 

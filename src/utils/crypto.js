@@ -62,5 +62,20 @@
     return typeof stored === 'string' && !stored.startsWith(`pbkdf2$${ITERATIONS}$`);
   }
 
-  root.KairosCrypto = { hashPassword, verifyPassword, isValidHash, needsRehash };
+  // Recovery codes: 25 characters in groups of five, from 32 letters and
+  // digits that can't be mistaken for each other (no I, O, 0 or 1): 125 bits.
+  const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  function recoveryCode() {
+    const bytes = crypto.getRandomValues(new Uint8Array(25));
+    const chars = Array.from(bytes, b => CODE_ALPHABET[b % 32]).join(''); // 256 is a multiple of 32: no bias
+    return chars.match(/.{5}/g).join('-');
+  }
+
+  /** A typed code as it's hashed: capitals, no spaces or dashes. */
+  function normalizeRecoveryCode(input) {
+    return String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  root.KairosCrypto = { hashPassword, verifyPassword, isValidHash, needsRehash, recoveryCode, normalizeRecoveryCode };
 })(globalThis);

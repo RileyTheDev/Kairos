@@ -659,3 +659,19 @@ test('no downloads unless updates are switched on', async () => {
   assert.equal(fake.fetched, undefined);
   assert.equal(bg.store[U.STORAGE_KEYS.BLOCKLIST], undefined);
 });
+
+test('a reset started on the lock screen: one notification once its 24-hour wait is over', async () => {
+  const H = 3600000;
+  const fake = fakeBrowser(on());
+  const bg = boot(null, { fake });
+  await flush();
+  bg.store[U.STORAGE_KEYS.RESET] = { startedAt: Date.now() - 23 * H };
+  const fire = () => Promise.all(bg.browser.alarms.onAlarm.fire({ name: 'kairos-weekly' }));
+  await fire();
+  assert.equal(bg.calls.notifications.filter(n => n.id === 'kairos-reset').length, 0, 'not before the wait is over');
+  bg.store[U.STORAGE_KEYS.RESET] = { startedAt: Date.now() - 25 * H };
+  await fire();
+  await fire();
+  assert.equal(bg.calls.notifications.filter(n => n.id === 'kairos-reset').length, 1, 'once');
+  assert.equal(bg.store[U.STORAGE_KEYS.RESET].notified, true);
+});

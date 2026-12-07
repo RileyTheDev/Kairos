@@ -20,8 +20,12 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
   - A warning, with the steps, when Kairos isn't allowed in private windows.
 - **Toolbar button:** **Block this site** on any website Kairos doesn't manage, and **Turn it on** when Block Explicit Content is off. Neither needs the password.
 - The introduction says Block Explicit Content and safe search are on.
+- **Wait before settings open** (General → Security, off by default): after the password, wait 1 minute to 1 hour with the settings page open before settings open. Closing the page starts over. The first time, Kairos explains it before turning it on.
+- **Recovery code** (General → Security, optional): a code that sets a new password once, to copy, download or print, or to give to someone you trust.
+- **Lock-in guide** (`docs/LOCK_IN.md`): installing Kairos through browser policies so it can't be removed, and turning off private windows and developer tools.
 
 ### Changed
+- **Forgetting the password no longer erases Kairos on the spot.** "Forgot password?" is now **Can't get in?**: use the recovery code, or start a reset that can be finished after 24 hours. Until then everything stays on, and the lock screen, settings, the toolbar button and a notification say a reset is waiting, so it can be cancelled.
 - **New permission: blocking content on any page** (`declarativeNetRequest`). Your browser may ask you to approve it when Kairos updates; Chrome and Edge turn Kairos off until you do. Kairos uses it only for Content filtering.
 - **Clearer setting names.** Each switch is now named after what it hides and where. Facebook's "News Feed" is now "Home feed" and "Watch" is "Video", as Facebook calls them today. YouTube's "Recommended feed" is "Home feed", and its two recommended-video switches say whether they're beside or below the player. Switches that apply to only one page say which. Your settings don't change.
 

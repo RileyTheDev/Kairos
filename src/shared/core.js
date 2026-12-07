@@ -24,7 +24,28 @@
     HISTORY: 'kairos_history',
     // Opt-in blocklist updates: { checkedAt, ok, error, count, added, removed }.
     BLOCKLIST: 'kairos_blocklist',
+    // A reset started from the lock screen without the password: { startedAt, notified }.
+    RESET: 'kairos_reset',
   };
+
+  // ── Unlock delay and reset without the password ────────
+
+  /** Minutes to wait after the password before settings open (0 = none). */
+  const UNLOCK_DELAYS = [0, 1, 5, 10, 15, 30, 60];
+  /** A reset without the password waits this long (or the unlock delay, if longer). */
+  const RESET_WAIT_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * Where a reset started from the lock screen stands: 'none', 'waiting'
+   * (until readyAt) or 'ready'. A clock set back before the start restarts
+   * the wait from now rather than shortening it.
+   */
+  function resetStatus(request, settings, now) {
+    if (!request || typeof request.startedAt !== 'number') return { state: 'none' };
+    const wait = Math.max(RESET_WAIT_MS, ((settings && settings.unlockDelayMinutes) || 0) * 60000);
+    const readyAt = Math.min(request.startedAt, now) + wait;
+    return { state: now >= readyAt ? 'ready' : 'waiting', readyAt };
+  }
 
   // One built-in preset; everything else is the user's own.
   const PRESET_IDS = ['default'];
@@ -62,7 +83,12 @@
     // Spec: the extension does nothing until the user opts in.
     enabled: false,
     passwordHash: null,
+    // Opt-in: a PBKDF2 hash of a recovery code that can set a new password.
+    recoveryHash: null,
     sessionTimeout: 5,
+    // Opt-in: minutes to wait after the password before settings open.
+    unlockDelayMinutes: 0,
+    unlockDelayWarned: false, // the first-time explanation was confirmed
     onboardingComplete: false,
     tourComplete: false,
     // Preset applied to any site without its own selection.
@@ -886,6 +912,9 @@
     delete merged.schedule;
     merged.customRules = normalizeRules(merged.customRules);
     merged.contentFilter = normalizeContentFilter(merged.contentFilter);
+    if (!UNLOCK_DELAYS.includes(merged.unlockDelayMinutes)) merged.unlockDelayMinutes = 0;
+    merged.unlockDelayWarned = merged.unlockDelayWarned === true;
+    if (typeof merged.recoveryHash !== 'string') merged.recoveryHash = null;
     delete merged.loosenDelayMinutes;
     delete merged.pending;
     // Earlier single text ("lock message", then customText/customRef) becomes the first entry of the list.
@@ -1566,6 +1595,9 @@
 
   root.Kairos = {
     SCHEMA_VERSION,
+    UNLOCK_DELAYS,
+    RESET_WAIT_MS,
+    resetStatus,
     FILTER_LISTS,
     MAX_FILTER_ENTRIES,
     normalizeFilterWord,

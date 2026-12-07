@@ -8,6 +8,7 @@
 import { toast } from './dom.js';
 
 const U = globalThis.Kairos;
+const C = globalThis.KairosCrypto;
 const { STORAGE_KEYS } = U;
 
 export const state = {
@@ -35,7 +36,8 @@ async function save(next, message = 'Saved') {
 export async function commit(change, message = 'Saved') {
   return U.withSettingsLock(async () => {
     const before = await load();
-    const recovery = change.type === 'reset';
+    // Without the password, only a reset whose 24-hour wait is over.
+    const recovery = change.type === 'reset' && U.resetStatus(await readReset(), before, Date.now()).state === 'ready';
     if (!recovery && !(await sessionValid())) {
       location.reload();
       throw new Error('Unlock settings to save changes.');
@@ -58,6 +60,36 @@ export async function finishPassword(expectedHash, fields, unlock) {
     if (unlock) await writeSession(true);
     return true;
   });
+}
+
+/**
+ * A recovery code sets a new password (from the lock screen, no session).
+ * The code works once: it's removed with the change.
+ */
+export function recoverPassword(code, passwordHash) {
+  return U.withSettingsLock(async () => {
+    const current = await load();
+    if (!current.recoveryHash || !code || !(await C.verifyPassword(code, current.recoveryHash))) return false;
+    await save({ ...current, passwordHash, recoveryHash: null }, null);
+    return true;
+  });
+}
+
+// ── A reset without the password (STORAGE_KEYS.RESET) ──────
+// Starting and cancelling only make things stricter or leave them as they
+// are, so they need no password; finishing waits 24 hours (see commit).
+
+export async function readReset() {
+  return (await browser.storage.local.get(STORAGE_KEYS.RESET))[STORAGE_KEYS.RESET] || null;
+}
+
+export async function startReset() {
+  if (await readReset()) return;
+  await browser.storage.local.set({ [STORAGE_KEYS.RESET]: { startedAt: Date.now() } });
+}
+
+export function cancelReset() {
+  return browser.storage.local.remove(STORAGE_KEYS.RESET);
 }
 
 // ── Session ────────────────────────────────────────────────

@@ -4,7 +4,7 @@
  */
 
 import { $, el, download, pickJson, toast } from './dom.js';
-import { state, commit } from './store.js';
+import { state, commit, readReset, cancelReset } from './store.js';
 import { renderAll } from './main.js';
 import { renderWords } from './words.js';
 import { renderBudget } from './budget.js';
@@ -12,13 +12,23 @@ import { resetEverything } from './lock.js';
 import { startTour } from './tour.js';
 
 const U = globalThis.Kairos;
+const C = globalThis.KairosCrypto;
 const { STORAGE_KEYS } = U;
 
-export function renderNotice() {
+export async function renderNotice() {
   const { settings } = state;
+  const reset = U.resetStatus(await readReset(), settings, Date.now());
   const n = $('notice');
   n.textContent = '';
-  if (settings.showMigrationNotice) {
+  if (reset.state !== 'none') {
+    // Started from the lock screen, perhaps by someone else: say so first.
+    n.append(el('span', { text: `A reset was started from the lock screen. ${reset.state === 'ready' ? 'Its 24-hour wait is over: anyone can now erase Kairos from there.' : `Kairos can be erased from the lock screen after ${new Date(reset.readyAt).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}.`}` }));
+    n.append(el('button', {
+      class: 'link-btn', text: 'Cancel the reset',
+      onclick: async () => { await cancelReset(); renderNotice(); },
+    }));
+    n.hidden = false;
+  } else if (settings.showMigrationNotice) {
     n.append(el('span', { text: 'Settings were upgraded to presets. Earlier switch choices were kept as changes on top of Default.' }));
     n.append(el('button', {
       class: 'link-btn', text: 'Got it',
@@ -49,6 +59,12 @@ export function renderGeneral() {
     : '';
 
   $('session-timeout').value = String(settings.sessionTimeout);
+  $('unlock-delay').value = String(settings.unlockDelayMinutes);
+  $('recovery-status').textContent = settings.recoveryHash
+    ? 'Set. It can choose a new password once, from the lock screen.'
+    : 'Optional: a code that can set a new password if you forget it.';
+  $('recovery-create').textContent = settings.recoveryHash ? 'Make a new code' : 'Create a recovery code';
+  $('recovery-remove').hidden = !settings.recoveryHash;
 
   renderWords();
   renderBudget();
@@ -102,11 +118,88 @@ $('session-timeout').addEventListener('change', async (e) => {
   await commit({ type: 'set', values: { sessionTimeout: parseInt(e.target.value, 10) || 5 } });
 });
 
+// ── Wait before settings open ──────────────────────────────
+
+const minutesText = m => (m === 60 ? '1 hour' : `${m} minute${m === 1 ? '' : 's'}`);
+
+$('unlock-delay').addEventListener('change', async (e) => {
+  const minutes = parseInt(e.target.value, 10) || 0;
+  if (minutes > 0 && !state.settings.unlockDelayWarned) {
+    // The first time: explain it, and only then turn it on.
+    $('delay-dialog-minutes').textContent = minutesText(minutes);
+    $('delay-dialog').dataset.minutes = String(minutes);
+    $('delay-dialog').showModal();
+    $('delay-dialog').focus();
+    return;
+  }
+  await commit({ type: 'set', values: { unlockDelayMinutes: minutes } }, minutes ? `Settings open after ${minutesText(minutes)}` : 'No wait');
+  renderGeneral();
+});
+
+$('delay-cancel').addEventListener('click', () => {
+  $('delay-dialog').close();
+  renderGeneral();
+});
+
+$('delay-confirm').addEventListener('click', async () => {
+  const minutes = parseInt($('delay-dialog').dataset.minutes, 10) || 0;
+  $('delay-dialog').close();
+  await commit({ type: 'set', values: { unlockDelayMinutes: minutes, unlockDelayWarned: true } }, `Settings open after ${minutesText(minutes)}`);
+  renderGeneral();
+});
+
+// ── Recovery code (opt-in) ─────────────────────────────────
+
+let newCode = null;
+
+$('recovery-create').addEventListener('click', () => {
+  newCode = C.recoveryCode();
+  $('code-value').textContent = newCode;
+  $('code-saved').checked = false;
+  $('code-done').disabled = true;
+  $('code-dialog').showModal();
+  $('code-dialog').focus();
+});
+
+$('code-saved').addEventListener('change', (e) => { $('code-done').disabled = !e.target.checked; });
+$('code-copy').addEventListener('click', () => navigator.clipboard.writeText(newCode).then(() => toast('Copied'), () => toast('Copy it by hand')));
+$('code-download').addEventListener('click', () => download('kairos-recovery-code.txt',
+  `Kairos recovery code\n\n${newCode}\n\nOn the Kairos lock screen: Can’t get in? → Enter recovery code. It sets a new password, once.\n`));
+$('code-print').addEventListener('click', () => {
+  const w = window.open('', '_blank', 'width=600,height=400');
+  if (!w) return toast('Allow pop-ups to print, or copy the code instead');
+  w.document.title = 'Kairos recovery code';
+  const h = w.document.createElement('h1');
+  h.textContent = 'Kairos recovery code';
+  const p = w.document.createElement('p');
+  p.style.cssText = 'font: 600 20px monospace; letter-spacing: 0.06em';
+  p.textContent = newCode;
+  const note = w.document.createElement('p');
+  note.textContent = 'On the Kairos lock screen: Can’t get in? → Enter recovery code. It sets a new password, once.';
+  w.document.body.append(h, p, note);
+  w.print();
+});
+$('code-cancel').addEventListener('click', () => { newCode = null; $('code-dialog').close(); });
+$('code-done').addEventListener('click', async () => {
+  const hash = await C.hashPassword(C.normalizeRecoveryCode(newCode));
+  newCode = null;
+  $('code-dialog').close();
+  await commit({ type: 'set', values: { recoveryHash: hash } }, 'Recovery code saved');
+  renderGeneral();
+});
+
+$('recovery-remove').addEventListener('click', async () => {
+  if (!confirm('Remove the recovery code? It will no longer work.')) return;
+  await commit({ type: 'set', values: { recoveryHash: null } }, 'Recovery code removed');
+  renderGeneral();
+});
+
 // ── Import / export / reset ────────────────────────────────
 
 $('export-settings-btn').addEventListener('click', () => {
   const data = U.clone(state.settings);
   delete data.passwordHash;
+  delete data.recoveryHash;
   download('kairos-settings.json', { kairosSettings: 1, ...data });
 });
 

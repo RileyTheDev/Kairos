@@ -178,6 +178,7 @@
         imported.customPresets = Object.fromEntries(
           Object.entries(imported.customPresets || {}).map(([id, p]) => [id, U.sanitizePreset(p)]));
         imported.passwordHash = s.passwordHash;
+        imported.recoveryHash = s.recoveryHash; // never from a file
         imported.onboardingComplete = true;
         imported.tourComplete = true;
         return imported;
@@ -205,7 +206,7 @@
     }
     if (change.type === 'reset') {
       const K = U.STORAGE_KEYS;
-      await api.storage.local.remove([K.TIME, K.SESSION, K.HISTORY, K.BLOCKLIST]);
+      await api.storage.local.remove([K.TIME, K.SESSION, K.HISTORY, K.BLOCKLIST, K.RESET]);
       if (api.storage.session) {
         await api.storage.session.remove(K.SESSION);
         await api.storage.session.set({ mm_visits: {}, mm_pauses: {}, mm_credited: {} });

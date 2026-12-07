@@ -27,7 +27,7 @@
         <input type="checkbox" id="setup-enable" checked>
         <span>Turn on protection now</span>
       </label>
-      <p class="hint">There is no password recovery. If you forget it, you can reset Kairos, which erases all settings.</p>
+      <p class="hint">If you forget it, Kairos can be reset after a 24-hour wait, which erases all settings. You can also make a recovery code later, in General → Security.</p>
       <p id="setup-error" class="error" hidden></p>
       <button type="submit" class="btn btn-primary btn-block">Create password</button>
     </form>
@@ -45,9 +45,83 @@
       </label>
       <p id="lock-error" class="error" hidden></p>
       <button type="submit" id="lock-button" class="btn btn-primary btn-block">Unlock</button>
-      <button type="button" id="forgot-btn" class="link-btn">Forgot password?</button>
+      <div id="lock-reset" class="lock-reset" hidden>
+        <p id="lock-reset-text"></p>
+        <div class="btn-row">
+          <button type="button" id="lock-reset-cancel" class="btn">Cancel the reset</button>
+          <button type="button" id="lock-reset-finish" class="btn btn-danger" hidden>Erase everything now</button>
+        </div>
+      </div>
+      <button type="button" id="forgot-btn" class="link-btn">Can’t get in?</button>
     </form>
   </section>
+
+  <!-- Waiting before settings open (unlock delay) -->
+  <section id="wait-screen" class="gate" hidden>
+    <div class="gate-card">
+      <img src="../../icons/icon.svg" alt="" class="gate-logo">
+      <h1 id="wait-title">Settings open in …</h1>
+      <p class="muted">Keep this page open. Closing it starts the wait over.</p>
+      <blockquote id="wait-words" class="wait-words" hidden><span id="wait-words-text"></span><cite id="wait-words-ref"></cite></blockquote>
+      <button type="button" id="wait-cancel" class="btn btn-block">Never mind</button>
+    </div>
+  </section>
+
+  <!-- Can't get in? -->
+  <dialog id="recover-dialog" class="tour" tabindex="-1">
+    <div id="recover-choose">
+      <h2>Can’t get in?</h2>
+      <div id="recover-code-option">
+        <h3>Use your recovery code</h3>
+        <p class="muted">If you made one, it lets you choose a new password.</p>
+        <button type="button" id="recover-use-code" class="btn">Enter recovery code</button>
+      </div>
+      <h3>Reset Kairos</h3>
+      <p class="muted" id="recover-reset-text">Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.</p>
+      <button type="button" id="recover-start-reset" class="btn btn-danger">Start the 24-hour reset</button>
+      <p class="muted small">Kairos can’t stop anyone from removing it from the browser. To make that harder, see the <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a>.</p>
+    </div>
+    <form id="recover-code-form" class="stack" hidden>
+      <h2>Recovery code</h2>
+      <input type="text" id="recover-code" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false" aria-label="Recovery code">
+      <input type="password" id="recover-new" placeholder="New password" autocomplete="new-password" minlength="4" aria-label="New password">
+      <input type="password" id="recover-confirm" placeholder="Confirm new password" autocomplete="new-password" minlength="4" aria-label="Confirm new password">
+      <p id="recover-error" class="error" hidden></p>
+      <p class="muted small">The code works once. Make a new one afterwards in General → Security.</p>
+      <button type="submit" class="btn btn-primary">Set the new password</button>
+    </form>
+    <div class="btn-row end">
+      <button type="button" id="recover-close" class="btn">Close</button>
+    </div>
+  </dialog>
+
+  <!-- Unlock delay: the first time it's turned on -->
+  <dialog id="delay-dialog" class="tour" tabindex="-1">
+    <h2>You’ll have to wait every time</h2>
+    <p>After you enter your password, Kairos will make you wait <strong id="delay-dialog-minutes"></strong> before settings open, with the settings page open. Closing it starts the wait over.</p>
+    <p>Turning the wait off or shortening it needs that wait too. Adding restrictions from the toolbar button never waits.</p>
+    <div class="btn-row end">
+      <button type="button" id="delay-cancel" class="btn">Cancel</button>
+      <button type="button" id="delay-confirm" class="btn btn-primary">Turn on the wait</button>
+    </div>
+  </dialog>
+
+  <!-- A new recovery code -->
+  <dialog id="code-dialog" class="tour" tabindex="-1">
+    <h2>Your recovery code</h2>
+    <p>With this code, anyone can set a new password. Keep it somewhere you won’t see every day, or give it to someone you trust.</p>
+    <p id="code-value" class="recovery-code"></p>
+    <div class="btn-row">
+      <button type="button" id="code-copy" class="btn">Copy</button>
+      <button type="button" id="code-download" class="btn">Download</button>
+      <button type="button" id="code-print" class="btn">Print</button>
+    </div>
+    <label class="check"><input type="checkbox" id="code-saved"><span>I saved it somewhere I won’t see every day</span></label>
+    <div class="btn-row end">
+      <button type="button" id="code-cancel" class="btn">Cancel</button>
+      <button type="button" id="code-done" class="btn btn-primary" disabled>Use this code</button>
+    </div>
+  </dialog>
 
   <!-- Settings -->
   <div id="settings-screen" class="app" hidden>
@@ -132,6 +206,25 @@
             </select>
             <span class="muted small">of inactivity</span>
           </label>
+          <div class="row toggle-row">
+            <label for="unlock-delay"><span>Wait before settings open</span><span class="muted small block">After the password, to make loosening a decision rather than an impulse.</span></label>
+            <select id="unlock-delay" class="select">
+              <option value="0">No wait</option>
+              <option value="1">1 minute</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+            </select>
+          </div>
+          <div class="row toggle-row">
+            <span><span>Recovery code</span><span class="muted small block" id="recovery-status"></span></span>
+            <span class="btn-row">
+              <button type="button" id="recovery-create" class="btn"></button>
+              <button type="button" id="recovery-remove" class="btn" hidden>Remove</button>
+            </span>
+          </div>
           <form id="password-form" class="stack">
             <h3>Change password</h3>
             <input type="password" id="pw-current" placeholder="Current password" autocomplete="current-password" required>
@@ -140,6 +233,7 @@
             <p id="pw-error" class="error" hidden></p>
             <button type="submit" class="btn">Change password</button>
           </form>
+          <p class="muted small">Kairos can’t stop anyone from removing it from the browser. The <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a> shows how to install it so it can’t be removed or turned off.</p>
         </div>
 
         <div class="card">

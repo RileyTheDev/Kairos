@@ -446,6 +446,81 @@ async function urlOf(context) {
     check('blocked page: one "Go back" leaves the blocked site', back.startsWith('data:'), back);
   }
 
+  // ── Stage 2: wait before settings open, recovery code, the 24-hour reset ──
+  const S = `browser.storage.local.get('kairos_settings').then(r => r.kairos_settings)`;
+  const unlockWith = async (pw) => {
+    await waitFor(ext, `!document.getElementById('lock-screen').hidden`);
+    await evaluate(ext, `document.getElementById('lock-password').value = ${JSON.stringify(pw)}; document.getElementById('lock-form').requestSubmit(); true`);
+  };
+  const lockNow = async () => { await evaluate(ext, `document.getElementById('lock-now-btn').click(); true`); await waitFor(ext, `!document.getElementById('lock-screen').hidden`); };
+  await extPage('src/settings/settings.html#general');
+  if (await evaluate(ext, `!document.getElementById('lock-screen').hidden`)) await unlockWith('grace123');
+  await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
+  const pickDelay = v => evaluate(ext, `(() => { const s = document.getElementById('unlock-delay'); s.value = '${v}'; s.dispatchEvent(new Event('change')); return true; })()`);
+  await pickDelay(1);
+  check('unlock delay: the first time, a dialog explains it', !!await waitFor(ext, `document.getElementById('delay-dialog').open`));
+  check('unlock delay: nothing changes before confirming', (await evaluate(ext, `${S}.then(s => s.unlockDelayMinutes)`)) === 0);
+  await evaluate(ext, `document.getElementById('delay-confirm').click(); true`);
+  check('unlock delay: confirmed, 1 minute', !!await waitFor(ext, `${S}.then(s => s.unlockDelayMinutes === 1 && s.unlockDelayWarned)`));
+  await pickDelay(5);
+  await sleep(500);
+  check('unlock delay: no dialog the second time', await evaluate(ext, `!document.getElementById('delay-dialog').open`) && !!await waitFor(ext, `${S}.then(s => s.unlockDelayMinutes === 5)`));
+  await pickDelay(1);
+  await waitFor(ext, `${S}.then(s => s.unlockDelayMinutes === 1)`);
+  await lockNow();
+  await unlockWith('grace123');
+  check('unlock delay: the password opens a waiting screen', /^Settings open in (1:00|0:5\d)$/.test(await waitFor(ext, `!document.getElementById('wait-screen').hidden && document.getElementById('wait-title').textContent`) || ''));
+  await evaluate(ext, `document.getElementById('wait-cancel').click(); true`);
+  check('unlock delay: Never mind goes back to the lock screen', !!await waitFor(ext, `!document.getElementById('lock-screen').hidden`));
+  await unlockWith('grace123');
+  await sleep(30000);
+  check('unlock delay: still waiting after 30 s', await evaluate(ext, `!document.getElementById('wait-screen').hidden && document.getElementById('settings-screen').hidden`));
+  check('unlock delay: settings open when the minute is up', !!await waitFor(ext, `!document.getElementById('settings-screen').hidden`, 40000));
+  await pickDelay(0);
+  await waitFor(ext, `${S}.then(s => s.unlockDelayMinutes === 0)`);
+
+  // Recovery code: create it, then use it from the lock screen.
+  await evaluate(ext, `document.getElementById('recovery-create').click(); true`);
+  const code = await waitFor(ext, `document.getElementById('code-dialog').open && document.getElementById('code-value').textContent`);
+  check('recovery code: shown in groups of five', /^[A-Z2-9]{5}(-[A-Z2-9]{5}){4}$/.test(code || ''), code);
+  check('recovery code: "Use this code" waits for the checkbox', await evaluate(ext, `document.getElementById('code-done').disabled`));
+  await evaluate(ext, `(() => { const c = document.getElementById('code-saved'); c.checked = true; c.dispatchEvent(new Event('change')); document.getElementById('code-done').click(); return true; })()`);
+  check('recovery code: stored only as a hash', !!await waitFor(ext, `${S}.then(s => (s.recoveryHash || '').startsWith('pbkdf2$') && !JSON.stringify(s).includes(${JSON.stringify(code)}))`));
+  await lockNow();
+  await evaluate(ext, `document.getElementById('forgot-btn').click(); true`);
+  check("Can't get in?: offers the recovery code", !!await waitFor(ext, `document.getElementById('recover-dialog').open && !document.getElementById('recover-code-option').hidden`));
+  await evaluate(ext, `document.getElementById('recover-use-code').click();
+    document.getElementById('recover-code').value = ${JSON.stringify(' ' + (code || '').toLowerCase().replace(/-/g, ' '))};
+    document.getElementById('recover-new').value = 'grace456'; document.getElementById('recover-confirm').value = 'grace456';
+    document.getElementById('recover-code-form').requestSubmit(); true`);
+  check('recovery code: sets a new password, typed loosely', /Password changed/.test(await waitFor(ext, `!document.getElementById('recover-dialog').open && document.getElementById('lock-error').textContent`) || ''));
+  check('recovery code: works once', !!await waitFor(ext, `${S}.then(s => s.recoveryHash === null)`));
+  await unlockWith('grace456');
+  await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
+  await evaluate(ext, `document.getElementById('pw-current').value = 'grace456'; document.getElementById('pw-new').value = 'grace123'; document.getElementById('pw-confirm').value = 'grace123'; document.getElementById('password-form').requestSubmit(); true`);
+  await sleep(1500);
+
+  // The 24-hour reset.
+  await lockNow();
+  await evaluate(ext, `document.getElementById('forgot-btn').click(); true`);
+  await waitFor(ext, `document.getElementById('recover-dialog').open`);
+  check("Can't get in?: no recovery code option without a code", await evaluate(ext, `document.getElementById('recover-code-option').hidden`));
+  await evaluate(ext, `document.getElementById('recover-start-reset').click(); true`);
+  check('reset: the lock screen says a reset is waiting', /A reset was started/.test(await waitFor(ext, `!document.getElementById('lock-reset').hidden && document.getElementById('lock-reset-text').textContent`) || ''));
+  check('reset: it can’t be finished yet', await evaluate(ext, `document.getElementById('lock-reset-finish').hidden`));
+  check('reset: settings are untouched', await evaluate(ext, `${S}.then(s => !!s.passwordHash && s.enabled)`));
+  check('reset: refused without the password before the wait is over', await evaluate(ext, `import('./store.js').then(m => m.commit({ type: 'reset' }, null)).then(() => false, () => true)`));
+  await evaluate(ext, `browser.storage.local.set({ kairos_reset: { startedAt: Date.now() - 25 * 3600000 } })`);
+  check('reset: after 24 hours it can be finished', !!await waitFor(ext, `!document.getElementById('lock-reset-finish').hidden`));
+  await extPage('src/popup/popup.html');
+  check('reset: the toolbar popup says so', /reset was started/.test(await waitFor(ext, `!document.getElementById('reset-pending').hidden && document.getElementById('reset-pending-text').textContent`) || ''));
+  await extPage('src/settings/settings.html');
+  await waitFor(ext, `!document.getElementById('lock-reset').hidden`);
+  await evaluate(ext, `document.getElementById('lock-reset-cancel').click(); true`);
+  check('reset: cancelled from the lock screen', !!await waitFor(ext, `document.getElementById('lock-reset').hidden && browser.storage.local.get('kairos_reset').then(r => !r.kairos_reset)`));
+  await unlockWith('grace123');
+  check('the original password works again', !!await waitFor(ext, `!document.getElementById('settings-screen').hidden`));
+
   // Phone width (Firefox for Android): no page scrolls sideways. Each page is
   // loaded in a 390 px iframe (BiDi can't resize privileged pages; media
   // queries follow the iframe's width).

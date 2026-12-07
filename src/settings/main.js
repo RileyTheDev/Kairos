@@ -12,7 +12,7 @@
 
 import { $, el } from './dom.js';
 import { state, load, joinSession, sessionValid, refreshSession } from './store.js';
-import { showSetup, showLock } from './lock.js';
+import { showSetup, showLock, renderLockReset } from './lock.js';
 import { renderGeneral, renderNotice, renderAbout } from './general.js';
 import { renderSchedule } from './schedule.js';
 import { renderSitePanel } from './site-panel.js';
@@ -31,7 +31,7 @@ export function showScreen(id) {
   if (id !== 'settings-screen') {
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   }
-  for (const s of ['setup-screen', 'lock-screen', 'settings-screen']) $(s).hidden = s !== id;
+  for (const s of ['setup-screen', 'lock-screen', 'wait-screen', 'settings-screen']) $(s).hidden = s !== id;
 }
 
 export function showSettings() {
@@ -188,6 +188,10 @@ function canonical(value) {
 
 // Keep in sync if settings change elsewhere (the popup's "Turn on", rules saved by the picker).
 browser.storage.onChanged.addListener(async (changes, area) => {
+  if (area === 'local' && changes[STORAGE_KEYS.RESET]) {
+    if (!$('lock-screen').hidden) renderLockReset();
+    if (!$('settings-screen').hidden) renderNotice();
+  }
   if (area === 'session' && changes[STORAGE_KEYS.SESSION] && !changes[STORAGE_KEYS.SESSION].newValue?.unlocked && !$('settings-screen').hidden) showLock();
   if (area !== 'local' || !changes[STORAGE_KEYS.SETTINGS]) return;
   const incoming = U.normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue);

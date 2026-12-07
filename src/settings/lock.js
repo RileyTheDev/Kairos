@@ -1,11 +1,13 @@
 /**
- * First-run password, the lock screen, changing the password, and reset.
+ * First-run password, the lock screen, the wait before settings open,
+ * "Can't get in?" (recovery code, the 24-hour reset), changing the password.
  */
 
 import { $, showError, toast } from './dom.js';
-import { state, load, finishPassword, commit, lockSession } from './store.js';
+import { state, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset } from './store.js';
 import { showScreen, showSettings } from './main.js';
 
+const U = globalThis.Kairos;
 const C = globalThis.KairosCrypto;
 
 export function showSetup() {
@@ -14,11 +16,13 @@ export function showSetup() {
 }
 
 export function showLock(error) {
+  stopWait();
   showScreen('lock-screen');
   $('lock-password').value = '';
   $('lock-error').hidden = !error;
   $('lock-error').textContent = error || '';
   $('lock-password').focus();
+  renderLockReset();
 }
 
 $('setup-form').addEventListener('submit', async (e) => {
@@ -47,6 +51,8 @@ $('lock-form').addEventListener('submit', async (e) => {
       return;
     }
     const fields = C.needsRehash(hash) ? { passwordHash: await C.hashPassword(pw) } : null;
+    const minutes = state.settings.unlockDelayMinutes || 0;
+    if (minutes > 0) return startWait(minutes, hash, fields);
     if (!await finishPassword(hash, fields, true)) return location.reload();
     showSettings();
   } finally {
@@ -54,10 +60,114 @@ $('lock-form').addEventListener('submit', async (e) => {
   }
 });
 
-$('forgot-btn').addEventListener('click', async () => {
-  if (!confirm('Without the password, the only option is to reset Kairos.\n\nThis erases ALL settings, presets and usage data. Continue?')) return;
+// ── The wait before settings open ──────────────────────────
+// Counted in this page with performance.now(), which changing the
+// computer's clock doesn't move. Closing or reloading the page starts over.
+
+let waitTimer = null;
+
+function stopWait() {
+  clearInterval(waitTimer);
+  waitTimer = null;
+}
+
+function startWait(minutes, hash, fields) {
+  showScreen('wait-screen');
+  const words = state.settings.reminders.words;
+  const w = words.length ? words[Math.floor(Math.random() * words.length)] : null;
+  $('wait-words').hidden = !w;
+  if (w) {
+    $('wait-words-text').textContent = w.text;
+    $('wait-words-ref').textContent = w.ref || '';
+  }
+  const end = performance.now() + minutes * 60000;
+  const tick = async () => {
+    const left = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+    $('wait-title').textContent = `Settings open in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    if (left > 0) return;
+    stopWait();
+    // The password may have been changed meanwhile (another device, a recovery code): then it no longer counts.
+    if (!await finishPassword(hash, fields, true)) return showLock('Enter the password again.');
+    showSettings();
+  };
+  stopWait();
+  waitTimer = setInterval(tick, 250);
+  tick();
+  $('wait-cancel').focus();
+}
+
+$('wait-cancel').addEventListener('click', () => showLock());
+
+// ── A reset without the password ───────────────────────────
+
+const when = ts => `${new Date(ts).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} at ${new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+
+export async function renderLockReset() {
+  const status = U.resetStatus(await readReset(), state.settings, Date.now());
+  $('lock-reset').hidden = status.state === 'none';
+  if (status.state === 'none') return;
+  $('lock-reset-text').textContent = status.state === 'ready'
+    ? 'The 24-hour wait for the reset is over. You can erase everything now, or cancel the reset.'
+    : `A reset was started. Kairos will let you erase everything after ${when(status.readyAt)}. Until then, nothing changes.`;
+  $('lock-reset-finish').hidden = status.state !== 'ready';
+}
+
+$('lock-reset-cancel').addEventListener('click', async () => {
+  await cancelReset();
+  toast('The reset was cancelled');
+  renderLockReset();
+});
+
+$('lock-reset-finish').addEventListener('click', async () => {
+  if (!confirm('Erase all Kairos settings, presets, usage data and the password?')) return;
   await resetEverything();
 });
+
+// ── Can't get in? ──────────────────────────────────────────
+
+$('forgot-btn').addEventListener('click', async () => {
+  await load();
+  const pending = U.resetStatus(await readReset(), state.settings, Date.now()).state !== 'none';
+  $('recover-choose').hidden = false;
+  $('recover-code-form').hidden = true;
+  $('recover-code-option').hidden = !state.settings.recoveryHash;
+  $('recover-start-reset').hidden = pending;
+  $('recover-reset-text').textContent = pending
+    ? 'A reset is already waiting; see the lock screen.'
+    : 'Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.';
+  $('recover-dialog').showModal();
+  $('recover-dialog').focus();
+});
+
+$('recover-close').addEventListener('click', () => $('recover-dialog').close());
+
+$('recover-start-reset').addEventListener('click', async () => {
+  await startReset();
+  $('recover-dialog').close();
+  renderLockReset();
+});
+
+$('recover-use-code').addEventListener('click', () => {
+  $('recover-choose').hidden = true;
+  $('recover-code-form').hidden = false;
+  $('recover-error').hidden = true;
+  $('recover-code').focus();
+});
+
+$('recover-code-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('recover-error');
+  const pw = $('recover-new').value;
+  if (pw.length < 4) return showError(err, 'Use at least 4 characters for the password.');
+  if (pw !== $('recover-confirm').value) return showError(err, "The passwords don't match.");
+  const ok = await recoverPassword(C.normalizeRecoveryCode($('recover-code').value), await C.hashPassword(pw));
+  if (!ok) return showError(err, 'That recovery code isn’t right.');
+  e.target.reset();
+  $('recover-dialog').close();
+  showLock('Password changed. Enter the new password to unlock.');
+});
+
+// ── In settings ────────────────────────────────────────────
 
 $('lock-now-btn').addEventListener('click', async () => {
   await lockSession();

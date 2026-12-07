@@ -18,7 +18,7 @@
 
 const U = globalThis.Kairos;
 const { STORAGE_KEYS } = U;
-const NOTIFY = { TIME: 'kairos-time', WEEKLY: 'kairos-weekly' };
+const NOTIFY = { TIME: 'kairos-time', WEEKLY: 'kairos-weekly', RESET: 'kairos-reset' };
 const SOFT_SNOOZE_MS = 5 * 60 * 1000;
 
 // ── Storage helpers ────────────────────────────────────────
@@ -776,8 +776,22 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
   notify(NOTIFY.WEEKLY, 'Weekly summary', `${total} on managed sites in the last 7 days${change || '.'}`);
 });
 
+// A reset started from the lock screen: say when its 24-hour wait is over
+// (checked with the hourly alarm).
+browser.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== 'kairos-weekly') return;
+  await ready;
+  const key = STORAGE_KEYS.RESET;
+  const request = (await browser.storage.local.get(key))[key];
+  if (!request || request.notified) return;
+  if (U.resetStatus(request, await loadSettings(), Date.now()).state !== 'ready') return;
+  await browser.storage.local.set({ [key]: { ...request, notified: true } });
+  notify(NOTIFY.RESET, 'Kairos can be reset now', 'The 24-hour wait for the reset started on the lock screen is over. Cancel it there if you didn’t mean to.');
+});
+
 if (browser.notifications && browser.notifications.onClicked) {
   browser.notifications.onClicked.addListener((id) => {
+    if (id === NOTIFY.RESET) browser.runtime.openOptionsPage();
     if (id === NOTIFY.WEEKLY) {
       browser.tabs.create({ url: browser.runtime.getURL('src/settings/settings.html#insights') });
     }

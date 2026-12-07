@@ -252,6 +252,14 @@ async function main() {
     show('setup-needed', false);
     show('disabled', !settings.enabled);
     show('explicit-off', settings.enabled && !settings.contentFilter.explicit);
+    // A reset started from the lock screen is shown to whoever opens this.
+    const reset = U.resetStatus((await browser.storage.local.get(U.STORAGE_KEYS.RESET))[U.STORAGE_KEYS.RESET], settings, Date.now());
+    show('reset-pending', reset.state !== 'none');
+    if (reset.state !== 'none') {
+      $('reset-pending-text').textContent = reset.state === 'ready'
+        ? 'A reset was started on the lock screen, and its wait is over. Open settings to cancel it.'
+        : `A reset was started on the lock screen. Kairos can be erased after ${new Date(reset.readyAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Open settings to cancel it.`;
+    }
     if (!settings.enabled) return;
 
     const currentId = await renderCurrent(settings);
