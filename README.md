@@ -2,23 +2,13 @@
 
 [![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
 
-> *Time is a gift. Steward it well.*
-> 
-> Pay careful attention, then, to how you walk, not as unwise but as wise, redeeming the time, because the days are evil. — Ephesians 5:15–16 (BSB)
+### Time is a gift. Steward it well.
 
-**Kairos** is a free browser extension for Firefox, Chrome and Edge. It removes algorithmic feeds, recommendations, Shorts and Reels from social media, so you only see what you go looking for, and it helps you keep the time limits you set for yourself.
+Kairos is a free browser extension that seeks to help Christians set Christ-honoring boundaries with the technology they use by removing algorithmic feeds, blocking explicit content, setting time limits, and preventing endless scrolling sessions before they start.
+
+Free and open source. For [Chrome](https://chromewebstore.google.com/detail/jfgfnaajlfliffbgoonabobnpghkkknp), [Edge](https://microsoftedge.microsoft.com/addons/detail/kairos/gnejdmmphcmlonfchikkonagphnfhakl) and [Firefox](https://addons.mozilla.org/firefox/addon/kairos-blocker/).
 
 **Website:** [kairosblocker.com](https://kairosblocker.com/)
-
-### Why I built Kairos
-
-*Kairos* is the Greek word for time (or opportunity). It's the word Paul uses in Ephesians 5:16, quoted above, to exhort the church in Ephesus to steward the time God had given them wisely.
-
-I built Kairos to help Christians set Christ-honoring boundaries with the technology they use every day. Used rightly, social media can be a great tool that we enjoy and use to the glory of God. But algorithmic feeds, rampant data collection and an economy built around selling your attention complicate that vision.
-
-Kairos exists to give users, families, and churches control over the technology they use, and not the other way around. It's free, it's open source, and every control is yours to change.
-
-— Riley Eldridge, creator of Kairos
 
 <p align="center">
   <img src="docs/screenshots/settings-youtube.png" width="32%" alt="Kairos settings for YouTube: the Default preset and switches for each part of the site">
@@ -26,38 +16,72 @@ Kairos exists to give users, families, and churches control over the technology 
   <img src="docs/screenshots/insights-month.png" width="32%" alt="Insights month view: a calendar with one square per day, brighter for more time">
 </p>
 
-## Features
+## Why I built Kairos
 
-- **No algorithmic content.** Home feeds, "For you", recommended videos, Shorts, Reels, Explore, trends and "Suggested for you" posts are hidden or blocked. Each is hidden only on the page where it appears, so search results, subscriptions and the people you follow stay.
-- **Twelve sites built in:** YouTube, Facebook, Instagram, X (Twitter), Reddit, TikTok, Pinterest, LinkedIn, Threads, Snapchat, Twitch and Bluesky — plus **any other site** you add yourself.
-- **Ready out of the box:** every site starts on the built-in **Default** preset, Kairos's recommended setup, with no time limit. Change any switch, save your own presets, and import or export them.
-- **Blocked feeds point the way back:** when TikTok's For You, Instagram's Explore or Reddit's r/popular is blocked, you see a plain page that says what is blocked, with a link back to the rest of the site.
-- **Shared Instagram Reels open as single posts, and YouTube Shorts can open in the normal player**, so a link a friend sends you doesn't drop you into an endless swipe.
-- **Hide anything yourself:** click the toolbar button → *Hide an element on this page*, then click what you want gone. It stays hidden.
-- **Daily time limits:** time counts only while the tab is in front of you or playing sound. You get a warning before time runs out, then a soft lock (which you can dismiss) or a hard lock (the site is blocked), with a countdown until your time returns.
-- **Grace periods:** borrow a few minutes when your time runs out. They cost double from tomorrow's time, you confirm that first, and you can borrow at most three times a week.
-- **Daily budget:** one allowance shared by several sites, soft or hard. Time on two of them at once counts only once.
-- **Visits per day and a pause before opening:** limit how many times a day you open a site, and wait 5 to 30 seconds before each visit begins.
-- **Block Explicit Content:** on by default, a built-in list of about 238,000 pornographic websites is blocked everywhere, not only on the sites Kairos manages, and Google, Bing and DuckDuckGo use safe search. Block channels, accounts and subreddits you don't want to see, hide posts containing words you choose, and add sites of your own.
-- **Blocked hours:** up to ten named weekly schedules in half-hour steps, each covering every site or only the ones you choose, such as every night from 10:30 PM to 8:00 AM.
-- **Show in grayscale:** take the color out of any site.
-- **Your own words:** add quotes or Bible verses, or import a list. One is shown when your time runs out and, if you choose, on blocked pages, to remind you why you set the limit.
-- **Insights (opt-in):** week and month views, hourly patterns, a weekly goal and an optional Sunday summary, all kept in your browser.
-- **Password-protected settings:** loosening anything needs your password; tightening never does. That moment of pause is the point.
-- **Off until you turn it on:** after installing, nothing changes until you create a password and turn protection on.
-- **Commitments:** keep your settings until a date, so nothing can be loosened even with the password; lower a time limit a little every week; have a site ask what you're there to do; on YouTube, allow only the channels you choose.
-- **Wait before settings open:** an optional wait of up to an hour after the password, so loosening a setting is a decision, not an impulse. Forgetting the password means a recovery code, if you made one, or a reset after 24 hours, not an instant wipe.
-- **For families and churches:** the [lock-in guide](docs/LOCK_IN.md) shows how to install Kairos so it can't be removed, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both are also on the website's [families page](https://kairosblocker.com/families.html).
-- **Private by design:** no accounts, no servers, no analytics. Nothing you do ever leaves your browser. The only network request is an optional weekly download of the public blocklists.
-- **You stay in control:** every switch can be changed, every preset exported, and the code is open source. You decide how Kairos works for you, not us and not the platforms.
+> “Pay careful attention, then, to how you walk, not as unwise but as wise, redeeming the time, because the days are evil.”
+> — Ephesians 5:15–16 (BSB)
+
+In Koine Greek (The Language of the New Testament), *Kairos* means "time" or "opportunity." In Ephesians 5:16, Paul uses this word to exhort Christians to pay careful attention to how they walk, stewarding the time and opportunities the Lord has given them wisely and redeeming it for His glory. Kairos exists to help Christians fulfill this vision in the digital age.
+
+Used rightly, the internet and social media can be great tools that Christians use and enjoy to the glory of God. However, algorithmic feeds, rampant data collection, and an economy built around selling your attention complicate this vision.
+
+In light of this, I built Kairos to help Christians set Christ-honoring boundaries with the technology they use every day. Through Kairos, I hope to give users, families, and churches control over the technologies they use, and not the other way around. Kairos is free, open source, and every setting is yours to change.
+
+— Riley Eldridge, creator of Kairos
+
+## The feed goes. What you came for stays.
+
+Kairos can hide what's built to keep you scrolling, and you choose what goes. Search, subscriptions and the people you follow are left alone.
+
+- **Feeds:** home feeds, Explore pages, trending lists and suggested posts, on all twelve sites: YouTube, Facebook, Instagram, X (Twitter), Reddit, TikTok, Pinterest, LinkedIn, Threads, Snapchat, Twitch and Bluesky.
+- **Short videos:** Shorts, Reels, Spotlight and TikTok's For You. A video someone sends you still opens.
+- **Anything else:** click the toolbar button, choose *Hide an element on this page*, and click what you want gone. Kairos can manage any other site you add, too.
+
+None of it has to go. Every site starts on the recommended Default preset, and each part of the page has its own switch, the feed included. The [user guide](docs/USER_GUIDE.md) lists what each site can hide.
+
+## Set your own time limits.
+
+Time counts only while you're using a site. When it runs out, Kairos shows a notice or closes the site. You choose which.
+
+- **Daily limits:** per site, or one budget shared by several. Kairos can lower them a little each week.
+- **Borrowing costs double:** extra minutes come out of tomorrow at twice the price, at most three times a week.
+- **Blocked hours and pauses:** close sites at night or on Sundays, or wait a few seconds before each visit.
+
+## Changing a setting takes your password.
+
+Stricter steps skip it. From the toolbar button you can turn protection on, block the site you're on, hide part of a page or start managing a new site.
+
+- **A wait first:** make yourself wait up to an hour before settings open.
+- **A date to keep:** lock your settings until a date you choose. Even the password can't loosen them sooner.
+- **No quick way around:** a forgotten password needs your recovery code, or a reset that waits 24 hours.
+
+Protecting someone in your care? The [lock-in guide](docs/LOCK_IN.md) shows how to install Kairos so it can't be removed, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both are also on the website's [families page](https://kairosblocker.com/families).
+
+## Explicit content, blocked everywhere.
+
+On by default, and not only on the sites Kairos manages. A built-in list of about 238,000 pornographic websites is checked on your computer, without looking anything up online.
+
+- **Safe search:** Google, Bing and DuckDuckGo use strict safe search. YouTube Restricted Mode is one switch away.
+- **Blocked accounts and words:** block channels, people, pages and subreddits, and hide posts that contain words you choose.
+- **Approved YouTube channels:** list the channels you trust, and nothing else on YouTube can be watched.
+
+## Nothing you do leaves your browser.
+
+Kairos has nothing to sell you and nobody to report to. Your settings, your time and your history stay on your computer.
+
+- **No accounts:** there's nothing to sign up for. Your password is hashed and stored only in your browser.
+- **No servers:** the only network request is an optional weekly download of the public blocklists, and it sends nothing about you.
+- **No analytics:** Insights are opt-in and kept in your browser for 180 days. Export or delete them at any time.
+
+Read the [privacy policy](docs/PRIVACY.md).
 
 ## Install
 
 - **Chrome:** [Chrome Web Store](https://chromewebstore.google.com/detail/jfgfnaajlfliffbgoonabobnpghkkknp)
 - **Edge:** [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/kairos/gnejdmmphcmlonfchikkonagphnfhakl)
-- **Firefox:** awaiting review on Firefox Add-ons; the link will be here once the listing is live.
+- **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/kairos-blocker/)
 
-Once installed, the settings page opens: create a password, then follow the short introduction. See the [User Guide](docs/USER_GUIDE.md) for how everything works.
+Kairos changes nothing until you turn it on. Once installed, the settings page opens: create a password, then follow the short introduction. See the [User Guide](docs/USER_GUIDE.md) for how everything works.
 
 ## Run from source
 
@@ -138,19 +162,19 @@ Sites change their markup often. If something stops being hidden, the debug repo
 
 ## Roadmap
 
-Kairos 0.5.1 was the first public release, and the current version is 0.6.0, which adds Content filtering, a wait before settings open, recovery codes and commitments; the [changelog](CHANGELOG.md) has the full history.
+The current version is 0.6.0, which adds Content filtering, a wait before settings open, recovery codes and commitments; the [changelog](CHANGELOG.md) has the full history.
 
-- **Now:** the Firefox Add-ons listing, awaiting Mozilla's review.
-- **Next:** Firefox for Android, once it has been tested on a real Android phone.
-- **Planned:** a setup helper for families: a small app for Windows, macOS and Linux that locks Kairos in (and undoes it) in a few clicks.
-- **When funded:** Safari on Mac, iPhone and iPad, which needs the Apple Developer Program and a Mac to build on.
-- **Being considered:** an optional, open source and self-hostable sync service, so a family or church group can share one set of settings.
+- **Now:** a setup helper for families: a small app for Windows, macOS and Linux that locks Kairos into Chrome, Edge and Firefox in a few clicks, and undoes it too.
+- **Next:** Kairos 1.0, the first stable release, after testing every site Kairos manages in Chrome, Edge and Firefox. It will ship alongside the setup helper.
+- **Planned:** Firefox for Android, once it has been tested on a real Android phone, and a Kairos app for Android.
+- **When funded:** Safari on Mac, iPhone and iPad, and a Kairos app for iPhone, which need the Apple Developer Program and a Mac to build on.
+- **Being considered:** groups for families and churches: an optional, open source and self-hostable sync service, so a household or church group can share one set of settings.
 
-The [roadmap page](https://kairosblocker.com/roadmap.html) has the details and what support pays for.
+The [roadmap page](https://kairosblocker.com/roadmap) has the details and what support pays for. To help with what Kairos costs to build, see [GitHub Sponsors](https://github.com/sponsors/RileyTheDev).
 
 ## Made with AI
 
-Kairos is built with help from AI assistants, and a person makes every final decision and reviews the code. The extension itself has no AI in it and sends nothing to AI services.
+Kairos is built with help from AI assistants, and a person makes every final decision and reviews the code. The extension itself has no AI in it and sends nothing to AI services. Read [Why Use AI?](https://kairosblocker.com/ai)
 
 ## License
 
