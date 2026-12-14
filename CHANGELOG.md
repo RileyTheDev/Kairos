@@ -11,6 +11,9 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [0.6.1] - 2026-12-14
 
+### Changed
+- **About:** the full "Why I built Kairos" from kairosblocker.com: the verse first, then what *kairos* means and why Kairos exists, signed. The verse's bar is white instead of red.
+
 ### Fixed
 - "Go back" on the blocked page could reload it over and over when the page before it was on the blocked site too, for example when blocked hours began with YouTube open. It now steps over those pages and leaves the site in one click; with nothing earlier in the tab, it offers "Open a new tab".
 - **"Reset today's time" reset nothing** in 0.6.0, though it said "Time reset".

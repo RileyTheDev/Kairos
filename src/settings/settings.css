@@ -169,11 +169,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-switch-o
 .about { display: flex; gap: 20px; align-items: flex-start; }
 .about-logo { width: 72px; height: 72px; flex-shrink: 0; }
 .about h2 { margin-bottom: 10px; }
-.about-body { max-width: 62ch; }
+.about-body { max-width: 62ch; margin-top: 18px; }
 .about-body p { margin: 0 0 10px; line-height: 1.55; }
+.about-body .about-sig { margin-top: 18px; font-weight: 500; line-height: 1.4; }
+.about-sig small { display: block; color: var(--color-text-secondary); font-weight: 400; font-size: 0.8125rem; }
 .about-verse {
-  margin: 18px 0 0; padding: 4px 0 4px 14px; max-width: 62ch; color: var(--color-text-secondary);
-  border-left: 2px solid var(--color-accent);
+  margin: 0; padding: 4px 0 4px 14px; max-width: 62ch; color: var(--color-text-secondary);
+  border-left: 2px solid var(--color-text-primary);
 }
 .about-verse p { margin: 0 0 4px; line-height: 1.55; font-style: italic; }
 .about-verse cite { font-style: normal; font-size: 0.8125rem; }
