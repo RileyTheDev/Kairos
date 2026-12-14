@@ -26,8 +26,16 @@
     BLOCKLIST: 'kairos_blocklist',
     // A reset started from the lock screen without the password: { startedAt, notified }.
     RESET: 'kairos_reset',
-    // Session storage: siteId -> { text, visitAt }, what the current visit is for.
+    // Session storage, emptied when the browser restarts and when Kairos is
+    // updated (so the old mm_* names of the next three need no migration):
+    // siteId -> { text, visitAt }, what the current visit is for.
     INTENTS: 'kairos_intents',
+    // siteId -> the last navigation or heartbeat on it (when a visit started).
+    VISITS: 'kairos_visits',
+    // tabId -> { siteId, url, issuedAt, seconds }, pause pages shown.
+    PAUSES: 'kairos_pauses',
+    // siteId or the budget -> when it was last credited time (counted once across tabs).
+    CREDITED: 'kairos_credited',
     // Wrong passwords or recovery codes in a row: { count, until }.
     FAILS: 'kairos_fails',
   };

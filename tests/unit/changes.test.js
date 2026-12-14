@@ -128,15 +128,18 @@ test('history records seconds by hour of the day', () => {
 
 test('reset drops optional site grants, local counters and session visit data', async () => {
   const { settings } = U.addCustomSite(onboarded(), 'Example', 'example.test');
-  const revoked = [], removed = [], session = {};
+  const K = U.STORAGE_KEYS;
+  const revoked = [], removed = [];
+  const session = { [K.SESSION]: { unlocked: true }, [K.INTENTS]: {}, [K.VISITS]: {}, [K.PAUSES]: {}, [K.CREDITED]: {}, other: 1 };
   const api = {
     permissions: { remove: async ({ origins }) => revoked.push(...origins) },
-    storage: { local: { remove: async keys => removed.push(...keys) }, session: { remove: async key => delete session[key], set: async values => Object.assign(session, values) } },
+    storage: { local: { remove: async keys => removed.push(...keys) }, session: { remove: async (keys) => { for (const k of [].concat(keys)) delete session[k]; } } },
   };
   await U.changeEffects({ type: 'reset' }, settings, api);
   assert.deepEqual(revoked.sort(), ['*://*.example.test/*', '*://example.test/*']);
-  assert.ok(removed.includes(U.STORAGE_KEYS.HISTORY));
-  assert.deepEqual(session, { mm_visits: {}, mm_pauses: {}, mm_credited: {} });
+  // The finished reset request goes too: otherwise "Erase everything now" stays on offer.
+  for (const key of [K.TIME, K.HISTORY, K.BLOCKLIST, K.RESET, K.FAILS]) assert.ok(removed.includes(key), key);
+  assert.deepEqual(session, { other: 1 });
 });
 
 test('content filter lists: add, remove, normalize and refuse bad entries', () => {

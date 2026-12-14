@@ -53,7 +53,7 @@ function fakeBrowser(initial) {
       },
       onChanged,
       session: {
-        async remove(key) { delete session[key]; },
+        async remove(keys) { for (const k of [].concat(keys)) delete session[k]; },
         async get(k) { return { [k]: JSON.parse(JSON.stringify(session[k] === undefined ? null : session[k])) || undefined }; },
         async set(o) { for (const [k, v] of Object.entries(o)) session[k] = JSON.parse(JSON.stringify(v)); },
       },

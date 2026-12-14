@@ -52,17 +52,15 @@ function updateKey(key, fallback, mutator, area = browser.storage.local) {
   return run;
 }
 
-// Per-browser-session state (survives the background being unloaded, gone
-// when Firefox restarts). In memory where storage.session isn't available.
-const memorySession = {};
-const sessionArea = (browser.storage && browser.storage.session) || {
-  async get(k) { return { [k]: memorySession[k] }; },
-  async set(o) { Object.assign(memorySession, o); },
-};
+// Per-browser-session state: survives the background being unloaded, gone
+// when the browser restarts.
+const sessionArea = browser.storage.session;
 // { siteId: lastActiveAt } — the last navigation or heartbeat on each site.
-const updateVisits = mutator => updateKey('mm_visits', () => ({}), mutator, sessionArea);
+const updateVisits = mutator => updateKey(STORAGE_KEYS.VISITS, () => ({}), mutator, sessionArea);
 // { tabId: { siteId, url, issuedAt, seconds } } — pause pages shown.
-const updatePauses = mutator => updateKey('mm_pauses', () => ({}), mutator, sessionArea);
+const updatePauses = mutator => updateKey(STORAGE_KEYS.PAUSES, () => ({}), mutator, sessionArea);
+// { siteId: { text, visitAt } } — what each site's current visit is for.
+const updateIntents = mutator => updateKey(STORAGE_KEYS.INTENTS, () => ({}), mutator, sessionArea);
 
 const updateTime = mutator => updateKey(STORAGE_KEYS.TIME, () => ({ sites: {} }), (t) => {
   t.sites = t.sites || {};
@@ -530,11 +528,11 @@ async function grantPass(tab, siteId, intent) {
 
 // ── What this visit is for (the pause page's question) ─────
 
-async function setIntent(siteId, value) {
-  const all = (await sessionArea.get(STORAGE_KEYS.INTENTS))[STORAGE_KEYS.INTENTS] || {};
-  if (value) all[siteId] = value;
-  else delete all[siteId];
-  await sessionArea.set({ [STORAGE_KEYS.INTENTS]: all });
+function setIntent(siteId, value) {
+  return updateIntents((all) => {
+    if (value) all[siteId] = value;
+    else delete all[siteId];
+  });
 }
 
 /** Only a tab on the site itself is told what the visit is for. */
@@ -549,7 +547,7 @@ async function getIntent(siteId) {
   const all = (await sessionArea.get(STORAGE_KEYS.INTENTS))[STORAGE_KEYS.INTENTS] || {};
   const rec = all[siteId];
   if (!rec) return null;
-  const visits = (await sessionArea.get('mm_visits')).mm_visits || {};
+  const visits = (await sessionArea.get(STORAGE_KEYS.VISITS))[STORAGE_KEYS.VISITS] || {};
   const config = U.getEffectiveConfig(await loadSettings(), siteId);
   if (!config || !config.interventions.askIntent || U.isNewVisit(visits[siteId], Date.now())) {
     await setIntent(siteId, null);
@@ -565,7 +563,7 @@ browser.tabs.onRemoved && browser.tabs.onRemoved.addListener((tabId) => {
   return U.withSettingsLock(async () => {
     const key = STORAGE_KEYS.SESSION;
     const session = (await sessionArea.get(key))[key];
-    if (session?.tabs.includes(tabId)) await browser.storage.session.remove(key);
+    if (session?.tabs?.includes(tabId)) await sessionArea.remove(key);
   });
 });
 
@@ -600,7 +598,7 @@ function notify(id, title, message) {
 // credit times live in session storage: Chrome stops an idle service worker
 // after ~30 s, and in-memory times would let the next reports count twice.
 // { id: lastCreditedAt } for sites and the budget.
-const updateCredited = mutator => updateKey('mm_credited', () => ({}), mutator, sessionArea);
+const updateCredited = mutator => updateKey(STORAGE_KEYS.CREDITED, () => ({}), mutator, sessionArea);
 
 /** Seconds to credit to each id for one report, wall-clock capped. */
 function creditSeconds(ids, seconds, now) {

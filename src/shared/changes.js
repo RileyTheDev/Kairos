@@ -231,11 +231,8 @@
     }
     if (change.type === 'reset') {
       const K = U.STORAGE_KEYS;
-      await api.storage.local.remove([K.TIME, K.SESSION, K.HISTORY, K.BLOCKLIST, K.RESET, K.FAILS]);
-      if (api.storage.session) {
-        await api.storage.session.remove(K.SESSION);
-        await api.storage.session.set({ mm_visits: {}, mm_pauses: {}, mm_credited: {} });
-      }
+      await api.storage.local.remove([K.TIME, K.HISTORY, K.BLOCKLIST, K.RESET, K.FAILS]);
+      await api.storage.session.remove([K.SESSION, K.INTENTS, K.VISITS, K.PAUSES, K.CREDITED]);
     }
     // 'resetTime' changes the time store, which only the background writes:
     // the settings page asks it to, the background applies it.
