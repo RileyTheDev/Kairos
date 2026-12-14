@@ -113,6 +113,8 @@
       return;
     }
     removeOverlay();
+    // Once per stretch of low time: again after borrowing time, or tomorrow.
+    if (status.state !== 'warn') toastShown = false;
     if (status.state === 'warn' && !toastShown) {
       toastShown = true;
       const mins = Math.max(1, Math.ceil(status.remainingSeconds / 60));

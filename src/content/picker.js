@@ -78,15 +78,18 @@
   const STABLE_ATTRS = ['data-testid', 'data-test-id', 'data-e2e', 'data-pagelet', 'aria-label', 'role', 'name'];
   const looksGenerated = s => /\d{3,}|^[a-z]{1,3}\d|[A-Z0-9]{6,}|^x[a-z0-9]{5,}$|__|--[a-z0-9]{5,}/.test(s);
   const esc = s => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&'));
+  // Saved rules can't contain braces (they become a style sheet), and values
+  // with backslashes or line breaks are skipped rather than escaped.
+  const usable = s => !looksGenerated(s) && !/[{}\\\n\r\f]/.test(s);
 
   function part(el) {
     const tag = el.tagName.toLowerCase();
-    if (el.id && !looksGenerated(el.id)) return `${tag}#${esc(el.id)}`;
+    if (el.id && usable(el.id)) return `${tag}#${esc(el.id)}`;
     for (const attr of STABLE_ATTRS) {
       const v = el.getAttribute(attr);
-      if (v && v.length <= 60 && !looksGenerated(v)) return `${tag}[${attr}="${v.replace(/"/g, '\\"')}"]`;
+      if (v && v.length <= 60 && usable(v)) return `${tag}[${attr}="${v.replace(/"/g, '\\"')}"]`;
     }
-    const classes = Array.from(el.classList).filter(c => !looksGenerated(c)).slice(0, 2);
+    const classes = Array.from(el.classList).filter(usable).slice(0, 2);
     if (classes.length) return tag + classes.map(c => '.' + esc(c)).join('');
     return tag;
   }

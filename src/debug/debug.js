@@ -6,7 +6,9 @@ async function main() {
   const all = await browser.storage.local.get(null);
   const redacted = U.clone(all);
   const s = redacted[U.STORAGE_KEYS.SETTINGS];
+  // The report is meant to be shared: no password or recovery-code hashes.
   if (s && s.passwordHash) s.passwordHash = '(set)';
+  if (s && s.recoveryHash) s.recoveryHash = '(set)';
   $('storage').textContent = JSON.stringify(redacted, null, 2);
 
   const settings = U.normalizeSettings(all[U.STORAGE_KEYS.SETTINGS]);
