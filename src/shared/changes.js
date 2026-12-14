@@ -227,7 +227,8 @@
       const origins = sites => sites.flatMap(site => site.hosts.flatMap(h => [`*://${h}/*`, `*://*.${h}/*`]));
       const retained = new Set(origins(after.customSites));
       const removed = origins(before.customSites).filter(origin => !retained.has(origin));
-      if (removed.length) await api.permissions.remove({ origins: removed });
+      // The change is already saved: a refusal here mustn't fail it.
+      if (removed.length) await api.permissions.remove({ origins: removed }).catch(() => {});
     }
     if (change.type === 'reset') {
       const K = U.STORAGE_KEYS;

@@ -596,6 +596,26 @@ async function urlOf(context) {
   await unlockWith('grace123');
   await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
 
+  // A site's "Reset today's time" button gives the time back.
+  await setS(`s.siteOverrides.reddit = { timeLimit: { enabled: true, dailyMinutes: 15, lockBehavior: 'hard' } }`);
+  await useUp('reddit', 16 * 60);
+  await extPage('src/settings/settings.html#reddit');
+  const resetBtn = `[...document.querySelectorAll('#panel-reddit button')].find(b => b.textContent === "Reset today's time")`;
+  check('reset today’s time: the button is there', !!await waitFor(ext, `!!${resetBtn}`));
+  await evaluate(ext, `${resetBtn}.click(); true`);
+  check('reset today’s time: the time is back', !!await waitFor(ext, `browser.storage.local.get('kairos_time').then(r => (r.kairos_time?.sites?.reddit?.seconds || 0) === 0)`));
+  await setS(`delete s.siteOverrides.reddit`);
+
+  // "Erase everything" during a commitment: refused, and the page stays where it is.
+  await setS(`s.commitUntil = Date.now() + 86400000`);
+  await extPage('src/settings/settings.html#general');
+  await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
+  await evaluate(ext, `import('./lock.js').then(m => m.resetEverything()); true`);
+  await sleep(1000);
+  check('erase everything: refused during a commitment, no setup screen', await evaluate(ext, `document.getElementById('setup-screen').hidden && !document.getElementById('settings-screen').hidden`)
+    && await evaluate(ext, `${S}.then(s => !!s.passwordHash && s.onboardingComplete)`));
+  await setS(`s.commitUntil = null`);
+
   // Phone width (Firefox for Android): no page scrolls sideways. Each page is
   // loaded in a 390 px iframe (BiDi can't resize privileged pages; media
   // queries follow the iframe's width).
@@ -655,6 +675,20 @@ async function urlOf(context) {
     if (process.env.E2E_LIVE_PROBE) console.log('  probe: ' + await evaluate(web, process.env.E2E_LIVE_PROBE).catch(e => e.message));
     for (const line of report.split('\n')) if (/\t[1-9]\d*$|\tinvalid$|·/.test(line)) console.log('  ' + line);
   }
+
+  // Last, because it erases everything: a reset finished from the lock screen
+  // after its 24-hour wait takes the usage data and the reset request with it.
+  await extPage('src/settings/settings.html#general');
+  if (await evaluate(ext, `!document.getElementById('lock-screen').hidden`)) await unlockWith('grace123');
+  await waitFor(ext, `!document.getElementById('settings-screen').hidden`);
+  await useUp('reddit', 60);
+  await lockNow();
+  await evaluate(ext, `browser.storage.local.set({ kairos_reset: { startedAt: Date.now() - 25 * 3600000 } })`);
+  await waitFor(ext, `!document.getElementById('lock-reset-finish').hidden`);
+  await evaluate(ext, `window.confirm = () => true; document.getElementById('lock-reset-finish').click(); true`);
+  check('reset finished: the setup screen', !!await waitFor(ext, `!document.getElementById('setup-screen').hidden`));
+  check('reset finished: settings, usage time and the reset request are gone', !!await waitFor(ext,
+    `browser.storage.local.get(null).then(r => !r.kairos_settings?.passwordHash && !r.kairos_time && !r.kairos_reset)`));
 
   if (pageErrors.length) console.log('\nErrors logged by extension pages:\n' + pageErrors.join('\n'));
   const failed = results.filter(r => !r).length;

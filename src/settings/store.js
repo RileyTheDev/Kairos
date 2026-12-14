@@ -62,13 +62,16 @@ export async function commit(change, message = 'Saved') {
         return false;
       }
     }
-    await save(after, message);
-    return true;
-    await U.changeEffects(change, before);
+    // Today's time lives in the time store, which only the background writes.
     if (change.type === 'resetTime') {
       const r = await browser.runtime.sendMessage({ type: 'resetTime', siteId: change.site }).catch(() => null);
       if (!r?.ok) toast('Could not reset — unlock again.');
+      else if (message) toast(message);
+      return !!r?.ok;
     }
+    await save(after, message);
+    await U.changeEffects(change, before);
+    return true;
   });
 }
 

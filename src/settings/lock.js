@@ -206,7 +206,8 @@ $('password-form').addEventListener('submit', async (e) => {
 });
 
 export async function resetEverything() {
-  await commit({ type: 'reset' }, null);
+  // Refused during a commitment (the page is redrawn and says why): stay put.
+  if (!await commit({ type: 'reset' }, null)) return;
   await load();
   showSetup();
 }
