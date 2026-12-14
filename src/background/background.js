@@ -832,8 +832,10 @@ async function ensureAlarm(name, periodInMinutes) {
   if (!existing || existing.periodInMinutes !== periodInMinutes) browser.alarms.create(name, { periodInMinutes });
 }
 
-// Weekly report (spec §6.2.3: Sunday evening): checked hourly.
-ensureAlarm('kairos-weekly', 60);
+// Hourly: the weekly report (spec §6.2.3: Sunday evening) and the end of a
+// reset's 24-hour wait. (Named kairos-weekly through 0.6.)
+ensureAlarm('kairos-hourly', 60);
+browser.alarms.clear('kairos-weekly').catch(() => {});
 // Blocked hours: once a minute, close off tabs that were already open when
 // the blocked time began (navigation checks only see new page loads).
 ensureAlarm('kairos-schedule', 1);
@@ -852,7 +854,7 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== 'kairos-weekly') return;
+  if (alarm.name !== 'kairos-hourly') return;
   await ready;
   const settings = await loadSettings();
   if (!settings.enabled || !settings.analytics.enabled || !settings.analytics.weeklyReport) return;
@@ -881,7 +883,7 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
 // A reset started from the lock screen: say when its 24-hour wait is over
 // (checked with the hourly alarm).
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== 'kairos-weekly') return;
+  if (alarm.name !== 'kairos-hourly') return;
   await ready;
   const key = STORAGE_KEYS.RESET;
   const request = (await browser.storage.local.get(key))[key];

@@ -283,7 +283,7 @@ test('weekly report fires once on Sunday evening, only with history on', async (
   try {
     const bg = boot(on({ analytics: { enabled: true, weeklyReport: true } }));
     bg.store[U.STORAGE_KEYS.HISTORY] = U.recordHistory(undefined, 'youtube', 60, sunday);
-    const fire = () => Promise.all(bg.browser.alarms.onAlarm.fire({ name: 'kairos-weekly' }));
+    const fire = () => Promise.all(bg.browser.alarms.onAlarm.fire({ name: 'kairos-hourly' }));
     await fire();
     await fire();
     const weekly = bg.calls.notifications.filter(n => n.id === 'kairos-weekly');
@@ -291,7 +291,7 @@ test('weekly report fires once on Sunday evening, only with history on', async (
     assert.match(weekly[0].message, /^1 min on managed sites in the last 7 days\.$/);
 
     const off = boot(on({ analytics: { enabled: false } }));
-    await Promise.all(off.browser.alarms.onAlarm.fire({ name: 'kairos-weekly' }));
+    await Promise.all(off.browser.alarms.onAlarm.fire({ name: 'kairos-hourly' }));
     assert.equal(off.calls.notifications.length, 0);
   } finally {
     global.Date = RealDate;
@@ -313,11 +313,19 @@ test('blocked hours block every managed site, before any other rule', async () =
 test('alarms are created once, not reset every time the background wakes', async () => {
   const first = boot(on());
   await flush();
-  assert.deepEqual([...first.calls.alarmCreates].sort(), ['kairos-blocklist', 'kairos-schedule', 'kairos-weekly']);
+  assert.deepEqual([...first.calls.alarmCreates].sort(), ['kairos-blocklist', 'kairos-hourly', 'kairos-schedule']);
   // Firefox runs the script again on the next wake; the alarms already exist.
   const again = boot(undefined, { fake: first });
   await flush();
   assert.equal(again.calls.alarmCreates.length, 3, 'no alarm was replaced');
+});
+
+test('the hourly alarm replaces the one named kairos-weekly before 0.7', async () => {
+  const fake = fakeBrowser(on());
+  fake.calls.alarms['kairos-weekly'] = { name: 'kairos-weekly', periodInMinutes: 60 };
+  boot(null, { fake });
+  await flush();
+  assert.deepEqual(Object.keys(fake.calls.alarms).sort(), ['kairos-blocklist', 'kairos-hourly', 'kairos-schedule']);
 });
 
 test('two tabs of one site counting at once count the time once', async () => {
@@ -729,7 +737,7 @@ test('a reset started on the lock screen: one notification once its 24-hour wait
   const bg = boot(null, { fake });
   await flush();
   bg.store[U.STORAGE_KEYS.RESET] = { startedAt: Date.now() - 23 * H };
-  const fire = () => Promise.all(bg.browser.alarms.onAlarm.fire({ name: 'kairos-weekly' }));
+  const fire = () => Promise.all(bg.browser.alarms.onAlarm.fire({ name: 'kairos-hourly' }));
   await fire();
   assert.equal(bg.calls.notifications.filter(n => n.id === 'kairos-reset').length, 0, 'not before the wait is over');
   bg.store[U.STORAGE_KEYS.RESET] = { startedAt: Date.now() - 25 * H };
