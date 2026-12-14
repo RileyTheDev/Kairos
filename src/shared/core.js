@@ -185,8 +185,6 @@
     },
   };
 
-
-
   // ── Content filtering ───────────────────────────────────
 
   const FILTER_LISTS = ['words', 'blockedDomains', 'allowedDomains', 'accounts', 'allowOnly'];
@@ -780,10 +778,9 @@
     return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${time}`;
   }
 
-  // ── Quotes ──────────────────────────────────────────────
+  // ── Your own words ──────────────────────────────────────
 
-
-  /** The words for a lock screen: the user's own, else a random bundled quote, else null. */
+  // Limits on the user's list of words (shown on blocked, pause and lock screens).
   const MAX_WORDS = 200;
   const MAX_WORD_TEXT = 400;
   const MAX_WORD_REF = 80;
@@ -937,7 +934,6 @@
     });
   }
 
-  /** Built-in profiles, plus the user's custom sites when settings are given. */
   // ── Commitment: is a change a loosening? ───────────────
 
   const MAX_COMMIT_DAYS = 366;
@@ -1021,6 +1017,7 @@
     return out;
   }
 
+  /** Built-in profiles, plus the user's custom sites when settings are given. */
   function getProfiles(settings) {
     const list = PROFILES.slice();
     if (settings && Array.isArray(settings.customSites)) {
@@ -1230,9 +1227,6 @@
     return { settings: normalizeSettings(out), migrated: true };
   }
 
-  // ── Custom sites & rules ────────────────────────────────
-
-  /** Add a site the user wants managed. Returns { settings, site } (existing site if already added). */
   /** Validate a backup before attempting to replace the user's current configuration. */
   function readSettingsBackup(data) {
     if (!isPlainObject(data) || data.kairosSettings !== 1) throw new Error('Choose a Kairos settings export.');
@@ -1260,6 +1254,9 @@
     return migrateSettings({ ...saved, schemaVersion: version }).settings;
   }
 
+  // ── Custom sites & rules ────────────────────────────────
+
+  /** Add a site the user wants managed. Returns { settings, site } (existing site if already added). */
   function addCustomSite(settings, name, domain) {
     const host = normalizeHost(domain);
     if (!host) throw new Error('That doesn’t look like a website address.');

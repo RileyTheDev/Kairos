@@ -158,14 +158,14 @@
       case 'filterRemove': {
         if (!U.FILTER_LISTS.includes(change.list)) throw new Error('Unknown list: ' + change.list);
         const cf = s.contentFilter;
+        // Accounts and allowOnly are lists of account names, one list per site.
         const perSite = change.list === 'accounts' || change.list === 'allowOnly';
-        const isAccounts = perSite;
         if (perSite && !U.getProfile(site, s)) throw new Error('No such site');
         if (change.list === 'allowOnly' && !U.getProfile(site, s).accounts?.allowOnly) throw new Error('Not available on this site');
-        const value = isAccounts ? U.normalizeAccountName(change.value)
+        const value = perSite ? U.normalizeAccountName(change.value)
           : change.list === 'words' ? U.normalizeFilterWord(change.value)
             : U.normalizeHost(change.value);
-        if (!value) throw new Error(isAccounts ? 'That doesn’t look like an account name.' : change.list === 'words' ? 'Type a word or phrase.' : 'That doesn’t look like a website address.');
+        if (!value) throw new Error(perSite ? 'That doesn’t look like an account name.' : change.list === 'words' ? 'Type a word or phrase.' : 'That doesn’t look like a website address.');
         const list = perSite ? (cf[change.list][site] || []) : cf[change.list];
         const next = list.filter(v => v !== value);
         if (change.type === 'filterAdd') {

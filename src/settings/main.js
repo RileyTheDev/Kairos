@@ -2,9 +2,8 @@
  * Kairos settings — entry module.
  *
  * Screens: setup (first run) → lock → settings. Every change is saved
- * immediately; content scripts
- * pick it up via storage.onChanged. Site panels are generated from the
- * registered profiles.
+ * immediately; content scripts pick it up via storage.onChanged. Site panels
+ * are generated from the registered profiles.
  *
  * Modules: dom (helpers) · store (state, commit, session) · lock · general ·
  * filter · schedule · site-panel · presets-io · custom-sites · tour · insights.

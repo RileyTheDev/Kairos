@@ -80,7 +80,6 @@ export function renderAbout() {
   $('version').textContent = 'v' + browser.runtime.getManifest().version;
 }
 
-
 async function setAnalytics(key, value, message) {
   await commit({ type: 'set', values: { [`analytics.${key}`]: value } }, message);
   renderGeneral();

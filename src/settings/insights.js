@@ -274,7 +274,6 @@
     ]);
   }
 
-
   function viewSwitch(ctx) {
     const btn = (id, label) => el('button', {
       type: 'button', class: 'seg-btn', role: 'tab', 'aria-selected': String(view === id), text: label,

@@ -237,7 +237,7 @@ document.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click'
   if (kind === 'clear' && !confirm('Clear every blocked hour?')) return;
   // Quick fills add to what's marked; "Clear all" starts over.
   let sch = kind === 'clear'
-    ? { ...schedule(), slots: Array.from({ length: 7 }, () => '0'.repeat(U.SLOTS_PER_DAY)) }
+    ? { ...schedule(), slots: U.emptySlots() }
     : schedule();
   if (kind === 'nights') sch = U.paintSchedule(sch, [0, 1, 2, 3, 4, 5, 6], 22 * 60 + 30, 8 * 60, true);
   // Sunday–Thursday nights, into Monday–Friday mornings.

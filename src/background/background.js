@@ -279,11 +279,11 @@ const DNR = browser.declarativeNetRequest;
 const UPDATE_RULE_BASE = 100;
 const PER_RULE = 1000;
 
-/** The downloaded differences from the bundled list, while updates are on. */
 // The differences are against the list of one version of Kairos; after an
 // update they no longer apply until the next check (made right away).
 const VERSION = browser.runtime.getManifest ? browser.runtime.getManifest().version : '';
 
+/** The downloaded differences from the bundled list, while updates are on. */
 async function blocklistUpdate(settings) {
   if (!settings.contentFilter.explicitUpdates) return null;
   const r = await browser.storage.local.get(STORAGE_KEYS.BLOCKLIST);
