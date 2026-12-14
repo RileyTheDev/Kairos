@@ -689,6 +689,21 @@ test('opt-in list updates keep the differences from the bundled list as rules', 
   assert.equal(bg.calls.updates.length, 1);
 });
 
+test('a failed check is tried again after a few hours, not on every wake', async () => {
+  const clock = noonClock();
+  const fake = fakeBrowser(on({ contentFilter: { explicitUpdates: true } }));
+  const wake = async () => { boot(null, { fake, clock }); await flush(); await flush(); };
+  const fetches = () => (fake.fetched || []).length;
+  await wake();
+  assert.equal(fetches(), 1, 'the first check');
+  assert.equal(fake.store[U.STORAGE_KEYS.BLOCKLIST].ok, false);
+  await wake();
+  assert.equal(fetches(), 1, 'not again on a wake');
+  clock.advance(7 * 3600000);
+  await wake();
+  assert.equal(fetches(), 2, 'again after the wait');
+});
+
 test('a failed or suspicious update keeps the bundled list and says why', async () => {
   const fake = fakeBrowser(on({ contentFilter: { explicitUpdates: true } }));
   fake.remote = { [U.EXPLICIT_SOURCES[0].raw('HEAD')]: 'only.example' }; // too short; the other 404s

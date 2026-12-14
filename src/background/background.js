@@ -396,6 +396,8 @@ async function filterReason(settings, url) {
 // rules. Plain GET requests to GitHub; nothing about the user is sent.
 
 const UPDATE_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+// After a check that didn't work: try again after this long, not on every wake.
+const RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
 const MAX_DIFFERENCE = 50000;
 let updating = null;
 
@@ -411,7 +413,14 @@ async function runBlocklistUpdate(force) {
   const key = STORAGE_KEYS.BLOCKLIST;
   const previous = (await browser.storage.local.get(key))[key] || {};
   const now = Date.now();
-  if (!force && previous.version === VERSION && previous.checkedAt && now - previous.checkedAt < UPDATE_EVERY_MS) return { ok: true, skipped: true };
+  if (!force && previous.checkedAt) {
+    // A good check for this version lasts a week. A failed one waits a few
+    // hours before the next try, whatever version it was for: the
+    // background wakes many times an hour.
+    const since = now - previous.checkedAt;
+    if (previous.ok && previous.version === VERSION && since < UPDATE_EVERY_MS) return { ok: true, skipped: true };
+    if (!previous.ok && previous.attemptVersion === VERSION && since >= 0 && since < RETRY_AFTER_MS) return { ok: false, skipped: true };
+  }
   let result;
   try {
     const all = [];
@@ -431,8 +440,8 @@ async function runBlocklistUpdate(force) {
     if (added.length > MAX_DIFFERENCE || removed.length > MAX_DIFFERENCE) throw new Error('The downloaded list changed too much to use; update Kairos instead.');
     result = { checkedAt: now, version: VERSION, ok: true, count: domains.length, added, removed };
   } catch (e) {
-    // Keep the last good differences.
-    result = { ...previous, checkedAt: now, ok: false, error: e.message || 'The download failed.' };
+    // Keep the last good differences (used only if they're for this version).
+    result = { ...previous, checkedAt: now, attemptVersion: VERSION, ok: false, error: e.message || 'The download failed.' };
   }
   await browser.storage.local.set({ [key]: result });
   return { ok: result.ok, error: result.error };

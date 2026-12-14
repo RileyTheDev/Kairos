@@ -67,11 +67,13 @@ function listEditor({ list, site, values, placeholder, label, empty }) {
 /** The last update: when, what changed, or why it failed; and Check now. */
 function updateStatus(update) {
   const when = ts => new Date(ts).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+  // Differences found for another version of Kairos aren't used (see the background).
+  const current = !!update && update.version === browser.runtime.getManifest().version && Array.isArray(update.added);
   let text = 'Not checked yet.';
-  if (update && update.ok) {
+  if (update && update.ok && current) {
     text = `Checked ${when(update.checkedAt)}: ${update.added.length.toLocaleString()} sites added and ${update.removed.length.toLocaleString()} removed since this version’s list.`;
-  } else if (update && update.checkedAt) {
-    text = `Last check, ${when(update.checkedAt)}, didn’t work: ${update.error} ${update.added ? 'The previous update is still in use.' : 'The list in this version is still in use.'}`;
+  } else if (update && !update.ok && update.checkedAt) {
+    text = `Last check, ${when(update.checkedAt)}, didn’t work: ${update.error} ${current ? 'The previous update is still in use.' : 'The list in this version is still in use.'}`;
   }
   const btn = el('button', { class: 'btn', text: 'Check now' });
   btn.addEventListener('click', async () => {
