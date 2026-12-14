@@ -9,6 +9,8 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
 ### Fixed
 - "Go back" on the blocked page could reload it over and over when the page before it was on the blocked site too, for example when blocked hours began with YouTube open. It now steps over those pages and leaves the site in one click; with nothing earlier in the tab, it offers "Open a new tab".
 - **"Reset today's time" reset nothing** in 0.6.0, though it said "Time reset".
@@ -221,7 +223,8 @@ Not published. The first prototype: a YouTube-only filter, built in a day.
 - Licensed under Mozilla Public License 2.0
 - AI-assisted development (Qwen)
 
-[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/RileyTheDev/Kairos/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/RileyTheDev/Kairos/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/RileyTheDev/Kairos/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/RileyTheDev/Kairos/releases/tag/v0.5.1

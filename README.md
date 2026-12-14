@@ -162,7 +162,7 @@ Sites change their markup often. If something stops being hidden, the debug repo
 
 ## Roadmap
 
-The current version is 0.6.0, which adds Content filtering, a wait before settings open, recovery codes and commitments; the [changelog](CHANGELOG.md) has the full history.
+The current version is 0.6.1, which fixes "Erase everything" and "Reset today's time" and a "Go back" loop on the blocked page. 0.6.0 added Content filtering, a wait before settings open, recovery codes and commitments; the [changelog](CHANGELOG.md) has the full history.
 
 - **Now:** a setup helper for families: a small app for Windows, macOS and Linux that locks Kairos into Chrome, Edge and Firefox in a few clicks, and undoes it too.
 - **Next:** Kairos 1.0, the first stable release, after testing every site Kairos manages in Chrome, Edge and Firefox. It will ship alongside the setup helper.
