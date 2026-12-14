@@ -309,6 +309,9 @@ async function urlOf(context) {
   await setS(`delete s.siteOverrides.pinterest`);
 
   // Daily budget (hard, 1 minute) used up: every site it covers is blocked.
+  // Leave Pinterest first: its tab would count toward the budget and could
+  // write the time store back over the "used up" written here.
+  await send('browsingContext.navigate', { context: web, url: 'data:text/html,<p>between', wait: 'complete' }).catch(() => {});
   await setS(`s.budget = { enabled: true, dailyMinutes: 1, lockBehavior: 'hard', scope: { mode: 'except', sites: [] } }`);
   await useUp('__budget', 61);
   await expectNav('https://www.youtube.com/results?search_query=budget', /reason=budget&site=youtube/, 'daily budget: used up, YouTube is blocked');
