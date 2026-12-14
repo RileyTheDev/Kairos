@@ -1093,6 +1093,10 @@
     merged.customRules = normalizeRules(merged.customRules);
     merged.contentFilter = normalizeContentFilter(merged.contentFilter);
     if (!UNLOCK_DELAYS.includes(merged.unlockDelayMinutes)) merged.unlockDelayMinutes = 0;
+    // Minutes of inactivity before settings lock. A missing or zero value
+    // (a hand-edited file) would lock settings the moment they open.
+    const timeout = Math.round(Number(merged.sessionTimeout));
+    merged.sessionTimeout = timeout >= 1 && timeout <= 1440 ? timeout : 5;
     merged.unlockDelayWarned = merged.unlockDelayWarned === true;
     if (typeof merged.recoveryHash !== 'string') merged.recoveryHash = null;
     if (!Number.isFinite(merged.commitUntil) || merged.commitUntil <= 0) merged.commitUntil = null;

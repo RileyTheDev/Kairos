@@ -42,7 +42,6 @@ export function renderSitePanel(profile) {
     !settings.enabled ? el('p', { class: 'warn small', text: 'Protection is off in General, so nothing is applied right now.' }) : null,
   ]));
 
-
   // Host access (custom sites, or if the user revoked it in Firefox)
   const access = el('div', { class: 'card access', hidden: '' });
   panel.append(access);
@@ -51,7 +50,7 @@ export function renderSitePanel(profile) {
     if (ok) return;
     access.append(
       el('h3', { text: 'Kairos can’t reach this site' }),
-      el('p', { class: 'muted', text: `Firefox hasn’t given Kairos access to ${profile.hosts[0]}, so nothing here is applied yet.` }),
+      el('p', { class: 'muted', text: `The browser hasn’t given Kairos access to ${profile.hosts[0]}, so nothing here is applied yet.` }),
       el('button', {
         class: 'btn btn-primary', text: 'Allow access',
         onclick: () => {
@@ -196,14 +195,24 @@ function timeCard(profile, config) {
     renderSitePanel(profile);
   };
 
-  const usage = el('p', { class: 'muted small', text: 'Loading usage…' });
-  browser.runtime.sendMessage({ type: 'getStatus', siteId: profile.id }).then((res) => {
-    if (!res) return;
-    const s = res.status;
-    usage.textContent = tl.enabled
-      ? `Today: ${U.formatMinutes(s.usedSeconds)} used of ${U.formatMinutes(s.allowanceSeconds)}.`
-      : `Today: ${U.formatMinutes(s.usedSeconds)} used.`;
-  }).catch(() => { usage.textContent = ''; });
+  // Today's time is only counted for a site with a time limit; without one,
+  // the usage history (if it's on) has it.
+  const usage = el('p', { class: 'muted small', text: '' });
+  if (tl.enabled) {
+    usage.textContent = 'Loading usage…';
+    browser.runtime.sendMessage({ type: 'getStatus', siteId: profile.id }).then((res) => {
+      if (!res) return;
+      const s = res.status;
+      usage.textContent = `Today: ${U.formatMinutes(s.usedSeconds)} used of ${U.formatMinutes(s.allowanceSeconds)}.`;
+    }).catch(() => { usage.textContent = ''; });
+  } else if (state.settings.analytics.enabled) {
+    browser.storage.local.get(U.STORAGE_KEYS.HISTORY).then((r) => {
+      const today = U.historyDays(r[U.STORAGE_KEYS.HISTORY], 1, Date.now())[0];
+      usage.textContent = `Today: ${U.formatMinutes(today.sites[profile.id] || 0)}.`;
+    }).catch(() => {});
+  }
+  // The time store also holds today's visits (a visit limit counts them).
+  const counted = tl.enabled || iv.maxVisitsPerDay > 0;
 
   const body = [
     el('h3', { text: 'Daily time limit' }),
@@ -244,15 +253,15 @@ function timeCard(profile, config) {
         : null,
     );
   }
-  body.push(el('div', { class: 'row usage' }, [
+  if (counted || state.settings.analytics.enabled) body.push(el('div', { class: 'row usage' }, [
     usage,
-    el('button', {
-      class: 'btn', text: "Reset today's time",
+    counted ? el('button', {
+      class: 'btn', text: tl.enabled ? "Reset today's time" : "Reset today's visits",
       onclick: async () => {
-        await commit({ type: 'resetTime', site: profile.id }, 'Time reset');
+        await commit({ type: 'resetTime', site: profile.id }, tl.enabled ? 'Time reset' : 'Visits reset');
         renderSitePanel(profile);
       },
-    }),
+    }) : null,
   ]));
   return el('div', { class: 'card' }, body);
 }

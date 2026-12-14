@@ -194,10 +194,7 @@ export function renderSchedule() {
 
   const hours = U.scheduleHours(sch);
   $('schedule-total').textContent = hours ? `${hours % 1 ? hours.toFixed(1) : hours} hours a week marked.` : 'No hours marked.';
-
-  const status = $('schedule-status');
-  status.textContent = U.scheduleStatusText(settings, Date.now(), sch);
-  status.classList.toggle('active', sch.enabled && settings.enabled && U.scheduleActive(settings, Date.now(), sch));
+  renderStatus();
 
   const list = $('schedule-sites');
   list.textContent = '';
@@ -206,6 +203,15 @@ export function renderSchedule() {
       U.scheduleCovers(sch, p.id),
       on => run({ type: 'scheduleSite', site: p.id, value: on }, on ? `${p.name} blocked during these hours` : `${p.name} left out`)));
   }
+}
+
+/** "Blocking now, until …": the only part that changes with the time. */
+function renderStatus() {
+  const { settings } = state;
+  const sch = schedule();
+  const status = $('schedule-status');
+  status.textContent = U.scheduleStatusText(settings, Date.now(), sch);
+  status.classList.toggle('active', sch.enabled && settings.enabled && U.scheduleActive(settings, Date.now(), sch));
 }
 
 $('schedule-enabled').addEventListener('change', async (e) => {
@@ -241,5 +247,6 @@ document.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click'
   await saveSlots(sch.slots, kind === 'clear' ? 'Cleared' : 'Hours added', kind !== 'clear');
 }));
 
-// Keep the status line current while the page is open.
-setInterval(() => { if (state.activeTab === 'schedule' && state.settings) renderSchedule(); }, 60000);
+// Keep the status line current while the page is open (only the line: a full
+// redraw would take keyboard focus away and repaint a drag in progress).
+setInterval(() => { if (state.activeTab === 'schedule' && state.settings) renderStatus(); }, 60000);

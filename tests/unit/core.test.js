@@ -524,6 +524,13 @@ test('unlock delay and recovery hash are normalized; a reset waits 24 hours', ()
   assert.equal(U.resetStatus({ startedAt: t0 }, d, t0 - H).readyAt, t0 - H + 24 * H);
 });
 
+test('the lock timeout is a sensible number of minutes, else 5', () => {
+  // A zero or missing timeout would lock settings the moment they open.
+  for (const bad of [null, 0, -3, 'abc', undefined, 99999]) assert.equal(U.normalizeSettings({ sessionTimeout: bad }).sessionTimeout, 5, String(bad));
+  assert.equal(U.normalizeSettings({ sessionTimeout: 15 }).sessionTimeout, 15);
+  assert.equal(U.normalizeSettings({ sessionTimeout: '30' }).sessionTimeout, 30);
+});
+
 test('importing settings never brings a recovery code or replaces the password', () => {
   const s = U.normalizeSettings({ onboardingComplete: true, passwordHash: 'mine', recoveryHash: 'my-code' });
   const after = U.applyChange(s, { type: 'import', settings: { passwordHash: 'theirs', recoveryHash: 'their-code', unlockDelayMinutes: 5 } });
