@@ -444,6 +444,29 @@ async function urlOf(context) {
     let back = '';
     for (let i = 0; i < 40 && !back.startsWith('data:'); i++) { await sleep(250); back = await urlOf(web); }
     check('blocked page: one "Go back" leaves the blocked site', back.startsWith('data:'), back);
+
+    // Blocked hours begin with YouTube open: the page before the blocked one is
+    // blocked too. "Go back" steps over it and stays there (it used to bounce
+    // between two blocked pages for good).
+    const blockedHours = on => evaluate(ext, `browser.storage.local.get('kairos_settings').then(r => { const s = r.kairos_settings;
+      s.schedules[0] = { ...s.schedules[0], enabled: ${on}, slots: Array.from({ length: 7 }, () => '1'.repeat(48)), scope: { mode: 'except', sites: [] } };
+      return browser.storage.local.set({ kairos_settings: s }); })`);
+    await send('browsingContext.navigate', { context: web, url: 'data:text/html,<title>before</title>before', wait: 'complete' });
+    for (const u of ['https://www.youtube.com/', 'https://www.youtube.com/results?search_query=kairos']) {
+      await send('browsingContext.navigate', { context: web, url: u, wait: 'complete' }).catch(() => {});
+    }
+    await sleep(1500);
+    await blockedHours(true);
+    let hoursUrl = '';
+    for (let i = 0; i < 40 && !/reason=schedule&site=youtube/.test(hoursUrl); i++) { await sleep(250); hoursUrl = await urlOf(web); }
+    check('blocked hours: an open YouTube tab is blocked', /reason=schedule&site=youtube/.test(hoursUrl), hoursUrl);
+    await waitFor(web, `!document.getElementById('back-btn').hidden`);
+    await evaluate(web, `document.getElementById('back-btn').click()`).catch(() => {});
+    await sleep(4000); // past the 3 s that going back may take
+    const left = await urlOf(web);
+    await sleep(1500);
+    check('blocked hours: one "Go back" leaves YouTube, and stays', left.startsWith('data:') && await urlOf(web) === left, left);
+    await blockedHours(false);
   }
 
   // ── Stage 2: wait before settings open, recovery code, the 24-hour reset ──

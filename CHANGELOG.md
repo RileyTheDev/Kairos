@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Development began on November 28, 2026. 0.5.1 is the first public release. Earlier versions were development milestones that were never published; their dates are when the work was done.
 
+## [Unreleased]
+
+### Fixed
+- "Go back" on the blocked page could reload it over and over when the page before it was on the blocked site too, for example when blocked hours began with YouTube open. It now steps over those pages and leaves the site in one click; with nothing earlier in the tab, it offers "Open a new tab".
+
 ## [0.6.0] - 2026-12-07
 
 ### Added

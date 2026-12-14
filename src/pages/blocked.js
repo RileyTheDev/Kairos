@@ -11,32 +11,50 @@ async function main() {
   const $ = id => document.getElementById(id);
 
   // ── Going back ───────────────────────────────────────────
-  // The page before this one is often another page of the same blocked site,
-  // which comes straight back here. So "Go back" keeps going back on its own
-  // until it reaches a page that isn't blocked: a short-lived marker in
-  // sessionStorage (per tab) tells the next blocked page to continue.
+  // The page before this one is often another page of the same blocked site.
+  // While "Go back" is under way the background steps over those itself (the
+  // page tells it before each step). A blocked page already in the tab's
+  // history still opens, and keeps going back on its own: a short-lived
+  // marker in sessionStorage (per tab) tells it to. Each blocked page marks
+  // its own history entry as passed, so arriving at one a second time means
+  // going back has come round in a circle: it stops there instead.
   const BACK_KEY = 'kairos-going-back';
   let stuckTimer = null;
 
-  function goBack() {
+  /** The "Go back" under way in this tab, if any. */
+  function backMarker() {
+    try {
+      const m = JSON.parse(sessionStorage.getItem(BACK_KEY));
+      if (m && typeof m.run === 'string' && m.until > Date.now()) return m;
+    } catch { /* none */ }
+    sessionStorage.removeItem(BACK_KEY);
+    return null;
+  }
+
+  /** Nowhere further back to go: offer a new tab instead. */
+  function stuck() {
+    sessionStorage.removeItem(BACK_KEY);
+    $('back-btn').textContent = 'Open a new tab';
+    $('back-btn').dataset.newTab = '1';
+    $('back-btn').hidden = false;
+  }
+
+  async function goBack(run = crypto.randomUUID()) {
     if (history.length <= 1) { openNewTab(); return; }
-    sessionStorage.setItem(BACK_KEY, String(Date.now() + 3000));
+    sessionStorage.setItem(BACK_KEY, JSON.stringify({ run, until: Date.now() + 3000 }));
+    history.replaceState({ ...history.state, kairosPassed: run }, '');
+    await browser.runtime.sendMessage({ type: 'goingBack' }).catch(() => {});
     history.back();
     // Still here a moment later: nothing earlier in this tab to go back to.
     clearTimeout(stuckTimer);
-    stuckTimer = setTimeout(() => {
-      sessionStorage.removeItem(BACK_KEY);
-      $('back-btn').textContent = 'Open a new tab';
-      $('back-btn').dataset.newTab = '1';
-      $('back-btn').hidden = false;
-    }, 2500);
+    stuckTimer = setTimeout(stuck, 2500);
   }
 
   function continueGoingBack() {
-    const until = Number(sessionStorage.getItem(BACK_KEY) || 0);
-    if (until > Date.now()) { goBack(); return true; }
-    sessionStorage.removeItem(BACK_KEY);
-    return false;
+    const m = backMarker();
+    if (!m) return;
+    if (history.state?.kairosPassed === m.run) stuck();
+    else goBack(m.run);
   }
 
   /** Extensions can't open about:home or about:newtab; a new tab shows the user's own new-tab page. */

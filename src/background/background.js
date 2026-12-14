@@ -139,6 +139,34 @@ function openInTab(tabId, url, replace = false) {
     .catch(() => {}); // the tab may have closed meanwhile
 }
 
+// The blocked page's "Go back" steps back through the tab's history. When the
+// page it steps back to is blocked too, opening the blocked page for it would
+// cancel the step back and add a new entry after the current one: going back
+// from there reaches the same blocked page and the same blocked site again,
+// over and over. So while a tab is going back (the blocked page says so just
+// before each step), a page that would be blocked is stepped over instead.
+const GOING_BACK_MS = 3000;
+const goingBack = new Map(); // tabId → until when
+
+function isGoingBack(tabId) {
+  if ((goingBack.get(tabId) || 0) > Date.now()) return true;
+  goingBack.delete(tabId);
+  return false;
+}
+
+/**
+ * Step back past a page that would be blocked; if the tab can't, block it as
+ * usual. The time going back may take isn't extended here, only by a blocked
+ * page on the way: stepping over can't go on by itself for longer than that.
+ */
+function stepOver(tabId, blockedUrl) {
+  const back = typeof browser.tabs.goBack === 'function' ? browser.tabs.goBack(tabId) : Promise.reject();
+  return back.catch(() => {
+    goingBack.delete(tabId);
+    return openInTab(tabId, blockedUrl);
+  });
+}
+
 function blockedPageUrl(reason, siteId, returnUrl) {
   const params = new URLSearchParams({ reason, site: siteId });
   if (returnUrl) params.set('return', returnUrl);
@@ -191,7 +219,10 @@ async function enforce(tabId, url, replace = false, navigation = false, entry = 
   if (!decision) return null;
   if (decision.action === 'block') {
     const comeBack = ['time', 'budget', 'schedule', 'pause', 'visits'].includes(decision.reason);
-    openInTab(tabId, blockedPageUrl(decision.reason, profile.id, comeBack ? url : null), replace);
+    const blockedUrl = blockedPageUrl(decision.reason, profile.id, comeBack ? url : null);
+    // Passing by on the way back isn't an attempt to open the site: not counted.
+    if (navigation && !replace && isGoingBack(tabId)) { stepOver(tabId, blockedUrl); return decision; }
+    openInTab(tabId, blockedUrl, replace);
     if (settings.analytics.enabled && decision.reason !== 'pause') updateHistory(h => { U.recordHistory(h, profile.id, 0, Date.now(), { block: true }); });
   } else if (decision.action === 'redirect') {
     openInTab(tabId, decision.url, replace);
@@ -529,6 +560,7 @@ async function getIntent(siteId) {
 
 // Forget pause pages of closed tabs.
 browser.tabs.onRemoved && browser.tabs.onRemoved.addListener((tabId) => {
+  goingBack.delete(tabId);
   updatePauses((p) => { delete p[tabId]; });
   return U.withSettingsLock(async () => {
     const key = STORAGE_KEYS.SESSION;
@@ -538,6 +570,11 @@ browser.tabs.onRemoved && browser.tabs.onRemoved.addListener((tabId) => {
 });
 
 browser.webNavigation.onBeforeNavigate.addListener(d => onNavigation(d, false));
+// Going back ends where a page opens: a web page, or the start of a new tab.
+// (A blocked page passed on the way says so again before its own step back.)
+browser.webNavigation.onCommitted.addListener((d) => {
+  if (d.frameId === 0 && !d.url.startsWith(browser.runtime.getURL(''))) goingBack.delete(d.tabId);
+});
 // Single-page apps only fire history updates for in-app navigation; by then
 // the new URL already has its own history entry.
 browser.webNavigation.onHistoryStateUpdated.addListener(d => onNavigation(d, true));
@@ -863,6 +900,12 @@ browser.runtime.onMessage.addListener((message, sender) => {
   switch (message.type) {
     case 'heartbeat':
       return handleHeartbeat(message.siteId, message.seconds, sender.tab);
+    case 'goingBack':
+      // Only the blocked page steps back.
+      if (sender.tab && (sender.url || '').startsWith(browser.runtime.getURL('src/pages/blocked.html'))) {
+        goingBack.set(sender.tab.id, Date.now() + GOING_BACK_MS);
+      }
+      return Promise.resolve(true);
     case 'checkTab':
       return sender.tab ? enforce(sender.tab.id, sender.tab.url, true) : Promise.resolve(null);
     case 'syncCustomSites':

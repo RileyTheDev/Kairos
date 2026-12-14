@@ -66,7 +66,7 @@ function fakeBrowser(initial) {
       onMessage: event(),
       openOptionsPage() {},
     },
-    webNavigation: { onBeforeNavigate: event(), onHistoryStateUpdated: event(), onErrorOccurred: event() },
+    webNavigation: { onBeforeNavigate: event(), onCommitted: event(), onHistoryStateUpdated: event(), onErrorOccurred: event() },
     declarativeNetRequest: {
       async getEnabledRulesets() { return calls.rulesets.slice(); },
       async updateEnabledRulesets({ enableRulesetIds = [], disableRulesetIds = [] }) {
@@ -79,6 +79,8 @@ function fakeBrowser(initial) {
     },
     tabs: {
       update: (id, props) => { calls.updates.push({ id, ...props }); return Promise.resolve(); },
+      // calls.canGoBack = false: nothing earlier in the tab's history.
+      goBack: (id) => { (calls.backs = calls.backs || []).push(id); return calls.canGoBack === false ? Promise.reject(new Error('no')) : Promise.resolve(); },
       create: (props) => { calls.created.push(props); return Promise.resolve(); },
       // What each tab shows before a navigation commits; unknown tabs are blank.
       get: async id => ({ id, url: calls.tabUrls[id] }),
@@ -345,6 +347,51 @@ test('a page already open is replaced by the blocked page; a new navigation is n
   await flush();
   const byTab = Object.fromEntries(bg.calls.updates.map(u => [u.id, u.loadReplace]));
   assert.deepEqual(byTab, { 5: true, 6: false, 8: true });
+});
+
+test('going back from a blocked page steps over blocked pages instead of opening another', async () => {
+  const all = Array.from({ length: 7 }, () => '1'.repeat(48));
+  const bg = boot(on({ schedules: [{ enabled: true, slots: all, scope: { mode: 'except', sites: [] } }] }));
+  const blockedPage = { tab: { id: 7 }, url: 'moz-extension://id/src/pages/blocked.html?reason=schedule&site=youtube' };
+  await bg.msg({ type: 'goingBack' }, blockedPage);
+  // Firefox fires this for the page "Go back" heads to, before it loads.
+  bg.navigate('https://www.youtube.com/results?search_query=a');
+  await flush();
+  assert.deepEqual(bg.calls.backs, [7], 'stepped back one more');
+  assert.equal(bg.calls.updates.length, 0, 'no blocked page added after the current one');
+  bg.navigate('https://www.youtube.com/', 8);
+  await flush();
+  assert.equal(bg.calls.updates.length, 1, 'other tabs are blocked as usual');
+
+  // Arriving at a page that opens ends it: the next visit is blocked as usual.
+  bg.browser.webNavigation.onCommitted.fire({ url: 'https://example.com/', tabId: 7, frameId: 0 });
+  bg.navigate('https://www.youtube.com/');
+  await flush();
+  assert.deepEqual(bg.calls.backs, [7]);
+  assert.match(bg.calls.updates.at(-1).url, /reason=schedule&site=youtube/);
+});
+
+test('going back: nowhere further back, or not from the blocked page, means blocked as usual', async () => {
+  const all = Array.from({ length: 7 }, () => '1'.repeat(48));
+  const clock = noonClock();
+  const bg = boot(on({ schedules: [{ enabled: true, slots: all, scope: { mode: 'except', sites: [] } }] }), { clock });
+  bg.calls.canGoBack = false;
+  await bg.msg({ type: 'goingBack' }, { tab: { id: 7 }, url: 'moz-extension://id/src/pages/blocked.html?reason=schedule&site=youtube' });
+  bg.navigate('https://www.youtube.com/');
+  await flush();
+  assert.deepEqual(bg.calls.backs, [7]);
+  assert.equal(bg.calls.updates.length, 1, 'the tab could not go back: blocked page');
+
+  // Only the blocked page can say so; and it lasts only a few seconds.
+  bg.calls.canGoBack = true;
+  await bg.msg({ type: 'goingBack' }, { tab: { id: 9 }, url: 'https://www.youtube.com/' });
+  bg.navigate('https://www.youtube.com/', 9);
+  await bg.msg({ type: 'goingBack' }, { tab: { id: 10 }, url: 'moz-extension://id/src/pages/blocked.html?reason=schedule&site=youtube' });
+  clock.advance(5000);
+  bg.navigate('https://www.youtube.com/', 10);
+  await flush();
+  assert.deepEqual(bg.calls.backs, [7]);
+  assert.deepEqual(bg.calls.updates.map(u => u.id), [7, 9, 10]);
 });
 
 test('upgrading cancels old delayed edits and resets without changing active settings', async () => {
