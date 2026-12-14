@@ -11,6 +11,18 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ### Fixed
 - "Go back" on the blocked page could reload it over and over when the page before it was on the blocked site too, for example when blocked hours began with YouTube open. It now steps over those pages and leaves the site in one click; with nothing earlier in the tab, it offers "Open a new tab".
+- **"Reset today's time" reset nothing** in 0.6.0, though it said "Time reset".
+- **"Erase everything" left data behind** in 0.6.0: usage time and history, list updates and the wrong-password count. After a reset finished from the lock screen, the lock screen kept offering "Erase everything now" to anyone, without the password or a wait. Erasing now clears all of it.
+- Removing a custom site, importing settings or erasing everything gives back the site access Kairos was granted, as it did before 0.6.0.
+- "Erase everything" while your settings are kept until a date no longer shows the setup screen when nothing was erased.
+- With **Keep the list up to date** on, a check that failed was tried again every time the browser woke Kairos, many times an hour. It now waits six hours. Settings no longer say a previous update is in use after a Kairos update, when it isn't.
+- A settings file with a missing or zero lock timeout made settings lock again the moment they opened.
+- A site's page said "Today: 0 min used" without a time limit, however long you'd been on it. It now shows today's time from your history when that's on, and the reset button only appears when there's something to reset.
+- The Blocked hours page redrew itself every minute, losing your place when using the keyboard.
+- The "About N min left" notice showed only once per page load, not again after borrowing time or the next day.
+- The element picker could suggest a selector that couldn't be saved, for elements with braces, backslashes or line breaks in their attributes.
+- The debug report now hides the recovery code's hash as well as the password's.
+- Chrome and Edge: a site's page said "Firefox hasn't given Kairos access".
 
 ## [0.6.0] - 2026-12-07
 
