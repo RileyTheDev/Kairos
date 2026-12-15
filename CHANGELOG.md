@@ -13,6 +13,7 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ### Changed
 - **About:** the full "Why I built Kairos" from kairosblocker.com: the verse first, then what *kairos* means and why Kairos exists, signed. The verse's bar is white instead of red.
+- **Lock screen:** no more "Locked after inactivity" under the password field every time settings open. When settings lock while you're on the page, the line under "Kairos" says so instead.
 
 ### Fixed
 - "Go back" on the blocked page could reload it over and over when the page before it was on the blocked site too, for example when blocked hours began with YouTube open. It now steps over those pages and leaves the site in one click; with nothing earlier in the tab, it offers "Open a new tab".

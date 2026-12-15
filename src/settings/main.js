@@ -44,12 +44,12 @@ let lastTouch = 0;
 async function touchSession() {
   if ($('settings-screen').hidden || Date.now() - lastTouch < 15000) return;
   lastTouch = Date.now();
-  if (!await refreshSession()) showLock('Locked after inactivity.');
+  if (!await refreshSession()) showLock();
 }
 ['pointerdown', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, touchSession, true));
 
 setInterval(async () => {
-  if (!$('settings-screen').hidden && !(await sessionValid())) showLock('Locked after inactivity.');
+  if (!$('settings-screen').hidden && !(await sessionValid())) showLock(null, { idle: true });
 }, 10000);
 
 // ── Tabs ───────────────────────────────────────────────────

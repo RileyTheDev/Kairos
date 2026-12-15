@@ -23,9 +23,16 @@ export function showSetup() {
   $('setup-password').focus();
 }
 
-export function showLock(error) {
+/**
+ * The lock screen. `error` goes under the password field; `idle` says
+ * settings locked themselves while the page was open (in the subtitle).
+ */
+export function showLock(error, { idle = false } = {}) {
   stopWait();
   showScreen('lock-screen');
+  $('lock-subtitle').textContent = idle
+    ? 'Locked after a while without use. Enter your password to continue.'
+    : 'Enter your password to change settings.';
   $('lock-password').value = '';
   $('lock-error').hidden = !error;
   $('lock-error').textContent = error || '';
