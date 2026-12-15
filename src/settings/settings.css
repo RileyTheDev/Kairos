@@ -166,20 +166,27 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-switch-o
   background: transparent; color: var(--color-text-secondary); border: 1px solid var(--color-border-hover);
 }
 
-.about { display: flex; gap: 20px; align-items: flex-start; }
-.about-logo { width: 72px; height: 72px; flex-shrink: 0; }
-.about h2 { margin-bottom: 10px; }
-.about-body { max-width: 62ch; margin-top: 18px; }
-.about-body p { margin: 0 0 10px; line-height: 1.55; }
-.about-body .about-sig { margin-top: 18px; font-weight: 500; line-height: 1.4; }
+.about { padding: 28px 32px; }
+.about-head { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
+.about-logo { width: 56px; height: 56px; flex-shrink: 0; }
+.about-head h2 { margin: 0 0 2px; }
+.about-head p { margin: 0; }
+/* The verse and letter, after "Why I built Kairos" on kairosblocker.com. */
+.about-verse { position: relative; margin: 0; padding: 4px 0 4px 24px; max-width: 60ch; }
+.about-verse::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--color-text-primary); }
+.about-verse p { margin: 0; font-size: 1.25rem; line-height: 1.4; font-weight: 500; letter-spacing: -0.01em; color: #d2d2d2; text-indent: -0.4em; }
+.about-verse cite { display: block; margin-top: 12px; font-style: normal; font-size: 0.875rem; color: var(--color-text-secondary); }
+.about-body { max-width: 66ch; margin-top: 28px; color: #b8b8b8; }
+.about-body p { margin: 0; line-height: 1.7; }
+.about-body p + p { margin-top: 1em; }
+.about-body .about-sig { margin-top: 24px; color: var(--color-text-primary); font-weight: 500; line-height: 1.4; }
 .about-sig small { display: block; color: var(--color-text-secondary); font-weight: 400; font-size: 0.8125rem; }
-.about-verse {
-  margin: 0; padding: 4px 0 4px 14px; max-width: 62ch; color: var(--color-text-secondary);
-  border-left: 2px solid var(--color-text-primary);
+.about-fine { margin: 28px 0 0; padding-top: 16px; border-top: 1px solid var(--color-border); font-size: 0.75rem; line-height: 1.6; }
+@media (max-width: 600px) {
+  .about { padding: 20px; }
+  .about-verse { padding-left: 16px; }
+  .about-verse p { font-size: 1.0625rem; }
 }
-.about-verse p { margin: 0 0 4px; line-height: 1.55; font-style: italic; }
-.about-verse cite { font-style: normal; font-size: 0.8125rem; }
-.about-fine { margin: 20px 0 0; font-size: 0.6875rem; }
 
 /* ── Dialog & toast ───────────────────────────────────── */
 
