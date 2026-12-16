@@ -8,7 +8,7 @@
 
 ## Password
 
-- Hashed with **PBKDF2-SHA-256, 210,000 iterations**, 16-byte random salt, stored as `pbkdf2$iterations$salt$hash` (`src/utils/crypto.js`).
+- Hashed with **PBKDF2-SHA-256, 210,000 iterations**, 16-byte random salt, stored as `pbkdf2$iterations$salt$hash` (`apps/extension/src/utils/crypto.js`).
 - Compared in constant time.
 - Legacy unsalted SHA-256 hashes from 0.1 still verify and are re-hashed on the next unlock.
 - After 5 wrong passwords or recovery codes in a row, the lock screen waits 30 seconds before the next try, doubling to at most 15 minutes (`kairos_fails` in `storage.local`, so restarting the browser doesn't clear it).

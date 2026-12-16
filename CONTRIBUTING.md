@@ -31,6 +31,15 @@ We welcome feature suggestions! Please include:
 4. Write tests if applicable
 5. Submit a pull request
 
+### Repository Layout
+
+- `apps/extension/`: the browser extension. Run every `npm` command from the repository root.
+- `packages/core/`: logic every Kairos app shares (`core.js`, `changes.js`) and the site profiles. No browser APIs here.
+- `packages/blocklist/`: the bundled explicit-content list and its builder (`npm run blocklist`).
+- `packages/brand/`: icons and the Inter font.
+
+The extension loads copies of the `packages/` files from its own folder (`src/shared/`, `src/blocklist/`, `icons/`). `npm test`, `dev`, `lint`, `build` and `e2e` refresh those copies, and git ignores them, so always edit the originals in `packages/`.
+
 ### Coding Standards
 
 - Use **ES6+** JavaScript
