@@ -1,11 +1,11 @@
 # Kairos — Fixing selectors when a site changes
 
 Sites change their markup often. All selectors for a site live in
-`src/shared/profiles/<site>.js`; nothing else needs to change.
+`packages/core/profiles/<site>.js`; nothing else needs to change.
 
 ## 1. Find which toggles stopped matching
 
-1. Load the extension (`about:debugging` → This Firefox → Load Temporary Add-on → `manifest.json`).
+1. Load the extension (`about:debugging` → This Firefox → Load Temporary Add-on → `apps/extension/manifest.json`; run `npm test` once first, which copies the shared files into that folder).
 2. Open the site's pages in other tabs (home, a post or video, a search, a profile).
 3. Open Settings → About → **Open the debug report** and click
    **Check open tabs**.
@@ -18,13 +18,13 @@ the extension is on.
 
 ## 2. Find the new structure
 
-Paste `scripts/element-inspector.js` into the site tab's console
+Paste `apps/extension/scripts/element-inspector.js` into the site tab's console
 (F12 → Console) and use `KairosInspector` to print the DOM around the
 element you want to hide.
 
 ## 3. Update the profile
 
-Edit the feature's `selectors` in `src/shared/profiles/<site>.js` (see also
+Edit the feature's `selectors` in `packages/core/profiles/<site>.js` (see also
 [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-fixing-a-site)):
 
 - One selector per array entry (an unsupported selector then only drops its own rule).

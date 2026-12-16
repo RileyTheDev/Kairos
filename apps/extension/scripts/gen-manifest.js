@@ -14,13 +14,14 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-require(path.join(root, 'src/shared/core.js'));
-require(path.join(root, 'src/shared/changes.js'));
+const core = path.join(root, '../../packages/core');
+require(path.join(core, 'core.js'));
+require(path.join(core, 'changes.js'));
 
 // Same order as src/shared/boot.js
 const bootSrc = fs.readFileSync(path.join(root, 'src/shared/boot.js'), 'utf8');
 const ids = JSON.parse(bootSrc.match(/const PROFILES = (\[[^\]]*\])/)[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
-for (const id of ids) require(path.join(root, `src/shared/profiles/${id}.js`));
+for (const id of ids) require(path.join(core, `profiles/${id}.js`));
 const U = globalThis.Kairos;
 
 const manifestPath = path.join(root, 'manifest.json');

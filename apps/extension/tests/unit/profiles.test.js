@@ -9,8 +9,8 @@ const U = require('./load');
 const root = path.join(__dirname, '../..');
 const profiles = U.getProfiles();
 
-test('every profile file in src/shared/profiles is registered in boot.js', () => {
-  const files = fs.readdirSync(path.join(root, 'src/shared/profiles')).map(f => f.replace(/\.js$/, ''));
+test('every profile file in packages/core/profiles is registered in boot.js', () => {
+  const files = fs.readdirSync(path.join(root, '../../packages/core/profiles')).map(f => f.replace(/\.js$/, ''));
   assert.deepEqual(files.sort(), profiles.map(p => p.id).sort());
 });
 

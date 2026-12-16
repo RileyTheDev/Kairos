@@ -9,6 +9,10 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
+### Changed
+
+- The repository now has one folder per product: the extension is in `apps/extension/`, and the code every Kairos app will share is in `packages/` (`core` for the settings logic and site profiles, `blocklist`, `brand` for icons and the font). Commands still run from the root. The built extension is unchanged.
+
 ## [0.6.1] - 2026-12-14
 
 ### Changed

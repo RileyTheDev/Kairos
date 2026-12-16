@@ -1,0 +1,19 @@
+{
+  "name": "kairos-extension",
+  "version": "0.6.1",
+  "private": true,
+  "description": "Time is a gift. Steward it well. Hide algorithmic feeds, Shorts and Reels, and set limits on social media.",
+  "homepage": "https://kairosblocker.com/",
+  "license": "MPL-2.0",
+  "scripts": {
+    "sync": "node scripts/sync-packages.js",
+    "dev": "node scripts/dev.js",
+    "lint": "node scripts/sync-packages.js && npx web-ext lint --source-dir . --ignore-files 'tests/**' 'dist/**' 'scripts/**' 'package.json'",
+    "test": "node scripts/sync-packages.js && node --test tests/unit/*.test.js",
+    "manifest": "node scripts/gen-manifest.js",
+    "build": "bash scripts/build.sh",
+    "build:chrome": "bash scripts/build.sh --target chrome",
+    "e2e": "node scripts/sync-packages.js && node tests/e2e/smoke.js",
+    "e2e:chrome": "node tests/e2e/chrome.js"
+  }
+}

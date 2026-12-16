@@ -1,6 +1,6 @@
 {
   "name": "kairos",
-  "version": "0.6.1",
+  "private": true,
   "description": "Time is a gift. Steward it well. Hide algorithmic feeds, Shorts and Reels, and set limits on social media.",
   "homepage": "https://kairosblocker.com/",
   "license": "MPL-2.0",
@@ -12,16 +12,19 @@
     "url": "https://github.com/RileyTheDev/Kairos/issues",
     "email": "kairos@rileyeldridge.com"
   },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "npx web-ext run --source-dir . --browser-console",
-    "lint": "npx web-ext lint --source-dir . --ignore-files 'tests/**' 'outputs/**' 'docs/**' 'icons/.old/**' 'dist/**' 'scripts/**'",
-    "test": "node --test tests/unit/*.test.js",
-    "manifest": "node scripts/gen-manifest.js",
-    "build": "bash scripts/build.sh",
-    "e2e": "node tests/e2e/smoke.js",
-    "e2e:chrome": "node tests/e2e/chrome.js",
-    "build:chrome": "bash scripts/build.sh --target chrome",
-    "blocklist": "node scripts/build-blocklist.js"
-  },
-  "devDependencies": {}
+    "dev": "npm run dev -w apps/extension --",
+    "lint": "npm run lint -w apps/extension --",
+    "test": "npm test -w apps/extension --",
+    "manifest": "npm run manifest -w apps/extension --",
+    "build": "npm run build -w apps/extension --",
+    "build:chrome": "npm run build:chrome -w apps/extension --",
+    "e2e": "npm run e2e -w apps/extension --",
+    "e2e:chrome": "npm run e2e:chrome -w apps/extension --",
+    "blocklist": "npm run build -w packages/blocklist --"
+  }
 }

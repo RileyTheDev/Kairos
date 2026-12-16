@@ -2,7 +2,7 @@
  * Settings state, storage and the session lock.
  *
  * Every change made in the UI goes through commit(change): see
- * src/shared/changes.js for the change types.
+ * packages/core/changes.js for the change types.
  */
 
 import { toast } from './dom.js';

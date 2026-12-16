@@ -1,0 +1,7 @@
+{
+  "name": "@kairos/brand",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Kairos's icons and the bundled Inter font, shared by every Kairos app.",
+  "license": "(MPL-2.0 AND OFL-1.1)"
+}

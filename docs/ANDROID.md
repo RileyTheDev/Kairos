@@ -25,6 +25,8 @@ The checklist below covers physical touch input, Firefox for Android APIs and si
 2. On the computer, with `adb` and the phone connected:
    ```
    adb devices                                   # note the device id
+   npm test                                      # copies packages/ into apps/extension
+   cd apps/extension
    npx web-ext run -t firefox-android --adb-device <id> --firefox-apk org.mozilla.fenix
    ```
 3. Debug from desktop Firefox at `about:debugging` → the phone → Kairos → *Inspect*.

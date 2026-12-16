@@ -1,0 +1,8 @@
+{
+  "name": "@kairos/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Kairos's shared logic: settings, presets, navigation rules, time and grace, history, settings changes, and the site profiles. Plain JavaScript with no browser APIs, used by every Kairos app.",
+  "license": "MPL-2.0",
+  "main": "core.js"
+}

@@ -2,7 +2,7 @@
  * Kairos — element inspector (developer tool, not part of the extension)
  *
  * Prints the DOM structure around elements and suggests selectors, for
- * writing or fixing a site profile (src/shared/profiles/<site>.js).
+ * writing or fixing a site profile (packages/core/profiles/<site>.js).
  *
  * Usage:
  *   1. Open the site and make the element you want to hide appear.

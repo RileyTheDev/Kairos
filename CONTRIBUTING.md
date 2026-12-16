@@ -62,12 +62,12 @@ Before submitting a PR:
 1. Run `npm test` — every profile is checked for well-formed features, presets and URL rules, and the background is exercised against a fake browser.
 2. Run `npm run e2e` — loads the extension into a headless Firefox and checks setup, every settings panel and the navigation rules. Add `-- --picker` to also try the element picker and the soft-lock overlay on live YouTube, or `-- --live https://…` to print which selectors match on live pages (both need network).
 3. If you changed anything Chrome or Edge could see differently, run `npm run build:chrome` and `npm run e2e:chrome` too.
-4. Load the extension in Firefox via `about:debugging` (or the unpacked `dist/chrome` build in Chrome) and try the sites you touched (signed in, where it matters).
+4. Load the extension in Firefox via `about:debugging` (or the unpacked `apps/extension/dist/chrome` build in Chrome) and try the sites you touched (signed in, where it matters).
 5. Open the debug report (Settings → About) with those sites open and check that the selectors you changed match.
 
 ## Adding or fixing a site
 
-Everything about a site lives in one file: `src/shared/profiles/<site>.js`.
+Everything about a site lives in one file: `packages/core/profiles/<site>.js`.
 
 ### Fixing selectors
 
@@ -79,12 +79,12 @@ Everything about a site lives in one file: `src/shared/profiles/<site>.js`.
 
 ### Adding a new site
 
-1. Copy a small profile (e.g. `threads.js`) to `src/shared/profiles/<id>.js` and fill in `id`, `name`, `hosts`, `homeUrl`, `searchUrl`, `pages`, `categories` and `features`.
+1. Copy a small profile (e.g. `threads.js`) to `packages/core/profiles/<id>.js` and fill in `id`, `name`, `hosts`, `homeUrl`, `searchUrl`, `pages`, `categories` and `features`.
 2. Put feeds that can't be hidden cleanly in `navRules` (`action: 'block'` with `reason` and a short `title` such as "Explore is blocked", or `action: 'redirect'`).
 3. Fill `presetSpec.default` with the feature keys the built-in Default preset turns on: the recommended setup for the site, not necessarily every feature. It must remove every algorithmic feed while leaving search, messages and the accounts the user follows. Whole-site blocking is never on by default.
-4. Add the id to the `PROFILES` list in `src/shared/boot.js`.
+4. Add the id to the `PROFILES` list in `apps/extension/src/shared/boot.js`.
 5. Run `npm run manifest` to regenerate the content scripts and host permissions, then `npm test`.
-6. If the site needs behavior that CSS can't do, add `src/content/<id>/<id>.js`; `npm run manifest` picks it up automatically.
+6. If the site needs behavior that CSS can't do, add `apps/extension/src/content/<id>/<id>.js`; `npm run manifest` picks it up automatically.
 
 Keep to the vision: hide what an algorithm pushes; keep what the user deliberately looks for.
 

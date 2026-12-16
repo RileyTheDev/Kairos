@@ -3,13 +3,14 @@
  * Builds the bundled explicit-content blocklist from pinned upstream lists:
  *   npm run blocklist
  *
- * Writes into src/blocklist/:
+ * Writes into packages/blocklist/ (scripts/sync-packages.js copies the files
+ * into the extension's src/blocklist/):
  *   explicit-rules.json   declarativeNetRequest static ruleset (blocks the domains);
  *                         also read for lookups, so the list ships once
  *   explicit-meta.json    sources, versions, date and count, shown in settings
  *   LICENSES.txt          the upstream licenses (MIT requires its notice in copies)
  *
- * The sources, parsing and never-blocked domains live in src/shared/core.js
+ * The sources, parsing and never-blocked domains live in packages/core/core.js
  * (U.EXPLICIT_SOURCES, parseDomainList, compactDomains): the background uses
  * the same code for "Keep the list up to date".
  *
@@ -21,8 +22,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const root = path.join(__dirname, '..');
-const out = path.join(root, 'src/blocklist');
+const core = path.join(__dirname, '../core');
+const out = __dirname;
 
 const COMMITS = {
   'shadowwhisperer-adult': '7430d64fbd3fff986db9a348b8bb3a0c6aa787ca',
@@ -40,10 +41,9 @@ async function get(url) {
 }
 
 async function main() {
-  require(path.join(root, 'src/shared/core.js'));
-  const bootSrc = fs.readFileSync(path.join(root, 'src/shared/boot.js'), 'utf8');
-  const ids = JSON.parse(bootSrc.match(/const PROFILES = (\[[^\]]*\])/)[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
-  for (const id of ids) require(path.join(root, `src/shared/profiles/${id}.js`));
+  require(path.join(core, 'core.js'));
+  const profiles = fs.readdirSync(path.join(core, 'profiles')).filter(f => f.endsWith('.js')).sort();
+  for (const f of profiles) require(path.join(core, 'profiles', f));
   const U = globalThis.Kairos;
 
   const all = [];

@@ -12,6 +12,8 @@ if [[ "${1:-}" == "--target" ]]; then target="${2:-firefox}"; fi
 
 version=$(node -p "require('./manifest.json').version")
 
+# Copies packages/ (core, profiles, blocklist, icons, fonts) into this folder.
+node scripts/sync-packages.js
 node scripts/gen-manifest.js >/dev/null
 npm test --silent >/dev/null
 mkdir -p dist
@@ -21,7 +23,7 @@ if [[ "$target" == "chrome" ]]; then
   out="dist/kairos-chrome-${version}.zip"
   rm -rf "$stage" "$out"
   mkdir -p "$stage"
-  cp LICENSE "$stage/"
+  cp ../../LICENSE "$stage/"
   cp -r src "$stage/"
   mkdir -p "$stage/icons"
   find icons -maxdepth 1 -type f ! -name 'icon-small.svg' -exec cp {} "$stage/icons/" \;
@@ -33,6 +35,8 @@ fi
 
 out="dist/kairos-${version}.xpi"
 rm -f "$out"
-zip -q -r -X "$out" manifest.json LICENSE icons src \
-  -x 'icons/.old/*' 'icons/icon-small.svg' '*.DS_Store'
+zip -q -r -X "$out" manifest.json icons src \
+  -x 'icons/icon-small.svg' '*.DS_Store'
+# The license sits at the repository root; add it at the package root.
+(cd ../.. && zip -q -X "apps/extension/$out" LICENSE)
 echo "Built $out ($(du -h "$out" | cut -f1))"
