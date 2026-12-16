@@ -31,7 +31,7 @@ firefox-profile/
 npm-debug.log*
 
 # Retired icon drafts
-icons/.old/
+packages/brand/icons/.old/
 
 # Private notes: the project plan, code reviews, feedback (kept local, never pushed)
 notes/
