@@ -279,6 +279,7 @@ const screens = {
     const l = ui.overview.status.locked;
     const date = new Date(l.appliedAt * 1000).toLocaleDateString(undefined, { dateStyle: 'long' });
     const labels = new Map(ui.overview.protections.map(p => [p.id, p.label]));
+    const chromium = l.selection.browsers.filter(b => info(b).family === 'chromium');
     show(-1, [
       el('h1', {}, S.status.title),
       el('p', { class: 'muted' }, [S.status.since(date), l.lockerVersion !== ui.overview.status.version ? ` ${S.status.olderVersion(l.lockerVersion)}` : '']),
@@ -291,26 +292,14 @@ const screens = {
       ]))),
       el('h2', {}, S.status.protections),
       el('ul', { class: 'checks' }, l.selection.protections.map(id => el('li', {}, labels.get(id) ?? id))),
+      el('h2', {}, S.undo.title),
+      el('p', { class: 'muted' }, S.undo.body),
+      l.selection.browsers.includes('firefox') ? el('p', { class: 'muted' }, S.undo.firefox) : null,
+      chromium.length ? el('p', { class: 'note' }, S.undo.chromium(names(chromium))) : null,
     ], [
-      button(S.status.undo, () => go('undo'), 'danger'),
+      button(S.undo.confirm, () => run('remove'), 'danger'),
       el('span', { class: 'spacer' }),
       button(S.status.change, () => go('browsers')),
-    ]);
-  },
-
-  undo() {
-    const l = ui.overview.status.locked;
-    const chromium = l.selection.browsers.filter(b => info(b).family === 'chromium');
-    show(-1, [
-      el('h1', {}, S.undo.title),
-      el('p', { class: 'lead' }, S.undo.body),
-      l.selection.browsers.includes('firefox') ? el('p', {}, S.undo.firefox) : null,
-      chromium.length ? el('p', { class: 'note' }, S.undo.chromium(names(chromium))) : null,
-      el('p', { class: 'muted' }, S.undo.restart),
-    ], [
-      button(S.back, () => go('status')),
-      el('span', { class: 'spacer' }),
-      button(S.undo.confirm, () => run('remove'), 'danger'),
     ]);
   },
 
@@ -320,6 +309,19 @@ const screens = {
       el('p', { class: 'lead' }, S.undo.restartNow),
       leftAlone(ui.report),
     ], [el('span', { class: 'spacer' }), button(S.close, quit, 'primary')]);
+  },
+
+  failed() {
+    const f = ui.failed;
+    const t = S.failed[f.command];
+    show(-1, [
+      el('h1', {}, f.cancelled ? t.cancelledTitle : t.title),
+      el('p', { class: 'lead' }, f.cancelled ? S.failed.cancelled : f.message),
+    ], [
+      button(S.back, () => go(f.back)),
+      el('span', { class: 'spacer' }),
+      button(S.tryAgain, () => run(f.command, f.sel), f.command === 'remove' ? 'danger' : 'primary'),
+    ]);
   },
 
   error() {
@@ -347,9 +349,13 @@ async function run(command, sel) {
     ui.report = await invoke(command, command === 'apply' ? { selection: sel } : {});
     go(command === 'apply' ? 'done' : 'undone');
   } catch (err) {
-    ui.error = String(err);
-    ui.backTo = back;
-    go('error');
+    // gui.rs fails with { cancelled, message }; anything else is unexpected.
+    ui.failed = {
+      command, sel, back,
+      cancelled: Boolean(err?.cancelled),
+      message: err?.message ?? String(err),
+    };
+    go('failed');
   }
 }
 
@@ -405,6 +411,7 @@ async function demoInvoke(cmd) {
   if (cmd === 'details') return '/etc/opt/chrome/policies/managed/kairos.json\n{ … }';
   if (cmd === 'apply' || cmd === 'remove') {
     await new Promise(r => setTimeout(r, 800));
+    if (location.hash === '#cancel') throw { cancelled: true, message: 'cancelled' };
     return { changed: ['…'], already: [], leftAlone: [] };
   }
   return null;

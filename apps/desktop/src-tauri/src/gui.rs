@@ -63,8 +63,22 @@ fn details(selection: Selection) -> Result<String, String> {
     })
 }
 
+/// Why an apply or undo didn't happen. `cancelled`: the administrator
+/// password wasn't given (or was refused), so nothing changed.
+#[derive(Serialize)]
+struct Failure {
+    cancelled: bool,
+    message: String,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Failure {
+        Failure { cancelled: message == crate::elevate::CANCELLED, message }
+    }
+}
+
 #[tauri::command]
-async fn apply(selection: Selection) -> Result<Report, String> {
+async fn apply(selection: Selection) -> Result<Report, Failure> {
     tauri::async_runtime::spawn_blocking(move || {
         let sel = selection.normalized()?;
         let ctx = Ctx::system();
@@ -79,16 +93,18 @@ async fn apply(selection: Selection) -> Result<Report, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+    .map_err(Failure::from)
 }
 
 #[tauri::command]
-async fn remove() -> Result<Report, String> {
+async fn remove() -> Result<Report, Failure> {
     tauri::async_runtime::spawn_blocking(|| {
         let ctx = Ctx::system();
         ops::elevated(&ctx, vec!["remove".into()], || ops::remove(&ctx))
     })
     .await
     .map_err(|e| e.to_string())?
+    .map_err(Failure::from)
 }
 
 /// Opens one of Kairos's own pages in the default browser.

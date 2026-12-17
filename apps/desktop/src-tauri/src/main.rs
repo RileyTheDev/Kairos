@@ -3,6 +3,13 @@
 #![cfg_attr(all(windows, feature = "gui", not(debug_assertions)), windows_subsystem = "windows")]
 
 fn main() {
+    // Exit quietly when output is piped into something that stops reading
+    // (e.g. `kairos-locker status --json | head`), like other command-line tools.
+    #[cfg(unix)]
+    // SAFETY: restores the default action for one signal before any threads start.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         #[cfg(feature = "gui")]

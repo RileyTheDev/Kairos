@@ -98,14 +98,20 @@ export default {
   },
 
   undo: {
-    title: 'Undo the lock-in',
-    body: 'Kairos Locker will remove the policies it set and put back what was there before.',
+    title: 'Undoing it',
+    body: 'Undo removes the policies Kairos Locker set and puts back what was there before. It asks for the administrator password.',
     firefox: 'Firefox keeps Kairos, with its password and settings, as an ordinary extension.',
     chromium: names => `${names} will remove Kairos and its settings. To keep them, first open Kairos’s settings → General → Backup and export them; then reinstall Kairos from the store and import them.`,
     restart: 'Restart your browsers afterwards.',
     restartNow: 'Restart your browsers now.',
     confirm: 'Undo',
     doneTitle: 'Kairos is no longer locked in',
+  },
+
+  failed: {
+    cancelled: 'The administrator password wasn’t given, so nothing was changed.',
+    apply: { title: 'Kairos couldn’t be locked in', cancelledTitle: 'Kairos wasn’t locked in' },
+    remove: { title: 'The lock-in couldn’t be undone', cancelledTitle: 'Kairos is still locked in' },
   },
 
   error: {
