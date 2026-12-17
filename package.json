@@ -19,7 +19,8 @@
   "scripts": {
     "dev": "npm run dev -w apps/extension --",
     "lint": "npm run lint -w apps/extension --",
-    "test": "npm test -w apps/extension --",
+    "test": "npm test -w apps/extension && npm test -w packages/lockin",
+    "lockin:docs": "node packages/lockin/docs.js",
     "manifest": "npm run manifest -w apps/extension --",
     "build": "npm run build -w apps/extension --",
     "build:chrome": "npm run build:chrome -w apps/extension --",

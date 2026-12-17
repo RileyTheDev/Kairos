@@ -9,6 +9,12 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
+### Added
+
+- **Lock Kairos in** (General → Security): makes a file that installs Kairos through your browsers' policies so it can't be removed or turned off, for Chrome, Edge, Brave and Firefox: a `.reg` file (and an undo file) for Windows, a configuration profile for macOS, or a script for Linux (`--undo` reverses it). Choose the browsers and whether to also turn off private windows, guest windows and new profiles, Firefox's Troubleshoot Mode, and developer tools. The file is made on your computer and sent nowhere. Applying it needs the computer's administrator password.
+- When Kairos was installed by an administrator's policy, General → Security and **Can't get in?** say it's locked in on this browser.
+- The lock-in guide covers Brave, Firefox through the Windows registry (which also covers a portable Firefox), and an undo file for Windows; it now says that Chrome and Edge usually remove Kairos, with its settings, when the policy is taken away.
+
 ### Changed
 
 - The repository now has one folder per product: the extension is in `apps/extension/`, and the code every Kairos app will share is in `packages/` (`core` for the settings logic and site profiles, `blocklist`, `brand` for icons and the font). Commands still run from the root. The built extension is unchanged.

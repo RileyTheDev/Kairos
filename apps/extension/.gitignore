@@ -2,6 +2,7 @@
 # run it). Edit the originals in packages/, never these copies.
 /src/shared/core.js
 /src/shared/changes.js
+/src/shared/lockin.js
 /src/shared/profiles/
 /src/shared/fonts/
 /src/blocklist/

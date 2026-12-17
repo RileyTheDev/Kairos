@@ -79,7 +79,7 @@
       <h3>Reset Kairos</h3>
       <p class="muted" id="recover-reset-text">Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.</p>
       <button type="button" id="recover-start-reset" class="btn btn-danger">Start the 24-hour reset</button>
-      <p class="muted small">Kairos can’t stop anyone from removing it from the browser. To make that harder, see the <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a>.</p>
+      <p class="muted small" id="recover-lockin-note">Kairos can’t stop anyone from removing it from the browser. To make that harder, see the <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a>.</p>
     </div>
     <form id="recover-code-form" class="stack" hidden>
       <h2>Recovery code</h2>
@@ -120,6 +120,39 @@
     <div class="btn-row end">
       <button type="button" id="code-cancel" class="btn">Cancel</button>
       <button type="button" id="code-done" class="btn btn-primary" disabled>Use this code</button>
+    </div>
+  </dialog>
+
+  <!-- Lock Kairos in: policy files for this computer -->
+  <dialog id="lockin-dialog" class="tour" tabindex="-1" aria-labelledby="lockin-title">
+    <h2 id="lockin-title">Lock Kairos in</h2>
+    <p>This makes a file that installs Kairos through your browsers’ policies, so it can’t be removed or turned off. Using it needs this computer’s administrator password. Keep that password with someone other than the person Kairos is for.</p>
+    <h3>This computer</h3>
+    <div class="choice-row" role="radiogroup" aria-label="Operating system">
+      <label class="check"><input type="radio" name="lockin-os" value="windows"><span>Windows</span></label>
+      <label class="check"><input type="radio" name="lockin-os" value="mac"><span>macOS</span></label>
+      <label class="check"><input type="radio" name="lockin-os" value="linux"><span>Linux</span></label>
+    </div>
+    <h3>Browsers</h3>
+    <div class="choice-row" id="lockin-browsers"></div>
+    <p class="muted small">A browser that isn’t installed ignores its part.</p>
+    <h3>Also</h3>
+    <div id="lockin-protections"></div>
+    <div id="lockin-devtools">
+      <p class="small" id="lockin-devtools-note"></p>
+      <div class="choice-row" role="radiogroup" aria-label="Block developer tools">
+        <label class="check"><input type="radio" name="lockin-devtools" value="yes"><span>Block developer tools</span></label>
+        <label class="check"><input type="radio" name="lockin-devtools" value="no"><span>Keep developer tools</span></label>
+      </div>
+    </div>
+    <h3>Then</h3>
+    <ol class="tips" id="lockin-steps"></ol>
+    <p class="muted small">The file is made here and sent nowhere. The <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a> shows what it contains and how to undo it.</p>
+    <p id="lockin-error" class="error" hidden></p>
+    <div class="btn-row end">
+      <button type="button" id="lockin-cancel" class="btn">Close</button>
+      <button type="button" id="lockin-undo" class="btn">Download the undo file</button>
+      <button type="button" id="lockin-download" class="btn btn-primary">Download</button>
     </div>
   </dialog>
 
@@ -240,7 +273,10 @@
             <p id="pw-error" class="error" hidden></p>
             <button type="submit" class="btn">Change password</button>
           </form>
-          <p class="muted small">Kairos can’t stop anyone from removing it from the browser. The <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a> shows how to install it so it can’t be removed or turned off.</p>
+          <div class="row toggle-row">
+            <span><span>Lock Kairos in</span><span class="muted small block" id="lockin-status"></span></span>
+            <button type="button" id="lockin-open" class="btn">Make a lock-in file</button>
+          </div>
         </div>
 
         <div class="card">
@@ -459,6 +495,6 @@
 
   <script src="../shared/compat.js"></script>
   <script src="../shared/core.js"></script>
-  <script src="../shared/boot.js" data-then="../utils/crypto.js insights.js" data-module="main.js"></script>
+  <script src="../shared/boot.js" data-then="../utils/crypto.js ../shared/lockin.js insights.js" data-module="main.js"></script>
 </body>
 </html>

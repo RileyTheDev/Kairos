@@ -55,7 +55,7 @@ Stricter steps skip it. From the toolbar button you can turn protection on, bloc
 - **A date to keep:** lock your settings until a date you choose. Even the password can't loosen them sooner.
 - **No quick way around:** a forgotten password needs your recovery code, or a reset that waits 24 hours.
 
-Protecting someone in your care? The [lock-in guide](docs/LOCK_IN.md) shows how to install Kairos so it can't be removed, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both are also on the website's [families page](https://kairosblocker.com/families).
+Protecting someone in your care? Settings → General → Security → **Lock Kairos in** makes a file that installs Kairos so it can't be removed. The [lock-in guide](docs/LOCK_IN.md) explains each step, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both guides are also on the website's [families page](https://kairosblocker.com/families).
 
 ## Explicit content, blocked everywhere.
 
@@ -113,6 +113,7 @@ Requires Chrome or Edge 120 or newer.
 npm run dev        # run in a temporary Firefox profile (web-ext), re-copying packages/ on change
 npm run lint       # web-ext lint
 npm test           # unit tests (Node 18+)
+npm run lockin:docs  # regenerate the examples in docs/LOCK_IN.md from packages/lockin
 npm run manifest   # regenerate manifest.json content scripts from the site profiles
 npm run build      # package apps/extension/dist/kairos-<version>.xpi
 npm run build:chrome  # apps/extension/dist/chrome/ + kairos-chrome-<version>.zip
@@ -156,6 +157,7 @@ packages/
 │   ├── changes.js              # settings changes: apply, describe (one entry point for every edit)
 │   └── profiles/*.js           # one file per site: selectors, page types, URL rules, presets
 ├── blocklist/                  # the bundled explicit-content list and build.js (npm run blocklist)
+├── lockin/                     # lock-in policies and the files made from them (Settings → Lock Kairos in, docs/LOCK_IN.md)
 └── brand/                      # icons and the Inter font
 docs/                           # user guide, architecture notes, screenshots, store images
 ```

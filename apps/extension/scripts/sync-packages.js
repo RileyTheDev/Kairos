@@ -6,6 +6,7 @@
  *
  *   packages/core/core.js, changes.js   → src/shared/
  *   packages/core/profiles/             → src/shared/profiles/
+ *   packages/lockin/lockin.js           → src/shared/lockin.js
  *   packages/blocklist/ (the built list) → src/blocklist/
  *   packages/brand/icons/               → icons/
  *   packages/brand/fonts/               → src/shared/fonts/
@@ -29,6 +30,7 @@ const MAP = [
   ['core/core.js', 'src/shared/core.js'],
   ['core/changes.js', 'src/shared/changes.js'],
   ['core/profiles', 'src/shared/profiles', true],
+  ['lockin/lockin.js', 'src/shared/lockin.js'],
   ['blocklist/explicit-rules.json', 'src/blocklist/explicit-rules.json'],
   ['blocklist/explicit-meta.json', 'src/blocklist/explicit-meta.json'],
   ['blocklist/LICENSES.txt', 'src/blocklist/LICENSES.txt'],

@@ -2,7 +2,7 @@
 
 Kairos is a Manifest V3 extension for Firefox, Chrome and Edge with **no dependencies and no build step** (only a copy of the shared packages into the extension folder). Shared logic is written as classic scripts that attach to `globalThis.Kairos`, so the same file runs in content scripts, extension pages, the background event page and Node unit tests. The extension pages' own code (settings, popup, blocked page, debug report) is ES modules, which `boot.js` imports once the shared scripts and profiles have loaded.
 
-The extension lives in `apps/extension/`; paths below are relative to it unless they start with `packages/`. The platform-neutral logic (`core.js`, `changes.js`, the site profiles) lives in `packages/core/`, the blocklist in `packages/blocklist/` and the icons and font in `packages/brand/`. `scripts/sync-packages.js` copies them into the extension at the paths it loads them from (`src/shared/`, `src/blocklist/`, `icons/`), so the packaged extension's layout is unchanged.
+The extension lives in `apps/extension/`; paths below are relative to it unless they start with `packages/`. The platform-neutral logic (`core.js`, `changes.js`, the site profiles) lives in `packages/core/`, the blocklist in `packages/blocklist/`, the lock-in policies (`lockin.js`: the policies per browser and the `.reg`, JSON, shell-script and configuration-profile files made from them, used by Settings → General → Security → Lock Kairos in and checked against `docs/LOCK_IN.md` by a test) in `packages/lockin/`, and the icons and font in `packages/brand/`. `scripts/sync-packages.js` copies them into the extension at the paths it loads them from (`src/shared/`, `src/blocklist/`, `icons/`), so the packaged extension's layout is unchanged.
 
 ## Pieces
 

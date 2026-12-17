@@ -505,6 +505,31 @@ async function urlOf(context) {
   await pickDelay(0);
   await waitFor(ext, `${S}.then(s => s.unlockDelayMinutes === 0)`);
 
+  // Lock Kairos in: status, and the policy file made for this computer.
+  check('lock-in: a temporary add-on isn\'t locked in', /can’t be removed/.test(await evaluate(ext, `document.getElementById('lockin-status').textContent`) || ''));
+  await evaluate(ext, `window.__dl = []; HTMLAnchorElement.prototype.click = function () {
+    if (this.download) fetch(this.href).then(r => r.text()).then(t => window.__dl.push([this.download, t]));
+  }; document.getElementById('lockin-open').click(); true`);
+  await waitFor(ext, `document.getElementById('lockin-dialog').open`);
+  check('lock-in: four browsers, all chosen', await evaluate(ext, `[...document.querySelectorAll('#lockin-browsers input')].map(i => i.value + i.checked).join() === 'chrometrue,edgetrue,bravetrue,firefoxtrue'`));
+  check('lock-in: this computer\'s system is chosen', await evaluate(ext, `document.querySelector('input[name="lockin-os"]:checked')?.value === ${JSON.stringify({ linux: 'linux', darwin: 'mac', win32: 'windows' }[process.platform])}`));
+  await evaluate(ext, `document.getElementById('lockin-download').click(); true`);
+  check('lock-in: developer tools must be decided', /developer tools/.test(await waitFor(ext, `!document.getElementById('lockin-error').hidden && document.getElementById('lockin-error').textContent`) || '') && await evaluate(ext, `window.__dl.length === 0`));
+  await evaluate(ext, `document.querySelector('input[name="lockin-devtools"][value="no"]').click();
+    document.querySelector('input[name="lockin-os"][value="windows"]').click(); document.getElementById('lockin-download').click(); true`);
+  const reg = JSON.parse(await waitFor(ext, `window.__dl.length === 1 && JSON.stringify(window.__dl[0])`) || 'null');
+  check('lock-in: Windows gets a .reg with Kairos force-installed in every browser', reg?.[0] === 'kairos-lock-in.reg'
+    && /Chrome\\ExtensionInstallForcelist\]\r\n"1"="jfgfnaajlfliffbgoonabobnpghkkknp;/.test(reg[1]) && reg[1].includes('ExtensionSettings\\kairos@rileyeldridge.com]'), reg?.[0]);
+  check('lock-in: "Keep developer tools" leaves them out', !!reg && !reg[1].includes('DeveloperTools'));
+  check('lock-in: Windows offers the undo file', await evaluate(ext, `!document.getElementById('lockin-undo').hidden`));
+  await evaluate(ext, `document.querySelector('#lockin-browsers input[value="edge"]').click();
+    document.querySelector('input[name="lockin-os"][value="mac"]').click(); document.getElementById('lockin-download').click(); true`);
+  const profile = JSON.parse(await waitFor(ext, `window.__dl.length === 2 && JSON.stringify(window.__dl[1])`) || 'null');
+  check('lock-in: macOS gets a profile without the browsers left out', profile?.[0] === 'kairos-lock-in.mobileconfig'
+    && profile[1].includes('<string>com.google.Chrome</string>') && !profile[1].includes('com.microsoft.Edge'), profile?.[0]);
+  check('lock-in: no undo file outside Windows', await evaluate(ext, `document.getElementById('lockin-undo').hidden`));
+  await evaluate(ext, `document.getElementById('lockin-cancel').click(); true`);
+
   // Recovery code: create it, then use it from the lock screen.
   await evaluate(ext, `document.getElementById('recovery-create').click(); true`);
   const code = await waitFor(ext, `document.getElementById('code-dialog').open && document.getElementById('code-value').textContent`);

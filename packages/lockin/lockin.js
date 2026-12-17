@@ -1,0 +1,356 @@
+/**
+ * Kairos lock-in: the browser policies that install Kairos so it can't be
+ * removed or turned off, and the files that apply them.
+ *
+ * One source for every place that writes these policies: the extension's
+ * "Lock Kairos in" downloads, docs/LOCK_IN.md (a test checks its examples
+ * against this file) and, later, Kairos Locker. Data and pure functions only:
+ * no browser APIs, no I/O, no dependencies.
+ *
+ * Loaded as a classic script in extension pages (exposed as
+ * globalThis.KairosLockin) and with require() in Node.
+ *
+ * A selection is { browsers: ['chrome', 'edge', 'brave', 'firefox'],
+ *                  protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'] }.
+ */
+
+'use strict';
+
+(function (root) {
+  /** Kairos in each store. Brave and Chromium install from the Chrome Web Store. */
+  const STORES = {
+    chrome: { id: 'jfgfnaajlfliffbgoonabobnpghkkknp', updateUrl: 'https://clients2.google.com/service/update2/crx' },
+    edge: { id: 'gnejdmmphcmlonfchikkonagphnfhakl', updateUrl: 'https://edge.microsoft.com/extensionwebstorebase/v1/crx' },
+    firefox: {
+      id: 'kairos@rileyeldridge.com',
+      installUrl: 'https://addons.mozilla.org/firefox/downloads/latest/kairos@rileyeldridge.com/latest.xpi',
+    },
+  };
+
+  /**
+   * Where each browser reads machine-wide policy.
+   * windows: key under HKEY_LOCAL_MACHINE; mac: the configuration-profile payload type
+   * (the browser's preference domain); linux: policy folders (Chromium family: a
+   * managed/ folder that merges every file in it; Firefox: one policies.json for
+   * every package but Flatpak).
+   */
+  const BROWSERS = {
+    chrome: {
+      name: 'Chrome', family: 'chromium', store: 'chrome',
+      windows: 'SOFTWARE\\Policies\\Google\\Chrome', mac: 'com.google.Chrome',
+      // Chromium builds read their own folders and install from the Chrome Web Store too;
+      // the Linux script writes those only when Chromium is installed (`ifCommand`).
+      linux: [
+        { dir: '/etc/opt/chrome/policies/managed' },
+        { dir: '/etc/chromium/policies/managed', ifCommand: 'chromium' },
+        { dir: '/etc/chromium-browser/policies/managed', ifCommand: 'chromium-browser' },
+      ],
+    },
+    edge: {
+      name: 'Edge', family: 'chromium', store: 'edge',
+      windows: 'SOFTWARE\\Policies\\Microsoft\\Edge', mac: 'com.microsoft.Edge',
+      linux: [{ dir: '/etc/opt/edge/policies/managed' }],
+    },
+    brave: {
+      name: 'Brave', family: 'chromium', store: 'chrome',
+      windows: 'SOFTWARE\\Policies\\BraveSoftware\\Brave', mac: 'com.brave.Browser',
+      linux: [{ dir: '/etc/brave/policies/managed' }],
+    },
+    firefox: {
+      name: 'Firefox', family: 'firefox',
+      windows: 'SOFTWARE\\Policies\\Mozilla\\Firefox', mac: 'org.mozilla.firefox',
+      linux: [{ dir: '/etc/firefox/policies' }],
+    },
+  };
+
+  /** What each protection does, for the user. `install` is always on. */
+  const PROTECTIONS = [
+    { id: 'install', required: true, label: 'Kairos can’t be removed or turned off' },
+    { id: 'private', label: 'No private windows' },
+    {
+      id: 'devtools', label: 'No developer tools', ask: true,
+      note: 'Developer tools let someone edit Kairos’s stored settings directly. Blocking them also stops anyone using them to learn web development on this computer.',
+    },
+    { id: 'profiles', label: 'No guest mode or new profiles', family: 'chromium' },
+    { id: 'firefoxExtras', label: 'No Troubleshoot Mode, about:config or profile manager', family: 'firefox' },
+  ];
+
+  const ORDER = Object.keys(BROWSERS);
+
+  function normalize(selection = {}) {
+    const browsers = ORDER.filter(b => (selection.browsers || ORDER).includes(b));
+    const protections = new Set(selection.protections || PROTECTIONS.map(p => p.id));
+    protections.add('install');
+    return { browsers, protections };
+  }
+
+  /** The policies for one browser, as { PolicyName: value }, in a stable order. */
+  function policiesFor(browser, selection) {
+    const b = BROWSERS[browser];
+    if (!b) throw new Error(`Unknown browser: ${browser}`);
+    const { protections: on } = normalize(selection);
+    const p = {};
+    if (b.family === 'chromium') {
+      const store = STORES[b.store];
+      if (on.has('install')) p.ExtensionInstallForcelist = [`${store.id};${store.updateUrl}`];
+      if (on.has('private')) {
+        p[browser === 'edge' ? 'InPrivateModeAvailability' : 'IncognitoModeAvailability'] = 1;
+        if (browser === 'brave') p.TorDisabled = true; // Brave's private windows with Tor
+      }
+      if (on.has('devtools')) p.DeveloperToolsAvailability = 2;
+      if (on.has('profiles')) {
+        p.BrowserGuestModeEnabled = false;
+        p[browser === 'edge' ? 'BrowserAddProfileEnabled' : 'BrowserAddPersonEnabled'] = false;
+      }
+    } else {
+      if (on.has('install')) {
+        p.ExtensionSettings = {
+          [STORES.firefox.id]: {
+            installation_mode: 'force_installed',
+            install_url: STORES.firefox.installUrl,
+            private_browsing: true,
+          },
+        };
+      }
+      if (on.has('private')) p.DisablePrivateBrowsing = true;
+      if (on.has('devtools')) p.DisableDeveloperTools = true;
+      if (on.has('firefoxExtras')) {
+        p.BlockAboutConfig = true;
+        p.BlockAboutProfiles = true;
+        p.DisableSafeMode = true;
+      }
+    }
+    return p;
+  }
+
+  // ── Windows: a .reg file ─────────────────────────────────
+
+  const regString = s => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+  const regDword = n => 'dword:' + (n >>> 0).toString(16).padStart(8, '0');
+  const regValue = v => (typeof v === 'boolean' ? regDword(v ? 1 : 0) : typeof v === 'number' ? regDword(v) : regString(v));
+
+  /** Registry keys → values for one browser: [[keyPath, [[name, value], …]], …]. */
+  function registryFor(browser, selection) {
+    const base = 'HKEY_LOCAL_MACHINE\\' + BROWSERS[browser].windows;
+    const keys = new Map([[base, []]]);
+    const add = (key, name, value) => { if (!keys.has(key)) keys.set(key, []); keys.get(key).push([name, value]); };
+    for (const [name, value] of Object.entries(policiesFor(browser, selection))) {
+      if (Array.isArray(value)) {
+        // A list is a subkey with values "1", "2", …
+        value.forEach((v, i) => add(`${base}\\${name}`, String(i + 1), v));
+      } else if (value && typeof value === 'object') {
+        // Firefox reads nested keys as nested objects (WindowsGPOParser), so
+        // ExtensionSettings needs no JSON string.
+        for (const [id, settings] of Object.entries(value)) {
+          for (const [k, v] of Object.entries(settings)) add(`${base}\\${name}\\${id}`, k, v);
+        }
+      } else {
+        add(base, name, value);
+      }
+    }
+    return [...keys].filter(([, values]) => values.length);
+  }
+
+  function toReg(selection) {
+    const lines = ['Windows Registry Editor Version 5.00', ''];
+    for (const browser of normalize(selection).browsers) {
+      lines.push(`; ${BROWSERS[browser].name}`);
+      for (const [key, values] of registryFor(browser, selection)) {
+        lines.push(`[${key}]`);
+        for (const [name, value] of values) lines.push(`${regString(name)}=${regValue(value)}`);
+        lines.push('');
+      }
+    }
+    // .reg files are read as UTF-16 or ANSI; the content is ASCII, and Windows
+    // line endings keep Notepad and regedit happy.
+    return lines.join('\r\n');
+  }
+
+  /**
+   * The .reg that removes what toReg writes: each value it set ("name"=-), and
+   * Kairos's own Firefox ExtensionSettings key ([-key]). Other values, such as
+   * other extensions in a forcelist, stay.
+   */
+  function toUndoReg(selection) {
+    const lines = ['Windows Registry Editor Version 5.00', ''];
+    for (const browser of normalize(selection).browsers) {
+      lines.push(`; ${BROWSERS[browser].name}`);
+      for (const [key, values] of registryFor(browser, selection)) {
+        if (key.endsWith('\\ExtensionSettings\\' + STORES.firefox.id)) {
+          lines.push(`[-${key}]`);
+        } else {
+          lines.push(`[${key}]`);
+          for (const [name] of values) lines.push(`${regString(name)}=-`);
+        }
+        lines.push('');
+      }
+    }
+    return lines.join('\r\n');
+  }
+
+  // ── Linux and Firefox: JSON ──────────────────────────────
+
+  /** Chromium-family managed policy file (Linux). */
+  function toChromiumJson(browser, selection) {
+    if (BROWSERS[browser].family !== 'chromium') throw new Error(`${browser} isn't a Chromium browser`);
+    return JSON.stringify(policiesFor(browser, selection), null, 2) + '\n';
+  }
+
+  /** Firefox policies.json. */
+  function toFirefoxJson(selection) {
+    return JSON.stringify({ policies: policiesFor('firefox', selection) }, null, 2) + '\n';
+  }
+
+  /**
+   * A POSIX shell script that writes the files (run with sudo), or with --undo
+   * removes them. Chromium-family browsers get their own kairos.json in each
+   * managed/ folder, so other policy files are untouched. Firefox has a single
+   * policies.json: an existing one is kept as policies.json.kairos-backup and
+   * merged with Kairos's policies (python3), and --undo puts it back.
+   */
+  function toLinuxScript(selection) {
+    const { browsers } = normalize(selection);
+    const q = s => `'${s}'`; // paths and JSON below contain no single quotes
+    const lines = [
+      '#!/bin/sh',
+      '# Kairos lock-in for Linux. Run as root:  sudo sh kairos-lock-in.sh',
+      '# To undo:                               sudo sh kairos-lock-in.sh --undo',
+      `# Browsers: ${browsers.map(b => BROWSERS[b].name).join(', ')}. Restart them afterwards.`,
+      'set -eu',
+      'if [ "$(id -u)" -ne 0 ]; then echo "Run this with sudo." >&2; exit 1; fi',
+      'umask 022',
+      'undo=0; [ "${1:-}" = "--undo" ] && undo=1',
+      '',
+    ];
+    for (const b of browsers.filter(x => BROWSERS[x].family === 'chromium')) {
+      lines.push(`# ${BROWSERS[b].name}`);
+      for (const { dir, ifCommand } of BROWSERS[b].linux) {
+        const file = q(`${dir}/kairos.json`);
+        const cond = ifCommand ? `elif command -v ${ifCommand} >/dev/null 2>&1; then` : 'else';
+        lines.push(
+          `if [ "$undo" = 1 ]; then rm -f ${file}`,
+          `${cond} mkdir -p ${q(dir)} && cat > ${file} <<'KAIROS_JSON'`,
+          toChromiumJson(b, selection).trimEnd(),
+          'KAIROS_JSON',
+          'fi',
+        );
+      }
+      lines.push('');
+    }
+    if (browsers.includes('firefox')) {
+      const dir = BROWSERS.firefox.linux[0].dir;
+      lines.push(
+        '# Firefox (every package but Flatpak reads this folder)',
+        `ff=${q(dir + '/policies.json')}`,
+        'if [ "$undo" = 1 ]; then',
+        '  if [ -f "$ff.kairos-backup" ]; then mv "$ff.kairos-backup" "$ff"',
+        '  elif [ -f "$ff.kairos" ]; then rm -f "$ff"; fi',
+        '  rm -f "$ff.kairos"',
+        'else',
+        `  mkdir -p ${q(dir)}`,
+        '  if [ -f "$ff" ] && [ ! -f "$ff.kairos" ]; then',
+        '    command -v python3 >/dev/null 2>&1 || { echo "$ff already exists, and python3 is needed to add Kairos to it. Add the policies by hand (see the lock-in guide)." >&2; exit 1; }',
+        '    cp -p "$ff" "$ff.kairos-backup"',
+        '  fi',
+        "  cat > \"$ff.kairos\" <<'KAIROS_JSON'",
+        toFirefoxJson(selection).trimEnd(),
+        'KAIROS_JSON',
+        '  if [ -f "$ff.kairos-backup" ]; then',
+        '    python3 - "$ff.kairos-backup" "$ff.kairos" "$ff" <<\'KAIROS_PY\'',
+        'import json, sys',
+        'base, mine, out = sys.argv[1:]',
+        'text = open(base).read().strip()',
+        'data = json.loads(text) if text else {}',
+        'pol = data.setdefault("policies", {})',
+        'for k, v in json.load(open(mine))["policies"].items():',
+        '    if k == "ExtensionSettings":',
+        '        pol.setdefault(k, {}).update(v)',
+        '    else:',
+        '        pol[k] = v',
+        'with open(out, "w") as f:',
+        '    json.dump(data, f, indent=2)',
+        '    f.write("\\n")',
+        'KAIROS_PY',
+        '  else',
+        '    cp "$ff.kairos" "$ff"',
+        '  fi',
+        'fi',
+        '',
+      );
+    }
+    lines.push(
+      'if [ "$undo" = 1 ]; then echo "Kairos is no longer locked in. Restart your browsers.";',
+      'else echo "Done. Restart your browsers, then check chrome://policy, edge://policy, brave://policy or about:policies."; fi',
+      '',
+    );
+    return lines.join('\n');
+  }
+
+  // ── macOS: a configuration profile ───────────────────────
+
+  const xml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function plist(value, indent) {
+    const pad = '\t'.repeat(indent);
+    if (value === true) return `${pad}<true/>`;
+    if (value === false) return `${pad}<false/>`;
+    if (typeof value === 'number') return `${pad}<integer>${value}</integer>`;
+    if (typeof value === 'string') return `${pad}<string>${xml(value)}</string>`;
+    if (Array.isArray(value)) {
+      return [`${pad}<array>`, ...value.map(v => plist(v, indent + 1)), `${pad}</array>`].join('\n');
+    }
+    return [
+      `${pad}<dict>`,
+      ...Object.entries(value).flatMap(([k, v]) => [`${pad}\t<key>${xml(k)}</key>`, plist(v, indent + 1)]),
+      `${pad}</dict>`,
+    ].join('\n');
+  }
+
+  /**
+   * A configuration profile with one payload per browser (the payload type is
+   * the browser's preference domain). `uuid` makes the payload UUIDs; pass a
+   * fixed function for reproducible output in tests.
+   */
+  function toMobileconfig(selection, uuid = () => root.crypto.randomUUID().toUpperCase()) {
+    const content = normalize(selection).browsers.map(browser => {
+      const b = BROWSERS[browser];
+      const policies = policiesFor(browser, selection);
+      return {
+        PayloadType: b.mac,
+        PayloadIdentifier: `com.kairosblocker.lockin.${browser}`,
+        PayloadUUID: uuid(),
+        PayloadVersion: 1,
+        PayloadDisplayName: `Kairos in ${b.name}`,
+        ...(b.family === 'firefox' ? { EnterprisePoliciesEnabled: true } : {}),
+        ...policies,
+      };
+    });
+    const profile = {
+      PayloadContent: content,
+      PayloadDescription: 'Installs Kairos in your browsers so it can’t be removed or turned off. Remove this profile to undo it.',
+      PayloadDisplayName: 'Kairos Lock-in',
+      PayloadIdentifier: 'com.kairosblocker.lockin',
+      PayloadOrganization: 'Kairos',
+      PayloadRemovalDisallowed: true,
+      PayloadScope: 'System',
+      PayloadType: 'Configuration',
+      PayloadUUID: uuid(),
+      PayloadVersion: 1,
+    };
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+      '<plist version="1.0">',
+      plist(profile, 0),
+      '</plist>',
+      '',
+    ].join('\n');
+  }
+
+  const api = {
+    STORES, BROWSERS, PROTECTIONS,
+    normalize, policiesFor, registryFor,
+    toReg, toUndoReg, toChromiumJson, toFirefoxJson, toLinuxScript, toMobileconfig,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.KairosLockin = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

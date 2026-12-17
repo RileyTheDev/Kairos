@@ -36,6 +36,7 @@ We welcome feature suggestions! Please include:
 - `apps/extension/`: the browser extension. Run every `npm` command from the repository root.
 - `packages/core/`: logic every Kairos app shares (`core.js`, `changes.js`) and the site profiles. No browser APIs here.
 - `packages/blocklist/`: the bundled explicit-content list and its builder (`npm run blocklist`).
+- `packages/lockin/`: the browser policies that lock Kairos in, and the `.reg`, JSON, script and configuration-profile files made from them. The examples in `docs/LOCK_IN.md` are generated from it: run `npm run lockin:docs` after changing it.
 - `packages/brand/`: icons and the Inter font.
 
 The extension loads copies of the `packages/` files from its own folder (`src/shared/`, `src/blocklist/`, `icons/`). `npm test`, `dev`, `lint`, `build` and `e2e` refresh those copies, and git ignores them, so always edit the originals in `packages/`.

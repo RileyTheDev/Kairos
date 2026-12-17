@@ -224,6 +224,11 @@ dialog.tour:focus, dialog.tour:focus-visible { outline: none; }
 .tips { padding-left: 18px; margin: 0; color: var(--color-text-secondary); }
 .tips li { margin-bottom: 10px; }
 .tips strong { color: var(--color-text-primary); }
+.choice-row { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.choice-row .check { margin: 4px 0; }
+#lockin-dialog { max-height: 90vh; overflow-y: auto; }
+#lockin-dialog h3 { margin: 18px 0 6px; font-size: 0.9375rem; }
+#lockin-dialog .tips { margin-top: 4px; }
 
 /* Phones and narrow windows: the sidebar becomes a sticky top bar — the
    brand and Lock on one row, then one strip of sections and sites that

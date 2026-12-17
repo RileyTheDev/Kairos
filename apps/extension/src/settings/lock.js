@@ -6,6 +6,7 @@
 import { $, showError, toast } from './dom.js';
 import { state, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset, tryWait, recordTry } from './store.js';
 import { showScreen, showSettings } from './main.js';
+import { isLockedIn } from './lockin-dialog.js';
 
 const U = globalThis.Kairos;
 const C = globalThis.KairosCrypto;
@@ -154,6 +155,9 @@ $('forgot-btn').addEventListener('click', async () => {
   $('recover-reset-text').textContent = pending
     ? 'A reset is already waiting; see the lock screen.'
     : 'Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.';
+  if (await isLockedIn()) {
+    $('recover-lockin-note').textContent = 'Kairos is locked in on this browser: only this computer’s administrator can remove it.';
+  }
   $('recover-dialog').showModal();
   $('recover-dialog').focus();
 });

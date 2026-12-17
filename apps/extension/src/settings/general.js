@@ -10,6 +10,7 @@ import { renderWords } from './words.js';
 import { renderBudget } from './budget.js';
 import { resetEverything } from './lock.js';
 import { startTour } from './tour.js';
+import { renderLockinStatus } from './lockin-dialog.js';
 
 const U = globalThis.Kairos;
 const C = globalThis.KairosCrypto;
@@ -66,6 +67,7 @@ export function renderGeneral() {
     : 'Optional: a code that can set a new password if you forget it.';
   $('recovery-create').textContent = settings.recoveryHash ? 'Make a new code' : 'Create a recovery code';
   $('recovery-remove').hidden = !settings.recoveryHash;
+  renderLockinStatus();
 
   renderWords();
   renderBudget();
