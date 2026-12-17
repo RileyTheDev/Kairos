@@ -9,6 +9,8 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
+## [0.7.0] - Unreleased
+
 ### Added
 
 - **Lock Kairos in** (General → Security): makes a file that installs Kairos through your browsers' policies so it can't be removed or turned off, for Chrome, Edge, Brave and Firefox: a `.reg` file (and an undo file) for Windows, a configuration profile for macOS, or a script for Linux (`--undo` reverses it). Choose the browsers and whether to also turn off private windows, guest windows and new profiles, Firefox's Troubleshoot Mode, and developer tools. The file is made on your computer and sent nowhere. Applying it needs the computer's administrator password.
@@ -237,7 +239,8 @@ Not published. The first prototype: a YouTube-only filter, built in a day.
 - Licensed under Mozilla Public License 2.0
 - AI-assisted development (Qwen)
 
-[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/RileyTheDev/Kairos/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/RileyTheDev/Kairos/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/RileyTheDev/Kairos/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/RileyTheDev/Kairos/compare/v0.5.1...v0.5.2
