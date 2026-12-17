@@ -34,10 +34,11 @@ We welcome feature suggestions! Please include:
 ### Repository Layout
 
 - `apps/extension/`: the browser extension. Run every `npm` command from the repository root.
+- `apps/desktop/`: Kairos Locker, the Windows and Linux app that locks Kairos in by policy (Tauri 2 and Rust). See [its architecture notes](docs/architecture/desktop.md).
 - `packages/core/`: logic every Kairos app shares (`core.js`, `changes.js`) and the site profiles. No browser APIs here.
 - `packages/blocklist/`: the bundled explicit-content list and its builder (`npm run blocklist`).
-- `packages/lockin/`: the browser policies that lock Kairos in, and the `.reg`, JSON, script and configuration-profile files made from them. The examples in `docs/LOCK_IN.md` are generated from it: run `npm run lockin:docs` after changing it.
-- `packages/brand/`: icons and the Inter font.
+- `packages/lockin/`: the browser policies that lock Kairos in, and the `.reg`, JSON, script and configuration-profile files made from them. The examples in `docs/LOCK_IN.md` and Kairos Locker's data (`lockin.json`) are generated from it: run `npm run lockin:docs` and `npm run lockin:json` after changing it.
+- `packages/brand/`: icons, the Inter font and `theme.css` (the design tokens both apps use).
 
 The extension loads copies of the `packages/` files from its own folder (`src/shared/`, `src/blocklist/`, `icons/`). `npm test`, `dev`, `lint`, `build` and `e2e` refresh those copies, and git ignores them, so always edit the originals in `packages/`.
 
@@ -74,6 +75,8 @@ Before submitting a PR:
 3. If you changed anything Chrome or Edge could see differently, run `npm run build:chrome` and `npm run e2e:chrome` too.
 4. Load the extension in Firefox via `about:debugging` (or the unpacked `apps/extension/dist/chrome` build in Chrome) and try the sites you touched (signed in, where it matters).
 5. Open the debug report (Settings → About) with those sites open and check that the selectors you changed match.
+
+For Kairos Locker (`apps/desktop/`) you need Rust (via [rustup](https://rustup.rs/)). `npm test` runs its tests too, without any system libraries. The window needs Tauri's prerequisites ([per system](https://v2.tauri.app/start/prerequisites/); on Linux the WebKitGTK 4.1 and libsoup 3 development packages): `npm run desktop:dev`. Never test `apply` on your own computer's real policies by accident: `npm run desktop -- apply --root /tmp/x …` writes the Linux files under a test folder instead.
 
 ## Adding or fixing a site
 

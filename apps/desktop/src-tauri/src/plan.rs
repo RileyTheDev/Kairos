@@ -112,9 +112,12 @@ fn reg_data(d: &RegData) -> String {
     }
 }
 
-/// Groups changes by key, keeping first-seen order: [(browser, key, [(name, data)])].
-fn by_key(changes: &[RegChange]) -> Vec<(String, String, Vec<(String, RegData)>)> {
-    let mut keys: Vec<(String, String, Vec<(String, RegData)>)> = Vec::new();
+/// (browser, key, [(name, data)])
+type KeyValues = (String, String, Vec<(String, RegData)>);
+
+/// Groups changes by key, keeping first-seen order.
+fn by_key(changes: &[RegChange]) -> Vec<KeyValues> {
+    let mut keys: Vec<KeyValues> = Vec::new();
     for c in changes {
         // Each browser's base key comes first, as in packages/lockin's
         // registryFor; keys left empty are dropped below.
@@ -230,7 +233,7 @@ pub fn linux(selection: &Selection, has_command: &dyn Fn(&str) -> bool) -> Vec<F
         }
         let contents = chromium_json(&policies);
         for d in &browser.linux {
-            if d.if_command.as_deref().map_or(true, has_command) {
+            if d.if_command.as_deref().is_none_or(has_command) {
                 out.push(FileChange::Own {
                     browser: b.clone(),
                     path: format!("{}/kairos.json", d.dir),

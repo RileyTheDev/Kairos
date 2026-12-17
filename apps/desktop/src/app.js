@@ -1,0 +1,420 @@
+// Kairos Locker's window: a few short screens (Stage D, 4.1). Plain ES module,
+// no framework. Every change goes through the Rust commands in gui.rs, which
+// ask for the administrator password themselves.
+
+import S from './strings/en.js';
+
+const invoke = window.__TAURI__?.core?.invoke ?? demoInvoke;
+
+const $screen = document.getElementById('screen');
+const $actions = document.getElementById('actions');
+const $steps = document.getElementById('steps');
+
+const ui = {
+  overview: null,
+  screen: 'loading',
+  browsers: new Set(),
+  protections: new Set(),
+  devtools: null, // true, false, or null until chosen (no default, owner's decision)
+  report: null,
+  error: null,
+  details: null,
+};
+
+// ── DOM helpers ──────────────────────────────────────────
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (v === true) node.setAttribute(k, '');
+    else node.setAttribute(k, v);
+  }
+  for (const c of [].concat(children)) if (c != null && c !== false) node.append(c);
+  return node;
+}
+
+function button(label, onclick, kind = '') {
+  return el('button', { type: 'button', class: `btn ${kind}`.trim(), onclick }, label);
+}
+
+function link(label, url) {
+  return el('a', {
+    href: url,
+    onclick: e => {
+      e.preventDefault();
+      invoke('open_link', { url }).catch(() => {});
+    },
+  }, label);
+}
+
+function show(step, content, actions = []) {
+  $steps.replaceChildren(...S.steps.map((name, i) => el('li', {
+    class: i === step ? 'current' : i < step ? 'past' : '',
+    'aria-current': i === step ? 'step' : false,
+  }, name)));
+  $steps.hidden = step < 0;
+  $screen.replaceChildren(...[].concat(content).filter(c => c != null && c !== false));
+  $actions.replaceChildren(...actions.filter(Boolean));
+  $screen.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+const go = screen => { ui.screen = screen; render(); };
+
+// ── Data ─────────────────────────────────────────────────
+
+const os = () => ui.overview?.status?.os ?? 'linux';
+const info = id => ui.overview.browserInfo[id];
+const names = ids => listText(ids.map(id => info(id).name));
+
+function listText(items) {
+  if (items.length < 2) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
+function selection() {
+  const protections = [...ui.protections].filter(p => p !== 'devtools');
+  if (ui.devtools) protections.push('devtools');
+  return { browsers: [...ui.browsers], protections };
+}
+
+/** Protections that apply to the chosen browsers. */
+function protectionsShown() {
+  const families = new Set([...ui.browsers].map(b => info(b).family));
+  return ui.overview.protections.filter(p => !p.family || families.has(p.family));
+}
+
+async function load() {
+  ui.overview = await invoke('overview');
+  const found = new Set(ui.overview.browsers.map(b => b.coveredBy).filter(Boolean));
+  const locked = ui.overview.status?.locked;
+  if (locked) {
+    ui.browsers = new Set(locked.selection.browsers);
+    ui.protections = new Set(locked.selection.protections);
+    ui.devtools = locked.selection.protections.includes('devtools');
+  } else {
+    ui.browsers = found;
+    ui.protections = new Set(ui.overview.protections.map(p => p.id).filter(id => id !== 'devtools'));
+    ui.devtools = null;
+  }
+  ui.screen = ui.overview.statusError ? 'error' : locked ? 'status' : 'welcome';
+  ui.error = ui.overview.statusError ? `${S.error.status} ${ui.overview.statusError}` : null;
+  render();
+}
+
+// ── Screens ──────────────────────────────────────────────
+
+const screens = {
+  loading() {
+    show(-1, el('p', { class: 'muted' }, 'Loading…'));
+  },
+
+  welcome() {
+    const other = ui.overview.status?.otherPolicies ?? [];
+    const what = el('details', {}, [el('summary', {}, S.welcome.what), el('p', {}, S.welcome.whatBody)]);
+    show(0, [
+      el('h1', {}, S.welcome.title),
+      el('p', { class: 'lead' }, S.welcome.body),
+      el('p', {}, S.welcome.password),
+      what,
+      other.length ? el('p', { class: 'note' }, S.welcome.other(listText(other))) : null,
+    ], [el('span', { class: 'spacer' }), button(S.welcome.start, () => go('accounts'), 'primary')]);
+  },
+
+  accounts() {
+    const accounts = ui.overview.accounts;
+    const admins = accounts.filter(a => a.admin && !a.current);
+    const list = accounts.length
+      ? el('ul', { class: 'rows' }, accounts.map(a => el('li', { class: 'row' }, [
+        el('span', { class: 'row-main' }, [a.name, a.current ? el('span', { class: 'muted' }, ` (${S.accounts.you})`) : null]),
+        el('span', { class: a.admin ? 'tag accent' : 'tag' }, a.admin ? S.accounts.admin : S.accounts.standard),
+      ])))
+      : el('p', { class: 'muted' }, S.accounts.none);
+    show(1, [
+      el('h1', {}, S.accounts.title),
+      el('p', { class: 'lead' }, S.accounts.body),
+      list,
+      ...admins.map(a => el('p', { class: 'note' }, S.accounts.adminWarning(a.name))),
+      admins.length ? el('p', { class: 'muted small' }, S.accounts.howTo[os()] ?? S.accounts.howTo.linux) : null,
+    ], [button(S.back, () => go('welcome')), el('span', { class: 'spacer' }), button(S.continue, () => go('browsers'), 'primary')]);
+  },
+
+  browsers() {
+    const found = ui.overview.browsers;
+    const foundNames = id => found.filter(f => f.coveredBy === id);
+    const error = el('p', { class: 'error', role: 'alert', hidden: true }, S.browsers.pickOne);
+    const rows = Object.keys(ui.overview.browserInfo).map(id => {
+      const here = foundNames(id);
+      const notes = here.map(f => f.note).filter(Boolean);
+      const box = el('input', {
+        type: 'checkbox', id: `b-${id}`, checked: ui.browsers.has(id),
+        onchange: e => { e.target.checked ? ui.browsers.add(id) : ui.browsers.delete(id); error.hidden = true; },
+      });
+      return el('li', { class: 'row' }, [
+        box,
+        el('label', { for: `b-${id}`, class: 'row-main' }, [
+          el('span', {}, here.length ? listText(here.map(f => f.name)) : info(id).name),
+          el('span', { class: 'muted small block' }, here.length ? S.browsers.found : `${S.browsers.notFound}. ${S.browsers.notFoundHint}`),
+          ...notes.map(n => el('span', { class: 'note-inline small block' }, n)),
+        ]),
+      ]);
+    });
+    const uncovered = found.filter(f => !f.coveredBy);
+    show(2, [
+      el('h1', {}, S.browsers.title),
+      el('p', { class: 'lead' }, S.browsers.body),
+      el('ul', { class: 'rows' }, rows),
+      uncovered.length ? el('section', { class: 'card' }, [
+        el('h2', {}, S.browsers.notCovered),
+        el('p', { class: 'muted' }, S.browsers.notCoveredBody),
+        el('ul', { class: 'plain' }, uncovered.map(f => el('li', {}, f.name))),
+      ]) : null,
+      error,
+    ], [
+      button(S.back, () => go('accounts')),
+      el('span', { class: 'spacer' }),
+      button(S.continue, () => {
+        if (!ui.browsers.size) { error.hidden = false; return; }
+        go('protections');
+      }, 'primary'),
+    ]);
+  },
+
+  protections() {
+    const error = el('p', { class: 'error', role: 'alert', hidden: true }, S.protections.devtoolsMissing);
+    const rows = protectionsShown().map(p => {
+      if (p.id === 'devtools') {
+        const radio = (value, label) => el('label', { class: 'choice' }, [
+          el('input', {
+            type: 'radio', name: 'devtools', checked: ui.devtools === value,
+            onchange: () => { ui.devtools = value; error.hidden = true; },
+          }),
+          label,
+        ]);
+        return el('li', { class: 'row column' }, [
+          el('fieldset', {}, [
+            el('legend', {}, S.protections.devtoolsQuestion),
+            el('p', { class: 'muted small' }, p.note),
+            el('div', { class: 'choices' }, [radio(true, S.protections.devtoolsYes), radio(false, S.protections.devtoolsNo)]),
+          ]),
+        ]);
+      }
+      const box = el('input', {
+        type: 'checkbox', id: `p-${p.id}`, checked: p.required || ui.protections.has(p.id), disabled: p.required,
+        onchange: e => (e.target.checked ? ui.protections.add(p.id) : ui.protections.delete(p.id)),
+      });
+      return el('li', { class: 'row' }, [
+        box,
+        el('label', { for: `p-${p.id}`, class: 'row-main' }, [
+          el('span', {}, p.label),
+          p.required ? el('span', { class: 'muted small block' }, S.protections.always) : null,
+          p.family ? el('span', { class: 'muted small block' }, S.protections.only(p.family)) : null,
+        ]),
+      ]);
+    });
+    show(3, [
+      el('h1', {}, S.protections.title),
+      el('p', { class: 'lead' }, S.protections.body),
+      el('ul', { class: 'rows' }, rows),
+      error,
+    ], [
+      button(S.back, () => go('browsers')),
+      el('span', { class: 'spacer' }),
+      button(S.continue, () => {
+        if (ui.devtools === null) { error.hidden = false; error.scrollIntoView({ block: 'nearest' }); return; }
+        ui.details = null;
+        go('review');
+      }, 'primary'),
+    ]);
+  },
+
+  review() {
+    const sel = selection();
+    const shown = new Map(protectionsShown().map(p => [p.id, p]));
+    const groups = sel.browsers.map(b => {
+      const fam = info(b).family;
+      const labels = [...shown.values()]
+        .filter(p => sel.protections.includes(p.id) && (!p.family || p.family === fam))
+        .map(p => p.label);
+      return el('li', {}, [el('strong', {}, info(b).name), el('ul', { class: 'checks' }, labels.map(l => el('li', {}, l)))]);
+    });
+    const pre = el('pre', { class: 'code' }, ui.details ?? '…');
+    const details = el('details', {
+      ontoggle: async e => {
+        if (!e.target.open || ui.details) return;
+        try { ui.details = await invoke('details', { selection: sel }); } catch (err) { ui.details = String(err); }
+        pre.textContent = ui.details;
+      },
+    }, [el('summary', {}, S.review.details), pre]);
+    show(4, [
+      el('h1', {}, S.review.title),
+      el('p', { class: 'lead' }, S.review.body),
+      el('ul', { class: 'groups' }, groups),
+      el('p', { class: 'muted' }, S.review.managed),
+      details,
+      el('p', { class: 'muted small' }, S.review.note[os()] ?? S.review.note.linux),
+    ], [
+      button(S.back, () => go('protections')),
+      el('span', { class: 'spacer' }),
+      button(S.review.apply, () => run('apply', sel), 'primary'),
+    ]);
+  },
+
+  working() {
+    show(-1, [
+      el('div', { class: 'working' }, [el('span', { class: 'spinner', 'aria-hidden': 'true' }), el('h1', {}, ui.workingTitle)]),
+      el('p', { class: 'muted' }, S.working.password),
+    ]);
+  },
+
+  done() {
+    const r = ui.report;
+    show(5, [
+      el('h1', {}, S.done.title),
+      el('ul', { class: 'checks big' }, selection().browsers.map(b => el('li', {}, info(b).name))),
+      el('p', { class: 'lead' }, S.done.restart),
+      el('p', { class: 'muted' }, S.done.check),
+      leftAlone(r),
+      el('h2', {}, S.done.next),
+      el('ol', { class: 'next' }, S.done.steps.map((t, i) => el('li', {}, i === 2 ? [t, ' ', link(S.links.router, S.links.routerUrl)] : t))),
+    ], [link(S.links.guide, S.links.guideUrl), el('span', { class: 'spacer' }), button(S.close, quit, 'primary')]);
+  },
+
+  status() {
+    const l = ui.overview.status.locked;
+    const date = new Date(l.appliedAt * 1000).toLocaleDateString(undefined, { dateStyle: 'long' });
+    const labels = new Map(ui.overview.protections.map(p => [p.id, p.label]));
+    show(-1, [
+      el('h1', {}, S.status.title),
+      el('p', { class: 'muted' }, [S.status.since(date), l.lockerVersion !== ui.overview.status.version ? ` ${S.status.olderVersion(l.lockerVersion)}` : '']),
+      el('ul', { class: 'rows' }, l.browsers.map(b => el('li', { class: 'row' }, [
+        el('span', { class: 'row-main' }, [
+          el('span', {}, b.name),
+          b.changed.length ? el('span', { class: 'note-inline small block' }, `${S.status.changed}: ${b.changed.join('; ')}`) : null,
+        ]),
+        el('span', { class: b.changed.length ? 'tag accent' : 'tag' }, b.changed.length ? S.status.changed : S.status.locked),
+      ]))),
+      el('h2', {}, S.status.protections),
+      el('ul', { class: 'checks' }, l.selection.protections.map(id => el('li', {}, labels.get(id) ?? id))),
+    ], [
+      button(S.status.undo, () => go('undo'), 'danger'),
+      el('span', { class: 'spacer' }),
+      button(S.status.change, () => go('browsers')),
+    ]);
+  },
+
+  undo() {
+    const l = ui.overview.status.locked;
+    const chromium = l.selection.browsers.filter(b => info(b).family === 'chromium');
+    show(-1, [
+      el('h1', {}, S.undo.title),
+      el('p', { class: 'lead' }, S.undo.body),
+      l.selection.browsers.includes('firefox') ? el('p', {}, S.undo.firefox) : null,
+      chromium.length ? el('p', { class: 'note' }, S.undo.chromium(names(chromium))) : null,
+      el('p', { class: 'muted' }, S.undo.restart),
+    ], [
+      button(S.back, () => go('status')),
+      el('span', { class: 'spacer' }),
+      button(S.undo.confirm, () => run('remove'), 'danger'),
+    ]);
+  },
+
+  undone() {
+    show(-1, [
+      el('h1', {}, S.undo.doneTitle),
+      el('p', { class: 'lead' }, S.undo.restartNow),
+      leftAlone(ui.report),
+    ], [el('span', { class: 'spacer' }), button(S.close, quit, 'primary')]);
+  },
+
+  error() {
+    show(-1, [
+      el('h1', {}, S.error.title),
+      el('p', { class: 'error' }, ui.error),
+    ], [
+      button(S.back, () => { ui.error = null; go(ui.backTo ?? (ui.overview?.status?.locked ? 'status' : 'welcome')); }),
+      el('span', { class: 'spacer' }),
+      button(S.tryAgain, () => { ui.error = null; go('loading'); load().catch(fail); }, 'primary'),
+    ]);
+  },
+};
+
+function leftAlone(r) {
+  if (!r?.leftAlone?.length) return null;
+  return el('div', { class: 'note' }, [el('p', {}, S.done.leftAlone), el('ul', { class: 'plain small' }, r.leftAlone.map(x => el('li', {}, x)))]);
+}
+
+async function run(command, sel) {
+  ui.workingTitle = command === 'apply' ? S.working.apply : S.working.remove;
+  const back = ui.screen;
+  go('working');
+  try {
+    ui.report = await invoke(command, command === 'apply' ? { selection: sel } : {});
+    go(command === 'apply' ? 'done' : 'undone');
+  } catch (err) {
+    ui.error = String(err);
+    ui.backTo = back;
+    go('error');
+  }
+}
+
+function quit() {
+  invoke('quit').catch(() => window.close());
+}
+
+function fail(err) {
+  ui.error = String(err);
+  go('error');
+}
+
+function render() {
+  screens[ui.screen]();
+}
+
+render();
+load().catch(fail);
+
+// ── Demo data, when the page is opened outside the app (for design work) ──
+
+async function demoInvoke(cmd) {
+  const locked = location.hash === '#locked';
+  const protections = [
+    { id: 'install', required: true, label: 'Kairos can’t be removed or turned off' },
+    { id: 'private', label: 'No private windows' },
+    { id: 'devtools', label: 'No developer tools', ask: true, note: 'Developer tools let someone edit Kairos’s stored settings directly. Blocking them also stops anyone using them to learn web development on this computer.' },
+    { id: 'profiles', label: 'No guest mode or new profiles', family: 'chromium' },
+    { id: 'firefoxExtras', label: 'No Troubleshoot Mode, about:config or profile manager', family: 'firefox' },
+  ];
+  if (cmd === 'overview') {
+    return {
+      status: {
+        os: 'linux', version: '0.1.0', admin: false, otherPolicies: [],
+        locked: locked ? {
+          appliedAt: 1797465600, lockerVersion: '0.1.0',
+          selection: { browsers: ['chrome', 'firefox'], protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'] },
+          browsers: [{ browser: 'chrome', name: 'Chrome', changed: [] }, { browser: 'firefox', name: 'Firefox', changed: [] }],
+        } : null,
+      },
+      browsers: [
+        { name: 'Chrome', coveredBy: 'chrome' }, { name: 'Firefox', coveredBy: 'firefox' },
+        { name: 'Vivaldi', coveredBy: null, note: 'Not covered.' },
+      ],
+      accounts: [{ name: 'parent', admin: true, current: true }, { name: 'sam', admin: false, current: false }],
+      protections,
+      browserInfo: {
+        chrome: { name: 'Chrome', family: 'chromium' }, edge: { name: 'Edge', family: 'chromium' },
+        brave: { name: 'Brave', family: 'chromium' }, firefox: { name: 'Firefox', family: 'firefox' },
+      },
+    };
+  }
+  if (cmd === 'details') return '/etc/opt/chrome/policies/managed/kairos.json\n{ … }';
+  if (cmd === 'apply' || cmd === 'remove') {
+    await new Promise(r => setTimeout(r, 800));
+    return { changed: ['…'], already: [], leftAlone: [] };
+  }
+  return null;
+}

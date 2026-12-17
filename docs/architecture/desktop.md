@@ -1,0 +1,71 @@
+# Kairos Locker (desktop)
+
+Kairos Locker is the Windows and Linux app that locks Kairos into Chrome, Edge, Brave and Firefox through the browsers' enterprise policies, and undoes it. It lives in `apps/desktop/`. On a Mac, the extension's **Lock Kairos in** makes a configuration profile instead (no app until the Apple Developer fee is covered).
+
+Kairos works fully without it. Locker never filters anything itself: it only makes the extension impossible to remove or bypass from inside the browser.
+
+## Layout
+
+```
+apps/desktop/
+├── src/                    # the window: index.html, app.js (screens), locker.css, strings/en.js
+│   └── shared/             # copied from packages/brand by scripts/sync-packages.js (git-ignored)
+├── src-tauri/              # Tauri 2 + Rust
+│   ├── src/
+│   │   ├── lockin.rs       # the policy data (packages/lockin/lockin.json, read at compile time) and the selection
+│   │   ├── plan.rs         # selection → registry or file changes; .reg and JSON rendering (pure)
+│   │   ├── registry.rs     # the Registry trait, an in-memory registry for tests, the real one on Windows
+│   │   ├── apply_windows.rs, apply_linux.rs   # prepare (read), write, undo, check
+│   │   ├── state.rs        # the state record and its allow-list check
+│   │   ├── ops.rs          # status / apply / remove, the elevated run's result
+│   │   ├── elevate.rs      # pkexec (Linux), UAC (Windows)
+│   │   ├── detect.rs       # browsers and accounts (read-only)
+│   │   ├── cli.rs          # the command line
+│   │   └── gui.rs          # the window's commands (feature "gui")
+│   ├── tauri.conf.json, capabilities/, icons/
+│   └── Cargo.toml
+└── scripts/sync-packages.js
+```
+
+The policy data has one source, `packages/lockin/lockin.js`. Its generated `lockin.json` (`npm run lockin:json`, checked by a test) is what the Rust code compiles in, and Rust tests check that Locker's `.reg` and Linux files are byte for byte what `lockin.js` makes for the extension's downloads and `docs/LOCK_IN.md`.
+
+## What it writes
+
+| System | Where | How |
+|---|---|---|
+| Windows | `HKLM\SOFTWARE\Policies\Google\Chrome`, `…\Microsoft\Edge`, `…\BraveSoftware\Brave`, `…\Mozilla\Firefox` | One value at a time. Chrome-family forcelists are numbered values: Kairos reuses its own entry or takes the lowest free number. Firefox's `ExtensionSettings` is a subkey per extension. |
+| Linux | `/etc/opt/chrome`, `/etc/chromium` (if installed), `/etc/opt/edge`, `/etc/brave` → `policies/managed/kairos.json` | A file Locker owns whole: Chromium-family browsers read every file in `managed/`. |
+| Linux | `/etc/firefox/policies/policies.json` | Merged key by key; other policies and other extensions' `ExtensionSettings` stay. The original is copied to `policies.json.kairos-locker-backup` until undo puts it back. |
+
+## State record and undo
+
+`%ProgramData%\Kairos\locker-state.json` on Windows (the folder is reset to Administrators and SYSTEM full, Users read), `/var/lib/kairos-locker/state.json` on Linux (root, 0644).
+
+- **Read before writing.** Every value's previous content (or "absent") is recorded, and the record is saved *before* anything changes, so a failure part-way can still be undone.
+- **Already set is left alone.** A value that already matches is recorded as such, and undo doesn't touch it.
+- **Changed since is left alone.** Undo restores a previous value only if the current one is still what Locker wrote; otherwise it reports it.
+- **Created is removed.** Registry keys and files that didn't exist are deleted on undo when they're empty again. A forcelist with a gap after undo is renumbered in order, since Chrome stops reading at the first missing number.
+- **Changing a setup** keeps the original previous values; entries the new selection drops are undone.
+- Firefox's `policies.json` gets its original text back when its content matches the backup again.
+
+## Privilege model
+
+The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux (an AppImage passes its own file), `ShellExecuteExW` with `runas` on Windows. Nothing stays running; there is no service and nothing setuid.
+
+The elevated copy is given only browser and protection names on its command line. It checks them against the policy data and works out every change itself, so nothing it is handed can make it write another key or file. The state record is checked against the same allow-list before undo, so an edited record can't either. Its result goes to `last-run.json` beside the state record, tagged with a run id, for the window or CLI that started it (Windows doesn't pass an elevated process's output back). `--root` (a test folder for the Linux file changes) is refused when running as administrator.
+
+## Network
+
+None. Browsers download Kairos from their own stores because the policy tells them to. The opt-in update check (Stage D, 7.5) and family-safe DNS (5.7) aren't built yet.
+
+## Building and testing
+
+```
+npm run desktop:test       # Rust unit tests, no system libraries needed
+npm run desktop -- status  # the CLI (cargo run --no-default-features)
+npm run desktop:dev        # the window; needs Tauri's Linux libraries (webkit2gtk-4.1, libsoup-3)
+npm run desktop:build      # installers, with the Tauri CLI (cargo install tauri-cli)
+npm run check:windows -w apps/desktop   # type-check the Windows code from Linux (rustup target add x86_64-pc-windows-gnu)
+```
+
+The apply/undo logic for Windows runs against the in-memory registry in the tests, on any system. The Linux logic runs against temporary folders. Both have been run for real in a Fedora container (root `/etc`, and as a standard user through the `pkexec` hand-off); Windows needs a real machine.

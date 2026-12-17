@@ -1,0 +1,122 @@
+// Kairos Locker's text, in English. One file per language (the extension's
+// Stage L conventions); app.js reads every string from here.
+
+export default {
+  steps: ['Welcome', 'Accounts', 'Browsers', 'Protections', 'Review', 'Done'],
+
+  back: 'Back',
+  continue: 'Continue',
+  close: 'Close',
+  tryAgain: 'Try again',
+
+  welcome: {
+    title: 'Lock Kairos in',
+    body: 'Kairos Locker makes Kairos impossible to remove or switch off in this computer’s browsers. Kairos works without it; use it if Kairos is for someone in your care, or if you want someone else to hold the key.',
+    password: 'You’ll need the computer’s administrator password.',
+    what: 'What exactly does it change?',
+    whatBody: 'It sets your browsers’ own policies, the settings organizations use to manage browsers: Kairos is installed from your browser’s store and can’t be removed or turned off, and the protections you choose are switched on. Only an administrator can change these policies. Kairos Locker doesn’t run in the background, collects nothing and changes nothing else. Undo removes exactly what it set.',
+    other: browsers => `Policies are already set for ${browsers}, by an organization, another program or a lock-in file from Kairos’s settings. Kairos Locker adds Kairos’s policies beside them and never removes theirs. If an organization manages this computer, ask its administrator to add Kairos instead.`,
+    start: 'Get started',
+  },
+
+  accounts: {
+    title: 'Who holds the password',
+    body: 'Kairos stays locked in for everyone who uses this computer, but an administrator can undo it. Whoever Kairos is for should use a standard account, and someone else should keep the administrator password.',
+    admin: 'Administrator',
+    standard: 'Standard',
+    you: 'you',
+    adminWarning: name => `${name} is an administrator. From ${name}’s account, Kairos’s lock can be undone. Use a standard account for ${name} day to day.`,
+    none: 'Kairos Locker couldn’t list this computer’s accounts.',
+    howTo: {
+      windows: 'To change an account: Settings → Accounts → Other users (or Family) → choose the account → Change account type.',
+      linux: 'To change an account: your desktop’s Settings → Users, or remove it from the wheel or sudo group.',
+    },
+  },
+
+  browsers: {
+    title: 'Browsers',
+    body: 'Choose the browsers to lock Kairos into.',
+    found: 'Found on this computer',
+    notFound: 'Not found',
+    notFoundHint: 'You can still choose it, for example if it’s installed later.',
+    notCovered: 'Not covered',
+    notCoveredBody: 'Kairos Locker can’t lock Kairos into these browsers. Remove them, or block them with the computer’s parental controls.',
+    pickOne: 'Choose at least one browser.',
+  },
+
+  protections: {
+    title: 'Protections',
+    body: 'Each one closes a way around Kairos. The recommended ones are already on.',
+    devtoolsQuestion: 'Turn off developer tools?',
+    devtoolsYes: 'Yes, turn them off',
+    devtoolsNo: 'No, keep them',
+    devtoolsMissing: 'Choose whether to turn off developer tools.',
+    only: family => (family === 'firefox' ? 'Firefox' : 'Chrome, Edge and Brave'),
+    always: 'Always on',
+  },
+
+  review: {
+    title: 'Review',
+    body: 'Kairos Locker will make these changes:',
+    managed: 'Afterwards your browsers will say they’re managed by your organization (Chrome: “Managed by your organization”; Edge: “Your browser is managed by your organization”). That’s normal: it means the policies are on.',
+    details: 'Show the technical details',
+    apply: 'Lock Kairos in',
+    note: {
+      windows: 'Windows will ask for the administrator password next.',
+      linux: 'Your computer will ask for the administrator password next.',
+    },
+  },
+
+  working: {
+    apply: 'Locking Kairos in…',
+    remove: 'Undoing…',
+    password: 'Waiting for the administrator password.',
+  },
+
+  done: {
+    title: 'Kairos is locked in',
+    restart: 'Restart your browsers now: policies apply when a browser starts. Kairos installs from the store within a few minutes.',
+    check: 'To check, open chrome://policy, edge://policy, brave://policy or about:policies.',
+    next: 'Next steps',
+    steps: [
+      'Open Kairos in each browser and set its password, if you haven’t yet. Keep the recovery code somewhere safe.',
+      'Give the administrator password to someone else to keep.',
+      'For every device at home, also filter at your router:',
+    ],
+    leftAlone: 'These were changed by someone else since Kairos Locker set them, so they were left as they are:',
+  },
+
+  status: {
+    title: 'Kairos is locked in',
+    since: date => `Since ${date}.`,
+    locked: 'Locked',
+    changed: 'Changed outside Kairos Locker',
+    protections: 'Protections',
+    change: 'Change protections',
+    undo: 'Undo…',
+    olderVersion: v => `Set up with Kairos Locker ${v}.`,
+  },
+
+  undo: {
+    title: 'Undo the lock-in',
+    body: 'Kairos Locker will remove the policies it set and put back what was there before.',
+    firefox: 'Firefox keeps Kairos, with its password and settings, as an ordinary extension.',
+    chromium: names => `${names} will remove Kairos and its settings. To keep them, first open Kairos’s settings → General → Backup and export them; then reinstall Kairos from the store and import them.`,
+    restart: 'Restart your browsers afterwards.',
+    restartNow: 'Restart your browsers now.',
+    confirm: 'Undo',
+    doneTitle: 'Kairos is no longer locked in',
+  },
+
+  error: {
+    title: 'Something went wrong',
+    status: 'Kairos Locker couldn’t read this computer’s current setup.',
+  },
+
+  links: {
+    guide: 'Lock-in guide',
+    guideUrl: 'https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md',
+    router: 'Router guide',
+    routerUrl: 'https://github.com/RileyTheDev/Kairos/blob/main/docs/ROUTER_AND_TV.md',
+  },
+};

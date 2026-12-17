@@ -6,7 +6,9 @@
  * the focus ring, a blocked site, blocking or a limit reached, and
  * destructive actions. Switches and charts are gray: the Default preset
  * turns most switches on, and a page of oxblood switches would be loud. Every extension page links this
- * file; in-page UI (src/content/tracker.js, picker.js) mirrors these values.
+ * file, and so does Kairos Locker's window (each app's sync script copies it
+ * in, beside fonts/); the extension's in-page UI (src/content/tracker.js,
+ * picker.js) mirrors these values.
  */
 
 /* Inter (SIL Open Font License, see fonts/OFL.txt), bundled so no page ever loads a web font. */

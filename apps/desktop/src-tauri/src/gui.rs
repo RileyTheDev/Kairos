@@ -1,0 +1,124 @@
+//! The window. The page (apps/desktop/src) calls these commands; every change
+//! still goes through ops (and its administrator step).
+
+use crate::lockin::{self, Selection};
+use crate::ops::{self, Ctx};
+use crate::{detect, plan, Report};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Overview {
+    status: Option<ops::Status>,
+    status_error: Option<String>,
+    browsers: Vec<detect::Found>,
+    accounts: Vec<detect::Account>,
+    protections: Vec<lockin::Protection>,
+    /// id → { name, family } for every browser in the data.
+    browser_info: Value,
+}
+
+#[tauri::command]
+async fn overview() -> Overview {
+    tauri::async_runtime::spawn_blocking(|| {
+        let (status, status_error) = match ops::status(&Ctx::system()) {
+            Ok(s) => (Some(s), None),
+            Err(e) => (None, Some(e)),
+        };
+        let browser_info: serde_json::Map<String, Value> = lockin::browser_ids()
+            .into_iter()
+            .filter_map(|id| lockin::browser(&id).map(|b| (id, json!({ "name": b.name, "family": b.family }))))
+            .collect();
+        Overview {
+            status,
+            status_error,
+            browsers: detect::browsers(),
+            accounts: detect::accounts(),
+            protections: lockin::data().protections.clone(),
+            browser_info: Value::Object(browser_info),
+        }
+    })
+    .await
+    .expect("overview task")
+}
+
+/// The technical details for the review screen: exactly what will be written.
+#[tauri::command]
+fn details(selection: Selection) -> Result<String, String> {
+    let sel = selection.normalized()?;
+    Ok(match ops::os() {
+        "windows" => plan::reg_text(&sel).replace("\r\n", "\n"),
+        _ => plan::linux(&sel, &detect::has_command)
+            .into_iter()
+            .map(|c| match c {
+                plan::FileChange::Own { path, contents, .. } => format!("{path}\n{contents}"),
+                plan::FileChange::FirefoxMerge { path, policies, .. } => format!(
+                    "{path}  (added to any policies already there)\n{}",
+                    plan::pretty_json(&json!({ "policies": policies }))
+                ),
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    })
+}
+
+#[tauri::command]
+async fn apply(selection: Selection) -> Result<Report, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let sel = selection.normalized()?;
+        let ctx = Ctx::system();
+        let args = vec![
+            "apply".into(),
+            "--browsers".into(),
+            sel.browsers.join(","),
+            "--protections".into(),
+            sel.protections.join(","),
+        ];
+        ops::elevated(&ctx, args, || ops::apply(&ctx, &sel))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn remove() -> Result<Report, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let ctx = Ctx::system();
+        ops::elevated(&ctx, vec!["remove".into()], || ops::remove(&ctx))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens one of Kairos's own pages in the default browser.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    const ALLOWED: [&str; 2] = ["https://kairosblocker.com/", "https://github.com/RileyTheDev/Kairos"];
+    if !ALLOWED.iter().any(|p| url.starts_with(p)) || url.chars().any(|c| c.is_whitespace() || c == '"') {
+        return Err("That link can't be opened.".into());
+    }
+    #[cfg(windows)]
+    let r = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000)
+            .spawn()
+    };
+    #[cfg(not(windows))]
+    let r = std::process::Command::new("xdg-open").arg(&url).spawn();
+    r.map(|_| ()).map_err(|e| format!("Couldn't open the link: {e}"))
+}
+
+#[tauri::command]
+fn quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![overview, details, apply, remove, open_link, quit])
+        .run(tauri::generate_context!())
+        .expect("Kairos Locker's window couldn't start");
+}

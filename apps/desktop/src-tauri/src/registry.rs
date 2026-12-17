@@ -88,6 +88,12 @@ mod win {
         hklm: RegKey,
     }
 
+    impl Default for WinRegistry {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     impl WinRegistry {
         pub fn new() -> Self {
             WinRegistry { hklm: RegKey::predef(HKEY_LOCAL_MACHINE) }

@@ -3,4 +3,3 @@
 /src-tauri/gen/
 # Copied from packages/ by scripts/sync-packages.js. Edit the originals.
 /src/shared/
-/src-tauri/icons/

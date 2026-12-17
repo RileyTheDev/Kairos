@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kairos Locker",
+  "mainBinaryName": "kairos-locker",
+  "version": "0.1.0",
+  "identifier": "com.kairosblocker.locker",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kairos Locker",
+        "width": 760,
+        "height": 680,
+        "minWidth": 560,
+        "minHeight": 520,
+        "backgroundColor": "#0b0b0b"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "appimage", "nsis", "msi"],
+    "category": "Utility",
+    "shortDescription": "Locks Kairos into your browsers so it can't be removed or turned off.",
+    "longDescription": "Kairos Locker sets your browsers' own policies so the Kairos extension can't be removed or turned off in Chrome, Edge, Brave and Firefox, and undoes it just as easily. It needs the computer's administrator password, collects nothing and runs only while it's open.",
+    "copyright": "Kairos contributors, MPL-2.0",
+    "license": "MPL-2.0",
+    "homepage": "https://kairosblocker.com/",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "linux": {
+      "deb": { "depends": ["pkexec | policykit-1"] },
+      "rpm": { "depends": ["polkit"] }
+    },
+    "windows": {
+      "nsis": { "installMode": "perMachine" }
+    }
+  }
+}

@@ -128,7 +128,7 @@
 
   // ── UI (shadow DOM so the page's CSS can't interfere) ─────
 
-  // Mirrors src/shared/theme.css (page CSS can't reach into the shadow root).
+  // Mirrors packages/brand/theme.css (page CSS can't reach into the shadow root).
   const FONT = "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
   const CSS = `
     :host { all: initial; }

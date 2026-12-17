@@ -24,6 +24,10 @@ If you enable Insights, Kairos records daily totals by managed site, hourly tota
 
 Settings, presets, personal words and Insights can be exported to local files at your request. Settings exports omit the password hash. You control where exported files go and who receives them. Resetting Kairos leaves files you previously exported on disk.
 
+## Kairos Locker
+
+Kairos Locker, the app that locks Kairos into your browsers, makes no network requests and collects nothing. It changes your browsers' policies (in the Windows registry, or in files in `/etc` on Linux) and keeps a record of what it changed, and what was there before, on your computer (`%ProgramData%\Kairos` or `/var/lib/kairos-locker`), so it can undo it. It lists the computer's browsers and accounts on screen to help you set it up; that list isn't saved or sent anywhere. Your browsers then download Kairos from their own stores, as the policy tells them to.
+
 ## Contact
 
 Questions about privacy: [kairos@rileyeldridge.com](mailto:kairos@rileyeldridge.com). To report a security problem, use [GitHub's private vulnerability reporting](https://github.com/RileyTheDev/Kairos/security/advisories/new) rather than a public issue.
