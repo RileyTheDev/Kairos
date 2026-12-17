@@ -1,0 +1,431 @@
+//! Applying and undoing the policy files on Linux. Every path is joined to
+//! `root` ("/" normally, a temporary folder in tests).
+//!
+//! Chromium-family browsers: Kairos Locker owns `kairos.json` in each managed/
+//! folder; an existing one is recorded and put back on undo. Firefox: one
+//! policies.json, merged key by key, other policies untouched, with a copy of
+//! the original kept as policies.json.kairos-locker-backup.
+
+use crate::fsutil::{read_opt, remove_opt, write_atomic};
+use crate::lockin::Selection;
+use crate::plan::{self, FileChange};
+use crate::state::{Entry, State};
+use crate::{Report, Result};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+pub const BACKUP_SUFFIX: &str = ".kairos-locker-backup";
+
+fn at(root: &Path, path: &str) -> PathBuf {
+    root.join(path.trim_start_matches('/'))
+}
+
+/// Reads policies.json; an empty file counts as no policies. A file that
+/// isn't JSON stops everything: Kairos Locker won't overwrite it.
+fn read_policies(file: &Path) -> Result<Option<Value>> {
+    let Some(text) = read_opt(file)? else { return Ok(None) };
+    if text.trim().is_empty() {
+        return Ok(Some(Value::Object(Map::new())));
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|e| {
+        format!("{} isn't valid JSON ({e}). Fix or remove it, then try again.", file.display())
+    })?;
+    if !v.is_object() {
+        return Err(format!("{} isn't a policies file. Fix or remove it, then try again.", file.display()));
+    }
+    Ok(Some(v))
+}
+
+fn get_policy<'a>(doc: &'a Value, policy: &str, sub: Option<&str>) -> Option<&'a Value> {
+    let v = doc.get("policies")?.get(policy)?;
+    match sub {
+        Some(s) => v.get(s),
+        None => Some(v),
+    }
+}
+
+fn set_policy(doc: &mut Value, policy: &str, sub: Option<&str>, value: Option<&Value>) {
+    let root = doc.as_object_mut().expect("object");
+    let pols = root.entry("policies").or_insert_with(|| Value::Object(Map::new()));
+    if !pols.is_object() {
+        *pols = Value::Object(Map::new());
+    }
+    let pols = pols.as_object_mut().unwrap();
+    match (sub, value) {
+        (None, Some(v)) => {
+            pols.insert(policy.into(), v.clone());
+        }
+        (None, None) => {
+            pols.shift_remove(policy);
+        }
+        (Some(s), v) => {
+            let container = pols.entry(policy).or_insert_with(|| Value::Object(Map::new()));
+            if !container.is_object() {
+                *container = Value::Object(Map::new());
+            }
+            let c = container.as_object_mut().unwrap();
+            match v {
+                Some(v) => {
+                    c.insert(s.into(), v.clone());
+                }
+                None => {
+                    c.shift_remove(s);
+                    if c.is_empty() {
+                        pols.shift_remove(policy);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn prepare(root: &Path, selection: &Selection, has_command: &dyn Fn(&str) -> bool, old: Option<&State>) -> Result<State> {
+    let mut state = State::new("linux", selection.clone());
+    if let Some(o) = old {
+        state.created = o.created.clone();
+    }
+    let earlier = |e: &Entry| old.and_then(|o| o.entries.iter().find(|x| x.target() == e.target()).cloned());
+    for change in plan::linux(selection, has_command) {
+        let file = at(root, change.path());
+        match change {
+            FileChange::Own { browser, path, contents } => {
+                let mut e = Entry::File { browser, path, written: contents, previous: read_opt(&file)? };
+                if let (Some(Entry::File { previous: p0, .. }), Entry::File { previous, .. }) = (earlier(&e), &mut e) {
+                    *previous = p0;
+                }
+                state.entries.push(e);
+            }
+            FileChange::FirefoxMerge { browser, path, policies } => {
+                let doc = read_policies(&file)?;
+                if doc.is_none() && !state.created.contains(&path) {
+                    state.created.push(path.clone());
+                }
+                let doc = doc.unwrap_or_else(|| Value::Object(Map::new()));
+                for (policy, value) in policies {
+                    let subs: Vec<(Option<String>, Value)> = match (&*policy, &value) {
+                        ("ExtensionSettings", Value::Object(m)) => m.iter().map(|(k, v)| (Some(k.clone()), v.clone())).collect(),
+                        _ => vec![(None, value.clone())],
+                    };
+                    for (sub, written) in subs {
+                        let previous = get_policy(&doc, &policy, sub.as_deref()).cloned();
+                        let mut e = Entry::FirefoxPolicy {
+                            browser: browser.clone(),
+                            path: path.clone(),
+                            policy: policy.clone(),
+                            sub,
+                            written,
+                            previous,
+                        };
+                        if let (Some(Entry::FirefoxPolicy { previous: p0, .. }), Entry::FirefoxPolicy { previous, .. }) =
+                            (earlier(&e), &mut e)
+                        {
+                            *previous = p0;
+                        }
+                        state.entries.push(e);
+                    }
+                }
+            }
+        }
+    }
+    Ok(state)
+}
+
+pub fn write(root: &Path, state: &State, old: Option<&State>) -> Result<Report> {
+    let mut report = Report::default();
+    if let Some(o) = old {
+        let keep: Vec<String> = state.entries.iter().map(Entry::target).collect();
+        let dropped: Vec<Entry> = o.entries.iter().filter(|e| !keep.contains(&e.target())).cloned().collect();
+        undo_entries(root, &dropped, &[], &mut report)?;
+    }
+    // Chromium-family files.
+    for e in &state.entries {
+        if let Entry::File { path, written, .. } = e {
+            let file = at(root, path);
+            if read_opt(&file)?.as_deref() == Some(written.as_str()) {
+                report.already.push(e.describe());
+            } else {
+                write_atomic(&file, written.as_bytes())?;
+                report.changed.push(e.describe());
+            }
+        }
+    }
+    // Firefox: one read and one write per policies.json.
+    for path in firefox_paths(&state.entries) {
+        let file = at(root, &path);
+        let original = read_policies(&file)?;
+        let mut doc = original.clone().unwrap_or_else(|| Value::Object(Map::new()));
+        for e in state.entries.iter().filter(|e| matches!(e, Entry::FirefoxPolicy { path: p, .. } if *p == path)) {
+            let Entry::FirefoxPolicy { policy, sub, written, .. } = e else { continue };
+            if get_policy(&doc, policy, sub.as_deref()) == Some(written) {
+                report.already.push(e.describe());
+            } else {
+                set_policy(&mut doc, policy, sub.as_deref(), Some(written));
+                report.changed.push(e.describe());
+            }
+        }
+        if original.as_ref() != Some(&doc) {
+            let backup = at(root, &format!("{path}{BACKUP_SUFFIX}"));
+            if let Some(text) = read_opt(&file)? {
+                if read_opt(&backup)?.is_none() {
+                    write_atomic(&backup, text.as_bytes())?;
+                }
+            }
+            write_atomic(&file, plan::pretty_json(&doc).as_bytes())?;
+        }
+    }
+    Ok(report)
+}
+
+fn firefox_paths(entries: &[Entry]) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for e in entries {
+        if let Entry::FirefoxPolicy { path, .. } = e {
+            if !paths.contains(path) {
+                paths.push(path.clone());
+            }
+        }
+    }
+    paths
+}
+
+pub fn undo(root: &Path, state: &State) -> Result<Report> {
+    let mut report = Report::default();
+    undo_entries(root, &state.entries, &state.created, &mut report)?;
+    Ok(report)
+}
+
+/// `created`: files that didn't exist before; removed if nothing else is in them.
+fn undo_entries(root: &Path, entries: &[Entry], created: &[String], report: &mut Report) -> Result<()> {
+    for e in entries {
+        let Entry::File { path, written, previous, .. } = e else { continue };
+        let file = at(root, path);
+        if e.already_set() {
+            report.already.push(e.describe());
+        } else if read_opt(&file)?.as_deref() != Some(written.as_str()) {
+            report.left_alone.push(e.describe());
+        } else {
+            match previous {
+                Some(p) => write_atomic(&file, p.as_bytes())?,
+                None => remove_opt(&file)?,
+            }
+            report.changed.push(e.describe());
+        }
+    }
+    for path in firefox_paths(entries) {
+        let file = at(root, &path);
+        let Some(mut doc) = read_policies(&file)? else {
+            for e in entries.iter().filter(|e| matches!(e, Entry::FirefoxPolicy { path: p, .. } if *p == path)) {
+                report.left_alone.push(e.describe());
+            }
+            continue;
+        };
+        let before = doc.clone();
+        for e in entries.iter().filter(|e| matches!(e, Entry::FirefoxPolicy { path: p, .. } if *p == path)) {
+            let Entry::FirefoxPolicy { policy, sub, written, previous, .. } = e else { continue };
+            if e.already_set() {
+                report.already.push(e.describe());
+            } else if get_policy(&doc, policy, sub.as_deref()) != Some(written) {
+                report.left_alone.push(e.describe());
+            } else {
+                set_policy(&mut doc, policy, sub.as_deref(), previous.as_ref());
+                report.changed.push(e.describe());
+            }
+        }
+        let empty = doc.get("policies").and_then(Value::as_object).is_none_or(|p| p.is_empty())
+            && doc.as_object().is_some_and(|o| o.len() <= 1);
+        let backup = at(root, &format!("{path}{BACKUP_SUFFIX}"));
+        if created.contains(&path) && empty {
+            remove_opt(&file)?;
+        } else if doc != before {
+            // Put the original text back when the content is the same again,
+            // so even its formatting is as it was.
+            let original = read_opt(&backup)?;
+            let same = original.as_deref().map(|t| {
+                if t.trim().is_empty() {
+                    empty
+                } else {
+                    serde_json::from_str::<Value>(t).ok().as_ref() == Some(&doc)
+                }
+            });
+            match (original, same) {
+                (Some(text), Some(true)) => write_atomic(&file, text.as_bytes())?,
+                _ => write_atomic(&file, plan::pretty_json(&doc).as_bytes())?,
+            }
+        }
+        // The backup has done its job once the file matches it again.
+        if let Some(text) = read_opt(&backup)? {
+            if read_opt(&file)?.as_deref() == Some(text.as_str()) {
+                remove_opt(&backup)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// For the status screen: entries whose value is no longer what was written.
+pub fn check(root: &Path, state: &State) -> Result<Vec<String>> {
+    let mut changed = Vec::new();
+    for e in &state.entries {
+        let ok = match e {
+            Entry::File { path, written, .. } => read_opt(&at(root, path))?.as_deref() == Some(written.as_str()),
+            Entry::FirefoxPolicy { path, policy, sub, written, .. } => {
+                let doc = read_policies(&at(root, path)).ok().flatten();
+                doc.as_ref().and_then(|d| get_policy(d, policy, sub.as_deref())) == Some(written)
+            }
+            Entry::Reg { .. } => true,
+        };
+        if !ok {
+            changed.push(e.describe());
+        }
+    }
+    Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lockin;
+
+    fn sel(browsers: &[&str], protections: &[&str]) -> Selection {
+        Selection {
+            browsers: browsers.iter().map(|s| s.to_string()).collect(),
+            protections: protections.iter().map(|s| s.to_string()).collect(),
+        }
+        .normalized()
+        .unwrap()
+    }
+
+    fn tmp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "kairos-locker-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn apply(root: &Path, s: &Selection, old: Option<&State>) -> State {
+        let state = prepare(root, s, &|_| false, old).unwrap();
+        state.validate().unwrap();
+        write(root, &state, old).unwrap();
+        state
+    }
+
+    /// Every file under root, with its contents.
+    fn snapshot(root: &Path) -> Vec<(String, String)> {
+        fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, root, out);
+                } else {
+                    out.push((p.strip_prefix(root).unwrap().display().to_string(), std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out.sort();
+        out
+    }
+
+    const FF: &str = "etc/firefox/policies/policies.json";
+
+    #[test]
+    fn fresh_apply_writes_what_packages_lockin_writes_and_undo_removes_it() {
+        let root = tmp();
+        let all = sel(&["chrome", "edge", "brave", "firefox"], &["private", "devtools", "profiles", "firefoxExtras"]);
+        let state = apply(&root, &all, None);
+        let golden = &lockin::data().golden;
+        assert_eq!(
+            std::fs::read_to_string(root.join("etc/opt/chrome/policies/managed/kairos.json")).unwrap(),
+            golden.chromium_json["chrome"].as_str().unwrap()
+        );
+        assert_eq!(std::fs::read_to_string(root.join(FF)).unwrap(), golden.firefox_json);
+        assert!(check(&root, &state).unwrap().is_empty());
+        let r = undo(&root, &state).unwrap();
+        assert!(r.left_alone.is_empty());
+        assert_eq!(snapshot(&root), vec![]);
+    }
+
+    #[test]
+    fn firefox_merge_keeps_other_policies_and_restores_the_file_exactly() {
+        let root = tmp();
+        let original = "{\n    \"policies\": {\"DisableTelemetry\": true, \"DisableDeveloperTools\": false,\n  \"ExtensionSettings\": {\"other@example.org\": {\"installation_mode\": \"blocked\"}}}\n}\n";
+        std::fs::create_dir_all(root.join("etc/firefox/policies")).unwrap();
+        std::fs::write(root.join(FF), original).unwrap();
+        let state = apply(&root, &sel(&["firefox"], &["devtools"]), None);
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(root.join(FF)).unwrap()).unwrap();
+        assert_eq!(doc["policies"]["DisableTelemetry"], true);
+        assert_eq!(doc["policies"]["DisableDeveloperTools"], true);
+        assert_eq!(doc["policies"]["ExtensionSettings"]["other@example.org"]["installation_mode"], "blocked");
+        assert_eq!(doc["policies"]["ExtensionSettings"]["kairos@rileyeldridge.com"]["installation_mode"], "force_installed");
+        assert!(root.join(format!("{FF}{BACKUP_SUFFIX}")).exists());
+        undo(&root, &state).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FF)).unwrap(), original);
+        assert!(!root.join(format!("{FF}{BACKUP_SUFFIX}")).exists());
+    }
+
+    #[test]
+    fn an_empty_policies_file_is_treated_as_no_policies() {
+        let root = tmp();
+        std::fs::create_dir_all(root.join("etc/firefox/policies")).unwrap();
+        std::fs::write(root.join(FF), "\n").unwrap();
+        let state = apply(&root, &sel(&["firefox"], &[]), None);
+        undo(&root, &state).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FF)).unwrap(), "\n");
+    }
+
+    #[test]
+    fn a_broken_policies_file_stops_before_any_change() {
+        let root = tmp();
+        std::fs::create_dir_all(root.join("etc/firefox/policies")).unwrap();
+        std::fs::write(root.join(FF), "{ not json").unwrap();
+        assert!(prepare(&root, &sel(&["chrome", "firefox"], &[]), &|_| false, None).is_err());
+        assert_eq!(snapshot(&root).len(), 1);
+    }
+
+    #[test]
+    fn an_existing_kairos_json_is_put_back() {
+        let root = tmp();
+        let f = root.join("etc/opt/chrome/policies/managed/kairos.json");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, "{\"from\": \"the lock-in script\"}\n").unwrap();
+        let before = snapshot(&root);
+        let state = apply(&root, &sel(&["chrome"], &[]), None);
+        undo(&root, &state).unwrap();
+        assert_eq!(snapshot(&root), before);
+    }
+
+    #[test]
+    fn changed_since_is_left_alone() {
+        let root = tmp();
+        let state = apply(&root, &sel(&["firefox"], &["devtools"]), None);
+        let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(root.join(FF)).unwrap()).unwrap();
+        doc["policies"]["DisableDeveloperTools"] = Value::Bool(false);
+        std::fs::write(root.join(FF), doc.to_string()).unwrap();
+        assert_eq!(check(&root, &state).unwrap().len(), 1);
+        let r = undo(&root, &state).unwrap();
+        assert_eq!(r.left_alone.len(), 1);
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(root.join(FF)).unwrap()).unwrap();
+        assert_eq!(doc["policies"]["DisableDeveloperTools"], false);
+        assert!(doc["policies"].get("ExtensionSettings").is_none());
+    }
+
+    #[test]
+    fn changing_a_setup_then_undoing_restores_the_original() {
+        let root = tmp();
+        std::fs::create_dir_all(root.join("etc/firefox/policies")).unwrap();
+        let original = "{\"policies\": {\"DisablePrivateBrowsing\": false}}";
+        std::fs::write(root.join(FF), original).unwrap();
+        let first = apply(&root, &sel(&["chrome", "firefox"], &["private", "devtools"]), None);
+        let second = apply(&root, &sel(&["firefox"], &["private", "firefoxExtras"]), Some(&first));
+        assert!(!root.join("etc/opt/chrome/policies/managed/kairos.json").exists());
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(root.join(FF)).unwrap()).unwrap();
+        assert!(doc["policies"].get("DisableDeveloperTools").is_none());
+        assert_eq!(doc["policies"]["DisableSafeMode"], true);
+        undo(&root, &second).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FF)).unwrap(), original);
+    }
+}

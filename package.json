@@ -19,13 +19,18 @@
   "scripts": {
     "dev": "npm run dev -w apps/extension --",
     "lint": "npm run lint -w apps/extension --",
-    "test": "npm test -w apps/extension && npm test -w packages/lockin",
+    "test": "npm test -w apps/extension && npm test -w packages/lockin && npm test -w apps/desktop",
     "lockin:docs": "node packages/lockin/docs.js",
     "manifest": "npm run manifest -w apps/extension --",
     "build": "npm run build -w apps/extension --",
     "build:chrome": "npm run build:chrome -w apps/extension --",
     "e2e": "npm run e2e -w apps/extension --",
     "e2e:chrome": "npm run e2e:chrome -w apps/extension --",
-    "blocklist": "npm run build -w packages/blocklist --"
+    "blocklist": "npm run build -w packages/blocklist --",
+    "lockin:json": "node packages/lockin/build-json.js",
+    "desktop": "npm run cli -w apps/desktop --",
+    "desktop:dev": "npm run dev -w apps/desktop --",
+    "desktop:build": "npm run build -w apps/desktop --",
+    "desktop:test": "npm test -w apps/desktop"
   }
 }

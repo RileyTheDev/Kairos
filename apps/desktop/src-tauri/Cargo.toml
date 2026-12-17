@@ -1,0 +1,51 @@
+[package]
+name = "kairos-locker"
+version = "0.1.0"
+description = "Locks Kairos into Chrome, Edge, Brave and Firefox through browser policy, and undoes it."
+license = "MPL-2.0"
+repository = "https://github.com/RileyTheDev/Kairos"
+edition = "2021"
+rust-version = "1.80"
+default-run = "kairos-locker"
+
+[lib]
+name = "kairos_locker"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kairos-locker"
+path = "src/main.rs"
+
+[features]
+# The window. Without it (cargo test --no-default-features) the CLI and the
+# library build with no system libraries beyond the standard ones.
+default = ["gui"]
+gui = ["dep:tauri", "dep:tauri-build"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tauri = { version = "2", optional = true, features = [] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Threading",
+  "Win32_System_Console",
+] }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true, features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

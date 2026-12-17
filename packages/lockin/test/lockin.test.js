@@ -182,3 +182,8 @@ test('docs/LOCK_IN.md examples match the generated files', () => {
   assert.equal(docs.render(text), text, 'run npm run lockin:docs');
   for (const name of Object.keys(docs.BLOCKS)) assert.ok(text.includes(`<!-- lockin:${name} -->`), name);
 });
+
+test('lockin.json (read by Kairos Locker) matches lockin.js', () => {
+  const json = require('../build-json.js');
+  assert.equal(fs.readFileSync(json.FILE, 'utf8'), json.build(), 'run npm run lockin:json');
+});

@@ -1,0 +1,187 @@
+{
+  "$comment": "Generated from lockin.js by build-json.js. Do not edit.",
+  "stores": {
+    "chrome": {
+      "id": "jfgfnaajlfliffbgoonabobnpghkkknp",
+      "updateUrl": "https://clients2.google.com/service/update2/crx"
+    },
+    "edge": {
+      "id": "gnejdmmphcmlonfchikkonagphnfhakl",
+      "updateUrl": "https://edge.microsoft.com/extensionwebstorebase/v1/crx"
+    },
+    "firefox": {
+      "id": "kairos@rileyeldridge.com",
+      "installUrl": "https://addons.mozilla.org/firefox/downloads/latest/kairos@rileyeldridge.com/latest.xpi"
+    }
+  },
+  "browsers": {
+    "chrome": {
+      "name": "Chrome",
+      "family": "chromium",
+      "store": "chrome",
+      "windows": "SOFTWARE\\Policies\\Google\\Chrome",
+      "mac": "com.google.Chrome",
+      "linux": [
+        {
+          "dir": "/etc/opt/chrome/policies/managed"
+        },
+        {
+          "dir": "/etc/chromium/policies/managed",
+          "ifCommand": "chromium"
+        },
+        {
+          "dir": "/etc/chromium-browser/policies/managed",
+          "ifCommand": "chromium-browser"
+        }
+      ]
+    },
+    "edge": {
+      "name": "Edge",
+      "family": "chromium",
+      "store": "edge",
+      "windows": "SOFTWARE\\Policies\\Microsoft\\Edge",
+      "mac": "com.microsoft.Edge",
+      "linux": [
+        {
+          "dir": "/etc/opt/edge/policies/managed"
+        }
+      ]
+    },
+    "brave": {
+      "name": "Brave",
+      "family": "chromium",
+      "store": "chrome",
+      "windows": "SOFTWARE\\Policies\\BraveSoftware\\Brave",
+      "mac": "com.brave.Browser",
+      "linux": [
+        {
+          "dir": "/etc/brave/policies/managed"
+        }
+      ]
+    },
+    "firefox": {
+      "name": "Firefox",
+      "family": "firefox",
+      "windows": "SOFTWARE\\Policies\\Mozilla\\Firefox",
+      "mac": "org.mozilla.firefox",
+      "linux": [
+        {
+          "dir": "/etc/firefox/policies"
+        }
+      ]
+    }
+  },
+  "protections": [
+    {
+      "id": "install",
+      "required": true,
+      "label": "Kairos can’t be removed or turned off"
+    },
+    {
+      "id": "private",
+      "label": "No private windows"
+    },
+    {
+      "id": "devtools",
+      "label": "No developer tools",
+      "ask": true,
+      "note": "Developer tools let someone edit Kairos’s stored settings directly. Blocking them also stops anyone using them to learn web development on this computer."
+    },
+    {
+      "id": "profiles",
+      "label": "No guest mode or new profiles",
+      "family": "chromium"
+    },
+    {
+      "id": "firefoxExtras",
+      "label": "No Troubleshoot Mode, about:config or profile manager",
+      "family": "firefox"
+    }
+  ],
+  "policies": {
+    "chrome": {
+      "install": {
+        "ExtensionInstallForcelist": [
+          "jfgfnaajlfliffbgoonabobnpghkkknp;https://clients2.google.com/service/update2/crx"
+        ]
+      },
+      "private": {
+        "IncognitoModeAvailability": 1
+      },
+      "devtools": {
+        "DeveloperToolsAvailability": 2
+      },
+      "profiles": {
+        "BrowserGuestModeEnabled": false,
+        "BrowserAddPersonEnabled": false
+      }
+    },
+    "edge": {
+      "install": {
+        "ExtensionInstallForcelist": [
+          "gnejdmmphcmlonfchikkonagphnfhakl;https://edge.microsoft.com/extensionwebstorebase/v1/crx"
+        ]
+      },
+      "private": {
+        "InPrivateModeAvailability": 1
+      },
+      "devtools": {
+        "DeveloperToolsAvailability": 2
+      },
+      "profiles": {
+        "BrowserGuestModeEnabled": false,
+        "BrowserAddProfileEnabled": false
+      }
+    },
+    "brave": {
+      "install": {
+        "ExtensionInstallForcelist": [
+          "jfgfnaajlfliffbgoonabobnpghkkknp;https://clients2.google.com/service/update2/crx"
+        ]
+      },
+      "private": {
+        "IncognitoModeAvailability": 1,
+        "TorDisabled": true
+      },
+      "devtools": {
+        "DeveloperToolsAvailability": 2
+      },
+      "profiles": {
+        "BrowserGuestModeEnabled": false,
+        "BrowserAddPersonEnabled": false
+      }
+    },
+    "firefox": {
+      "install": {
+        "ExtensionSettings": {
+          "kairos@rileyeldridge.com": {
+            "installation_mode": "force_installed",
+            "install_url": "https://addons.mozilla.org/firefox/downloads/latest/kairos@rileyeldridge.com/latest.xpi",
+            "private_browsing": true
+          }
+        }
+      },
+      "private": {
+        "DisablePrivateBrowsing": true
+      },
+      "devtools": {
+        "DisableDeveloperTools": true
+      },
+      "firefoxExtras": {
+        "BlockAboutConfig": true,
+        "BlockAboutProfiles": true,
+        "DisableSafeMode": true
+      }
+    }
+  },
+  "golden": {
+    "reg": "Windows Registry Editor Version 5.00\r\n\r\n; Chrome\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome]\r\n\"IncognitoModeAvailability\"=dword:00000001\r\n\"DeveloperToolsAvailability\"=dword:00000002\r\n\"BrowserGuestModeEnabled\"=dword:00000000\r\n\"BrowserAddPersonEnabled\"=dword:00000000\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome\\ExtensionInstallForcelist]\r\n\"1\"=\"jfgfnaajlfliffbgoonabobnpghkkknp;https://clients2.google.com/service/update2/crx\"\r\n\r\n; Edge\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge]\r\n\"InPrivateModeAvailability\"=dword:00000001\r\n\"DeveloperToolsAvailability\"=dword:00000002\r\n\"BrowserGuestModeEnabled\"=dword:00000000\r\n\"BrowserAddProfileEnabled\"=dword:00000000\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge\\ExtensionInstallForcelist]\r\n\"1\"=\"gnejdmmphcmlonfchikkonagphnfhakl;https://edge.microsoft.com/extensionwebstorebase/v1/crx\"\r\n\r\n; Brave\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\BraveSoftware\\Brave]\r\n\"IncognitoModeAvailability\"=dword:00000001\r\n\"TorDisabled\"=dword:00000001\r\n\"DeveloperToolsAvailability\"=dword:00000002\r\n\"BrowserGuestModeEnabled\"=dword:00000000\r\n\"BrowserAddPersonEnabled\"=dword:00000000\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\BraveSoftware\\Brave\\ExtensionInstallForcelist]\r\n\"1\"=\"jfgfnaajlfliffbgoonabobnpghkkknp;https://clients2.google.com/service/update2/crx\"\r\n\r\n; Firefox\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Mozilla\\Firefox]\r\n\"DisablePrivateBrowsing\"=dword:00000001\r\n\"DisableDeveloperTools\"=dword:00000001\r\n\"BlockAboutConfig\"=dword:00000001\r\n\"BlockAboutProfiles\"=dword:00000001\r\n\"DisableSafeMode\"=dword:00000001\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Mozilla\\Firefox\\ExtensionSettings\\kairos@rileyeldridge.com]\r\n\"installation_mode\"=\"force_installed\"\r\n\"install_url\"=\"https://addons.mozilla.org/firefox/downloads/latest/kairos@rileyeldridge.com/latest.xpi\"\r\n\"private_browsing\"=dword:00000001\r\n",
+    "undoReg": "Windows Registry Editor Version 5.00\r\n\r\n; Chrome\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome]\r\n\"IncognitoModeAvailability\"=-\r\n\"DeveloperToolsAvailability\"=-\r\n\"BrowserGuestModeEnabled\"=-\r\n\"BrowserAddPersonEnabled\"=-\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome\\ExtensionInstallForcelist]\r\n\"1\"=-\r\n\r\n; Edge\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge]\r\n\"InPrivateModeAvailability\"=-\r\n\"DeveloperToolsAvailability\"=-\r\n\"BrowserGuestModeEnabled\"=-\r\n\"BrowserAddProfileEnabled\"=-\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge\\ExtensionInstallForcelist]\r\n\"1\"=-\r\n\r\n; Brave\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\BraveSoftware\\Brave]\r\n\"IncognitoModeAvailability\"=-\r\n\"TorDisabled\"=-\r\n\"DeveloperToolsAvailability\"=-\r\n\"BrowserGuestModeEnabled\"=-\r\n\"BrowserAddPersonEnabled\"=-\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\BraveSoftware\\Brave\\ExtensionInstallForcelist]\r\n\"1\"=-\r\n\r\n; Firefox\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Mozilla\\Firefox]\r\n\"DisablePrivateBrowsing\"=-\r\n\"DisableDeveloperTools\"=-\r\n\"BlockAboutConfig\"=-\r\n\"BlockAboutProfiles\"=-\r\n\"DisableSafeMode\"=-\r\n\r\n[-HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Mozilla\\Firefox\\ExtensionSettings\\kairos@rileyeldridge.com]\r\n",
+    "chromiumJson": {
+      "chrome": "{\n  \"ExtensionInstallForcelist\": [\n    \"jfgfnaajlfliffbgoonabobnpghkkknp;https://clients2.google.com/service/update2/crx\"\n  ],\n  \"IncognitoModeAvailability\": 1,\n  \"DeveloperToolsAvailability\": 2,\n  \"BrowserGuestModeEnabled\": false,\n  \"BrowserAddPersonEnabled\": false\n}\n",
+      "edge": "{\n  \"ExtensionInstallForcelist\": [\n    \"gnejdmmphcmlonfchikkonagphnfhakl;https://edge.microsoft.com/extensionwebstorebase/v1/crx\"\n  ],\n  \"InPrivateModeAvailability\": 1,\n  \"DeveloperToolsAvailability\": 2,\n  \"BrowserGuestModeEnabled\": false,\n  \"BrowserAddProfileEnabled\": false\n}\n",
+      "brave": "{\n  \"ExtensionInstallForcelist\": [\n    \"jfgfnaajlfliffbgoonabobnpghkkknp;https://clients2.google.com/service/update2/crx\"\n  ],\n  \"IncognitoModeAvailability\": 1,\n  \"TorDisabled\": true,\n  \"DeveloperToolsAvailability\": 2,\n  \"BrowserGuestModeEnabled\": false,\n  \"BrowserAddPersonEnabled\": false\n}\n"
+    },
+    "firefoxJson": "{\n  \"policies\": {\n    \"ExtensionSettings\": {\n      \"kairos@rileyeldridge.com\": {\n        \"installation_mode\": \"force_installed\",\n        \"install_url\": \"https://addons.mozilla.org/firefox/downloads/latest/kairos@rileyeldridge.com/latest.xpi\",\n        \"private_browsing\": true\n      }\n    },\n    \"DisablePrivateBrowsing\": true,\n    \"DisableDeveloperTools\": true,\n    \"BlockAboutConfig\": true,\n    \"BlockAboutProfiles\": true,\n    \"DisableSafeMode\": true\n  }\n}\n"
+  }
+}
