@@ -146,13 +146,16 @@ const screens = {
   browsers() {
     const found = ui.overview.browsers;
     const foundNames = id => found.filter(f => f.coveredBy === id);
-    const error = el('p', { class: 'error', role: 'alert', hidden: true }, S.browsers.pickOne);
+    const hint = el('span', { class: 'muted small', id: 'continue-hint' }, S.browsers.pickOne);
+    const next = button(S.continue, () => go('protections'), 'primary');
+    const update = () => { next.disabled = !ui.browsers.size; hint.hidden = !next.disabled; };
+    next.setAttribute('aria-describedby', 'continue-hint');
     const rows = Object.keys(ui.overview.browserInfo).map(id => {
       const here = foundNames(id);
       const notes = here.map(f => f.note).filter(Boolean);
       const box = el('input', {
         type: 'checkbox', id: `b-${id}`, checked: ui.browsers.has(id),
-        onchange: e => { e.target.checked ? ui.browsers.add(id) : ui.browsers.delete(id); error.hidden = true; },
+        onchange: e => { e.target.checked ? ui.browsers.add(id) : ui.browsers.delete(id); update(); },
       });
       return el('li', { class: 'row' }, [
         box,
@@ -173,25 +176,21 @@ const screens = {
         el('p', { class: 'muted' }, S.browsers.notCoveredBody),
         el('ul', { class: 'plain' }, uncovered.map(f => el('li', {}, f.name))),
       ]) : null,
-      error,
-    ], [
-      button(S.back, () => go('accounts')),
-      el('span', { class: 'spacer' }),
-      button(S.continue, () => {
-        if (!ui.browsers.size) { error.hidden = false; return; }
-        go('protections');
-      }, 'primary'),
-    ]);
+    ], [button(S.back, () => go('accounts')), el('span', { class: 'spacer' }), hint, next]);
+    update();
   },
 
   protections() {
-    const error = el('p', { class: 'error', role: 'alert', hidden: true }, S.protections.devtoolsMissing);
+    const hint = el('span', { class: 'muted small', id: 'continue-hint' }, S.protections.devtoolsMissing);
+    const next = button(S.continue, () => { ui.details = null; go('review'); }, 'primary');
+    const update = () => { next.disabled = ui.devtools === null; hint.hidden = !next.disabled; };
+    next.setAttribute('aria-describedby', 'continue-hint');
     const rows = protectionsShown().map(p => {
       if (p.id === 'devtools') {
         const radio = (value, label) => el('label', { class: 'choice' }, [
           el('input', {
             type: 'radio', name: 'devtools', checked: ui.devtools === value,
-            onchange: () => { ui.devtools = value; error.hidden = true; },
+            onchange: () => { ui.devtools = value; update(); },
           }),
           label,
         ]);
@@ -220,16 +219,8 @@ const screens = {
       el('h1', {}, S.protections.title),
       el('p', { class: 'lead' }, S.protections.body),
       el('ul', { class: 'rows' }, rows),
-      error,
-    ], [
-      button(S.back, () => go('browsers')),
-      el('span', { class: 'spacer' }),
-      button(S.continue, () => {
-        if (ui.devtools === null) { error.hidden = false; error.scrollIntoView({ block: 'nearest' }); return; }
-        ui.details = null;
-        go('review');
-      }, 'primary'),
-    ]);
+    ], [button(S.back, () => go('browsers')), el('span', { class: 'spacer' }), hint, next]);
+    update();
   },
 
   review() {
