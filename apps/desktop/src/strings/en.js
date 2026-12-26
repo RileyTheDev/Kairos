@@ -11,10 +11,10 @@ export default {
 
   welcome: {
     title: 'Lock Kairos in',
-    body: 'Kairos Locker makes Kairos impossible to remove or switch off in this computer’s browsers. Kairos works without it; use it if Kairos is for someone in your care, or if you want someone else to hold the key.',
+    body: 'Kairos Locker stops Kairos being removed or switched off from inside this computer’s browsers. Kairos works without it; use it if Kairos is for someone in your care, or if you want someone else to hold the key.',
     password: 'You’ll need the computer’s administrator password.',
     what: 'What exactly does it change?',
-    whatBody: 'It sets your browsers’ own policies, the settings organizations use to manage browsers: Kairos is installed from your browser’s store and can’t be removed or turned off, and the protections you choose are switched on. Only an administrator can change these policies. Kairos Locker doesn’t run in the background, collects nothing, and changes nothing else unless you also choose family-safe DNS, which changes how this computer looks up websites. Undo removes exactly what it set.',
+    whatBody: 'It sets your browsers’ own policies, the settings organizations use to manage browsers: Kairos is installed from your browser’s store and can’t be removed or turned off, and the protections you choose are switched on. Only an administrator can change these policies. They can’t stop someone starting Chrome, Edge or Brave with a special command that turns every extension off; family-safe DNS still blocks adult sites then. Kairos Locker doesn’t run in the background, collects nothing, and changes nothing else unless you also choose family-safe DNS, which changes how this computer looks up websites. Undo removes exactly what it set.',
     other: browsers => `Policies are already set for ${browsers}, by an organization, another program or a lock-in file from Kairos’s settings. Kairos Locker adds Kairos’s policies beside them and never removes theirs. If an organization manages this computer, ask its administrator to add Kairos instead.`,
     start: 'Get started',
   },
@@ -37,8 +37,8 @@ export default {
     title: 'Browsers',
     body: 'Choose the browsers to lock Kairos into.',
     found: 'Found on this computer',
-    notFound: 'Not found',
-    notFoundHint: 'You can still choose it, for example if it’s installed later.',
+    notFound: 'Not found from this account',
+    notFoundHint: 'Choose it if someone else here uses it, or might install it.',
     notCovered: 'Not covered',
     notCoveredBody: 'Kairos Locker can’t lock Kairos into these browsers. Remove them, or block them with the computer’s parental controls.',
     pickOne: 'Choose at least one browser.',

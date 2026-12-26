@@ -48,9 +48,8 @@ main {
   flex: 1;
   overflow-y: auto;
   width: 100%;
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 28px 28px 16px;
+  /* A 584px column in a full-width scroller, so its scroll bar is at the edge. */
+  padding: 28px max(28px, calc(50% - 292px)) 16px;
 }
 main:focus { outline: none; }
 

@@ -165,6 +165,11 @@ pub fn path(root: &Path) -> PathBuf {
 }
 
 pub fn load(file: &Path) -> Result<Option<State>> {
+    // Not a record unless administrators wrote it (see winsys.rs).
+    #[cfg(windows)]
+    if !file.parent().is_some_and(crate::winsys::admin_owned) || !crate::winsys::admin_owned(file) {
+        return Ok(None);
+    }
     match std::fs::read_to_string(file) {
         Ok(text) => {
             let s: State =

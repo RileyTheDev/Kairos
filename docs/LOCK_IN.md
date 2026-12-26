@@ -19,8 +19,10 @@ Every step needs administrator rights, and takes effect when the browser restart
 | Force-install Kairos | Kairos is installed in every profile and every account on the computer, and can't be removed or turned off. |
 | Turn off private windows | Private windows (and Brave's Tor windows) can't be opened. |
 | Turn off developer tools | Nobody can open the developer tools to edit Kairos's stored settings. This also stops anyone using them to learn web development on this computer, so decide whether you want it. |
-| Turn off guest mode and new profiles (Chrome, Edge, Brave) | Nobody can browse in a guest window, and nobody can add a profile. (Profiles made anyway still get Kairos.) |
+| Turn off guest mode and new profiles (Chrome, Edge, Brave) | Nobody can browse in a guest window, and nobody can add a profile. (Profiles made anyway still get Kairos, but a fresh one with no password.) |
 | Turn off Troubleshoot Mode, `about:config` and the profile manager (Firefox) | Troubleshoot Mode starts Firefox with every extension off; `about:config` can change how Firefox works. |
+
+**What this can't stop.** Someone who knows how can start Chrome, Edge or Brave with the command-line switch `--disable-extensions`, which turns off every extension, Kairos included. We know of no browser policy that prevents it. In Chrome, doing it once also erases Kairos's password and settings (checked on Windows 11, Chrome 159). Kairos comes back later, as if newly installed. If Kairos ever asks you to create a password again, this may be why. Family-safe DNS set for the whole computer or on your [router](ROUTER_AND_TV.md) keeps blocking adult sites even then.
 
 Kairos's IDs:
 

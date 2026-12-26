@@ -115,13 +115,11 @@ pub fn refresh(changed: &[String]) -> Option<String> {
 }
 
 fn run(command: &[&str]) -> bool {
+    #[cfg(windows)]
+    let mut c = crate::winsys::system_tool(command[0]);
+    #[cfg(not(windows))]
     let mut c = std::process::Command::new(command[0]);
     c.args(&command[1..]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000);
-    }
     c.status().is_ok_and(|s| s.success())
 }
 

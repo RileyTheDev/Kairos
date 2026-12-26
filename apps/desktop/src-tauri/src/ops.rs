@@ -210,6 +210,7 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
     check_rights(ctx)?;
     let selection = selection.normalized()?;
     let file = state::path(&ctx.root);
+    prepare_state_folder(&file)?;
     let old = state::load(&file)?;
     // The record is saved before anything changes (with any entries this
     // change drops, until they're undone), so a failure part-way can be undone.
@@ -222,7 +223,6 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
         p
     };
     let mut report = if os() == "windows" {
-        prepare_state_folder(&file)?;
         with_registry(|reg| {
             let new = apply_windows::prepare(reg, &selection, old.as_ref())?;
             state::save(&file, &pending(&new))?;
@@ -268,28 +268,7 @@ pub fn remove(ctx: &Ctx) -> Result<Report> {
 /// everyone can read it, even if someone made the folder first.
 #[cfg(windows)]
 fn prepare_state_folder(file: &Path) -> Result<()> {
-    use std::os::windows::process::CommandExt;
-    let dir = file.parent().ok_or("No folder for the state record.")?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
-    let status = std::process::Command::new("icacls.exe")
-        .arg(dir)
-        .args(["/inheritance:r", "/setowner", "*S-1-5-32-544"])
-        .creation_flags(0x0800_0000)
-        .status();
-    let grant = std::process::Command::new("icacls.exe")
-        .arg(dir)
-        .args([
-            "/grant:r",
-            "*S-1-5-32-544:(OI)(CI)F",
-            "*S-1-5-18:(OI)(CI)F",
-            "*S-1-5-32-545:(OI)(CI)RX",
-        ])
-        .creation_flags(0x0800_0000)
-        .status();
-    match (status, grant) {
-        (Ok(a), Ok(b)) if a.success() && b.success() => Ok(()),
-        _ => Err(format!("Couldn't protect {}.", dir.display())),
-    }
+    crate::winsys::protect_folder(file.parent().ok_or("No folder for the state record.")?)
 }
 
 #[cfg(not(windows))]

@@ -19,6 +19,8 @@ pub mod plan;
 pub mod registry;
 pub mod state;
 pub mod update;
+#[cfg(windows)]
+pub mod winsys;
 
 use serde::Serialize;
 
