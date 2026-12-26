@@ -11,4 +11,7 @@ Kairos Locker has its own version numbers; its releases are tagged `desktop-vX.Y
 - Shows exactly what it will change before asking for the administrator password, and what it changed afterwards.
 - Undo removes only what Kairos Locker set and puts back what was there before, including an existing Firefox `policies.json`, exactly. Values someone changed since are left as they are and listed.
 - Opening it again shows the status: locked, or changed outside Kairos Locker. Change the protections or undo from there.
+- **Check for Kairos Locker updates** (off by default): when it's on, opening Kairos Locker downloads one small public file from GitHub and says if there's a newer version. It never downloads or installs one itself.
+- Uninstalling Kairos Locker leaves Kairos locked in. The Windows uninstaller asks whether to undo it too; on Linux the package says how.
+- On Linux, the administrator prompt says whether the password is for locking Kairos in or for undoing it.
 - A command line with the same status, plan, apply and remove, plus `export` for the `.reg` and JSON files.

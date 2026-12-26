@@ -119,7 +119,21 @@ export default {
     status: 'Kairos Locker couldn’t read this computer’s current setup.',
   },
 
+  update: {
+    title: 'Updates',
+    label: 'Check for Kairos Locker updates',
+    note: 'Each time Kairos Locker opens, it downloads one small public file from GitHub that names the latest version. Nothing about you is sent, and nothing is installed for you. Kairos itself updates through your browsers either way.',
+    version: v => `This is Kairos Locker ${v}.`,
+    look: 'See all versions',
+    current: 'You have the latest version.',
+    newer: v => `Kairos Locker ${v} is available.`,
+    get: 'Get it',
+    failed: 'Kairos Locker couldn’t check for a newer version.',
+    notSaved: 'That choice couldn’t be saved.',
+  },
+
   links: {
+    releasesUrl: 'https://github.com/RileyTheDev/Kairos/releases',
     guide: 'Lock-in guide',
     guideUrl: 'https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md',
     router: 'Router guide',

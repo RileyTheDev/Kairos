@@ -27,6 +27,7 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "rpm", "appimage", "nsis", "msi"],
+    "publisher": "Kairos",
     "category": "Utility",
     "shortDescription": "Locks Kairos into your browsers so it can't be removed or turned off.",
     "longDescription": "Kairos Locker sets your browsers' own policies so the Kairos extension can't be removed or turned off in Chrome, Edge, Brave and Firefox, and undoes it just as easily. It needs the computer's administrator password, collects nothing and runs only while it's open.",
@@ -35,11 +36,21 @@
     "homepage": "https://kairosblocker.com/",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
     "linux": {
-      "deb": { "depends": ["pkexec | policykit-1"] },
-      "rpm": { "depends": ["polkit"] }
+      "deb": {
+        "depends": ["pkexec | policykit-1"],
+        "files": { "/usr/share/polkit-1/actions/com.kairosblocker.locker.policy": "packaging/linux/com.kairosblocker.locker.policy" },
+        "preRemoveScript": "packaging/linux/before-remove.sh",
+        "postRemoveScript": "packaging/linux/after-remove.sh"
+      },
+      "rpm": {
+        "depends": ["polkit"],
+        "files": { "/usr/share/polkit-1/actions/com.kairosblocker.locker.policy": "packaging/linux/com.kairosblocker.locker.policy" },
+        "preRemoveScript": "packaging/linux/before-remove.sh",
+        "postRemoveScript": "packaging/linux/after-remove.sh"
+      }
     },
     "windows": {
-      "nsis": { "installMode": "perMachine" }
+      "nsis": { "installMode": "perMachine", "installerHooks": "packaging/windows/hooks.nsh" }
     }
   }
 }

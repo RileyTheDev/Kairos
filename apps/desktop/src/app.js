@@ -19,6 +19,7 @@ const ui = {
   report: null,
   error: null,
   details: null,
+  update: null, // the update check's last answer: { newer } or { error }
 };
 
 // ── DOM helpers ──────────────────────────────────────────
@@ -65,6 +66,56 @@ function show(step, content, actions = []) {
 
 const go = screen => { ui.screen = screen; render(); };
 
+// ── Update check (opt-in, off by default) ────────────────
+
+/** The switch, its explanation and the last answer, updated in place. */
+function updateSection() {
+  const answer = el('div', { class: 'small', role: 'status' });
+  const paint = () => {
+    const u = ui.update;
+    answer.replaceChildren(...(!ui.overview.updateCheck || !u ? []
+      : u.error ? [S.update.failed]
+        : u.newer ? [S.update.newer(u.newer), ' ', link(S.update.get, S.links.releasesUrl)]
+          : [S.update.current]));
+  };
+  const box = el('input', {
+    type: 'checkbox', id: 'update-check', checked: ui.overview.updateCheck,
+    onchange: async () => {
+      const on = box.checked;
+      try {
+        await invoke('set_update_check', { on });
+      } catch {
+        box.checked = !on;
+        answer.replaceChildren(S.update.notSaved);
+        return;
+      }
+      ui.overview.updateCheck = on;
+      ui.update = null;
+      paint();
+      if (on) checkUpdate();
+    },
+  });
+  ui.paintUpdate = paint;
+  paint();
+  return el('div', { class: 'rows' }, el('div', { class: 'row' }, [
+    box,
+    el('div', { class: 'row-main' }, [
+      el('label', { for: 'update-check' }, S.update.label),
+      el('span', { class: 'muted small block' }, S.update.note),
+      answer,
+    ]),
+  ]));
+}
+
+async function checkUpdate() {
+  try {
+    ui.update = { newer: await invoke('check_update') };
+  } catch {
+    ui.update = { error: true };
+  }
+  ui.paintUpdate?.();
+}
+
 // ── Data ─────────────────────────────────────────────────
 
 const os = () => ui.overview?.status?.os ?? 'linux';
@@ -104,6 +155,7 @@ async function load() {
   ui.screen = ui.overview.statusError ? 'error' : locked ? 'status' : 'welcome';
   ui.error = ui.overview.statusError ? `${S.error.status} ${ui.overview.statusError}` : null;
   render();
+  if (ui.overview.updateCheck) checkUpdate();
 }
 
 // ── Screens ──────────────────────────────────────────────
@@ -219,6 +271,8 @@ const screens = {
       el('h1', {}, S.protections.title),
       el('p', { class: 'lead' }, S.protections.body),
       el('ul', { class: 'rows' }, rows),
+      el('h2', {}, S.update.title),
+      updateSection(),
     ], [button(S.back, () => go('browsers')), el('span', { class: 'spacer' }), hint, next]);
     update();
   },
@@ -292,6 +346,9 @@ const screens = {
       ]))),
       el('h2', {}, S.status.protections),
       el('ul', { class: 'checks' }, l.selection.protections.map(id => el('li', {}, labels.get(id) ?? id))),
+      el('h2', {}, S.update.title),
+      el('p', { class: 'muted small' }, [S.update.version(ui.overview.status.version), ' ', link(S.update.look, S.links.releasesUrl)]),
+      updateSection(),
       el('h2', {}, S.undo.title),
       el('p', { class: 'muted' }, S.undo.body),
       l.selection.browsers.includes('firefox') ? el('p', { class: 'muted' }, S.undo.firefox) : null,
@@ -406,8 +463,10 @@ async function demoInvoke(cmd) {
         chrome: { name: 'Chrome', family: 'chromium' }, edge: { name: 'Edge', family: 'chromium' },
         brave: { name: 'Brave', family: 'chromium' }, firefox: { name: 'Firefox', family: 'firefox' },
       },
+      updateCheck: false,
     };
   }
+  if (cmd === 'check_update') return '0.2.0';
   if (cmd === 'details') return '/etc/opt/chrome/policies/managed/kairos.json\n{ … }';
   if (cmd === 'apply' || cmd === 'remove') {
     await new Promise(r => setTimeout(r, 800));

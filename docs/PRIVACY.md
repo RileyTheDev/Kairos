@@ -26,7 +26,9 @@ Settings, presets, personal words and Insights can be exported to local files at
 
 ## Kairos Locker
 
-Kairos Locker, the app that locks Kairos into your browsers, makes no network requests and collects nothing. It changes your browsers' policies (in the Windows registry, or in files in `/etc` on Linux) and keeps a record of what it changed, and what was there before, on your computer (`%ProgramData%\Kairos` or `/var/lib/kairos-locker`), so it can undo it. It lists the computer's browsers and accounts on screen to help you set it up; that list isn't saved or sent anywhere. Your browsers then download Kairos from their own stores, as the policy tells them to.
+Kairos Locker, the app that locks Kairos into your browsers, collects nothing. It changes your browsers' policies (in the Windows registry, or in files in `/etc` on Linux) and keeps a record of what it changed, and what was there before, on your computer (`%ProgramData%\Kairos` or `/var/lib/kairos-locker`), so it can undo it. It lists the computer's browsers and accounts on screen to help you set it up; that list isn't saved or sent anywhere. Your browsers then download Kairos from their own stores, as the policy tells them to.
+
+Kairos Locker makes one network request, and only if you turn on **Check for Kairos Locker updates** (off by default): each time you open it, and when you turn the option on, it downloads a small public file that names the latest version, from `raw.githubusercontent.com` (GitHub): `https://raw.githubusercontent.com/RileyTheDev/Kairos/main/apps/desktop/latest.json`. It sends nothing about you or your computer, and never downloads or installs a new version itself. GitHub, like any website, can see that a request came from your internet address. The choice is saved in your own settings folder. With the option off, Kairos Locker makes no network requests at all.
 
 ## Contact
 

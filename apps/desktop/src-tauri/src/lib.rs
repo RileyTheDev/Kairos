@@ -17,6 +17,7 @@ pub mod ops;
 pub mod plan;
 pub mod registry;
 pub mod state;
+pub mod update;
 
 use serde::Serialize;
 

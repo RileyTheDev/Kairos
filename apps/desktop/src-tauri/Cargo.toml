@@ -20,12 +20,14 @@ path = "src/main.rs"
 # The window. Without it (cargo test --no-default-features) the CLI and the
 # library build with no system libraries beyond the standard ones.
 default = ["gui"]
-gui = ["dep:tauri", "dep:tauri-build"]
+gui = ["dep:tauri", "dep:tauri-build", "dep:ureq"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tauri = { version = "2", optional = true, features = [] }
+# The opt-in update check (update.rs): one HTTPS GET, from the window only.
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

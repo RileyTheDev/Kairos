@@ -3,7 +3,7 @@
 
 use crate::lockin::{self, Selection};
 use crate::ops::{self, Ctx};
-use crate::{detect, plan, Report};
+use crate::{detect, plan, update, Report};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -17,6 +17,8 @@ struct Overview {
     protections: Vec<lockin::Protection>,
     /// id → { name, family } for every browser in the data.
     browser_info: Value,
+    /// Whether the person turned on the update check.
+    update_check: bool,
 }
 
 #[tauri::command]
@@ -37,6 +39,7 @@ async fn overview() -> Overview {
             accounts: detect::accounts(),
             protections: lockin::data().protections.clone(),
             browser_info: Value::Object(browser_info),
+            update_check: update::settings_path().is_some_and(|f| update::enabled(&f)),
         }
     })
     .await
@@ -107,6 +110,26 @@ async fn remove() -> Result<Report, Failure> {
     .map_err(Failure::from)
 }
 
+#[tauri::command]
+fn set_update_check(on: bool) -> Result<(), String> {
+    let file = update::settings_path().ok_or("Couldn't find your settings folder.")?;
+    update::set_enabled(&file, on)
+}
+
+/// The newer version, if there is one. Refuses to use the network unless the
+/// person turned the check on, whatever the page asks.
+#[tauri::command]
+async fn check_update() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        if !update::settings_path().is_some_and(|f| update::enabled(&f)) {
+            return Err("The update check is off.".into());
+        }
+        update::check()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Opens one of Kairos's own pages in the default browser.
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
@@ -134,7 +157,7 @@ fn quit(app: tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![overview, details, apply, remove, open_link, quit])
+        .invoke_handler(tauri::generate_handler![overview, details, apply, remove, set_update_check, check_update, open_link, quit])
         .run(tauri::generate_context!())
         .expect("Kairos Locker's window couldn't start");
 }

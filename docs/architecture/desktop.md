@@ -20,10 +20,13 @@ apps/desktop/
 │   │   ├── ops.rs          # status / apply / remove, the elevated run's result
 │   │   ├── elevate.rs      # pkexec (Linux), UAC (Windows)
 │   │   ├── detect.rs       # browsers and accounts (read-only)
+│   │   ├── update.rs       # the opt-in update check
 │   │   ├── cli.rs          # the command line
 │   │   └── gui.rs          # the window's commands (feature "gui")
+│   ├── packaging/          # polkit actions, package uninstall scripts, the Windows installer's hooks
 │   ├── tauri.conf.json, capabilities/, icons/
 │   └── Cargo.toml
+├── latest.json             # the latest released version, read by the update check
 └── scripts/sync-packages.js
 ```
 
@@ -56,7 +59,18 @@ The elevated copy is given only browser and protection names on its command line
 
 ## Network
 
-None. Browsers download Kairos from their own stores because the policy tells them to. The opt-in update check (Stage D, 7.5) and family-safe DNS (5.7) aren't built yet.
+Browsers download Kairos from their own stores because the policy tells them to. Locker itself makes one request, and only when the person turns on **Check for Kairos Locker updates** (off by default): a GET of `apps/desktop/latest.json` from `raw.githubusercontent.com` when the window opens, with a fixed user agent, no redirects and a 4 KB limit. The page can't trigger it while the option is off (`gui.rs` checks), only a plain `x.y.z` is accepted from the file, and the answer is a link to the releases page: nothing is downloaded or installed. The choice is in the person's own settings folder (`~/.config/kairos-locker/` or `%APPDATA%\kairos-locker\`); the elevated copy never reads it or uses the network. The CLI has no update check.
+
+**After releasing a version,** set it in `latest.json` on `main`, once its downloads are up. It starts at `0.0.0`, which is never newer.
+
+Family-safe DNS (Stage D, 5.7) isn't built yet.
+
+## Installers
+
+`tauri.conf.json` builds `.deb`, `.rpm`, AppImage, NSIS and MSI from the same program.
+
+- **Polkit:** the `.deb` and `.rpm` install `com.kairosblocker.locker.policy`, with an action each for `apply` and `remove` (matched by `exec.path` and `exec.argv1`), so the prompt says what the password is for. Both are `auth_admin`, never `auth_admin_keep`. An AppImage has no fixed path, so it gets polkit's generic prompt.
+- **Uninstalling keeps Kairos locked in,** so removing Locker can't quietly remove the protection. Linux packages can't ask questions: they say that Kairos is still locked in and how to undo it, and leave the state record for a later install to use. The Windows (NSIS) uninstaller asks, with **No** as the default and for silent uninstalls; if the undo fails, it stops instead of uninstalling. The MSI doesn't ask, and leaves the lock-in.
 
 ## Building and testing
 
