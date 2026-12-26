@@ -29,8 +29,7 @@ pub fn prepare(reg: &dyn Registry, selection: &Selection, old: Option<&State>) -
                 k.push('\\');
             }
             k.push_str(part);
-            let below_policies = k.split('\\').count() >= 3;
-            if below_policies && !reg.key_exists(&k)? && !state.created.iter().any(|c| c.eq_ignore_ascii_case(&k)) {
+            if plan::may_create(&k) && !reg.key_exists(&k)? && !state.created.iter().any(|c| c.eq_ignore_ascii_case(&k)) {
                 state.created.push(k.clone());
             }
         }
@@ -83,6 +82,9 @@ pub fn write(reg: &mut dyn Registry, state: &State, old: Option<&State>) -> Resu
         let keep: Vec<String> = state.entries.iter().map(Entry::target).collect();
         let dropped: Vec<Entry> = o.entries.iter().filter(|e| !keep.contains(&e.target())).cloned().collect();
         undo_entries(reg, &dropped, &mut report)?;
+        // Browsers read an empty key as an empty policy; what's still needed
+        // is created again below.
+        remove_empty(reg, &o.created)?;
     }
     for e in &state.entries {
         if let Entry::Reg { key, name, written, .. } = e {
@@ -102,12 +104,18 @@ pub fn write(reg: &mut dyn Registry, state: &State, old: Option<&State>) -> Resu
 pub fn undo(reg: &mut dyn Registry, state: &State) -> Result<Report> {
     let mut report = Report::default();
     undo_entries(reg, &state.entries, &mut report)?;
-    let mut created = state.created.clone();
+    remove_empty(reg, &state.created)?;
+    Ok(report)
+}
+
+/// Removes the keys Kairos Locker created that are empty, deepest first.
+fn remove_empty(reg: &mut dyn Registry, created: &[String]) -> Result<()> {
+    let mut created = created.to_vec();
     created.sort_by_key(|k| std::cmp::Reverse(k.matches('\\').count()));
     for k in created {
         reg.delete_key_if_empty(&k)?;
     }
-    Ok(report)
+    Ok(())
 }
 
 fn undo_entries(reg: &mut dyn Registry, entries: &[Entry], report: &mut Report) -> Result<()> {
@@ -179,6 +187,7 @@ mod tests {
         Selection {
             browsers: browsers.iter().map(|s| s.to_string()).collect(),
             protections: protections.iter().map(|s| s.to_string()).collect(),
+            dns: None,
         }
         .normalized()
         .unwrap()
@@ -276,6 +285,29 @@ mod tests {
         assert!(!reg.values("SOFTWARE\\Policies\\Microsoft\\Edge").unwrap().iter().any(|(n, _)| n == "inprivatemodeavailability"));
         assert_eq!(reg.get(CHROME, "BrowserGuestModeEnabled").unwrap(), Some(RegData::Dword(0)));
         undo(&mut reg, &second).unwrap();
+        assert_eq!(reg, before);
+    }
+
+    #[test]
+    fn family_safe_dns_is_one_rule_and_turning_it_off_or_undoing_it_removes_it() {
+        const PARAMS: &str = "SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters";
+        let mut reg = MemRegistry::default();
+        reg.set("SOFTWARE\\Policies", "x", &RegData::Dword(0)).unwrap();
+        reg.set(PARAMS, "ServiceDll", &RegData::Sz("dnsrslvr.dll".into())).unwrap();
+        let before = reg.clone();
+        let plain = sel(&["chrome", "firefox"], &[]);
+        let with_dns = Selection { dns: Some("cloudflare".into()), ..plain.clone() };
+        let first = apply(&mut reg, &with_dns, None);
+        let rules = |reg: &MemRegistry| reg.keys.keys().filter(|k| k.contains("dnspolicyconfig\\")).count();
+        assert_eq!(rules(&reg), 1);
+        assert!(!first.created.iter().any(|k| k.eq_ignore_ascii_case(PARAMS)));
+        // Off again: no rule and no empty key left behind.
+        let second = apply(&mut reg, &plain, Some(&first));
+        assert!(!reg.keys.keys().any(|k| k.contains("dnspolicyconfig") || k.contains("dnsoverhttps")));
+        undo(&mut reg, &second).unwrap();
+        assert_eq!(reg, before);
+        let state = apply(&mut reg, &with_dns, None);
+        undo(&mut reg, &state).unwrap();
         assert_eq!(reg, before);
     }
 

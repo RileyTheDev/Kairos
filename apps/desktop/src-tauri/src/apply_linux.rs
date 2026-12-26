@@ -6,6 +6,7 @@
 //! policies.json, merged key by key, other policies untouched, with a copy of
 //! the original kept as policies.json.kairos-locker-backup.
 
+use crate::dns;
 use crate::fsutil::{read_opt, remove_opt, write_atomic};
 use crate::lockin::Selection;
 use crate::plan::{self, FileChange};
@@ -85,7 +86,7 @@ pub fn prepare(root: &Path, selection: &Selection, has_command: &dyn Fn(&str) ->
         state.created = o.created.clone();
     }
     let earlier = |e: &Entry| old.and_then(|o| o.entries.iter().find(|x| x.target() == e.target()).cloned());
-    for change in plan::linux(selection, has_command) {
+    for change in plan::linux(selection, has_command, dns::manager(root)) {
         let file = at(root, change.path());
         match change {
             FileChange::Own { browser, path, contents } => {
@@ -166,7 +167,8 @@ pub fn write(root: &Path, state: &State, old: Option<&State>) -> Result<Report> 
         if original.as_ref() != Some(&doc) {
             let backup = at(root, &format!("{path}{BACKUP_SUFFIX}"));
             if let Some(text) = read_opt(&file)? {
-                if read_opt(&backup)?.is_none() {
+                // A file Kairos Locker made itself has no original to keep.
+                if !state.created.contains(&path) && read_opt(&backup)?.is_none() {
                     write_atomic(&backup, text.as_bytes())?;
                 }
             }
@@ -290,6 +292,7 @@ mod tests {
         Selection {
             browsers: browsers.iter().map(|s| s.to_string()).collect(),
             protections: protections.iter().map(|s| s.to_string()).collect(),
+            dns: None,
         }
         .normalized()
         .unwrap()
@@ -411,6 +414,36 @@ mod tests {
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(root.join(FF)).unwrap()).unwrap();
         assert_eq!(doc["policies"]["DisableDeveloperTools"], false);
         assert!(doc["policies"].get("ExtensionSettings").is_none());
+    }
+
+    #[test]
+    fn family_safe_dns_is_one_file_and_changing_or_undoing_it_leaves_nothing() {
+        let root = tmp();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::write(root.join("etc/resolv.conf"), "nameserver 127.0.0.53\n").unwrap();
+        let before = snapshot(&root);
+        let with = |d: Option<&str>| Selection { dns: d.map(str::to_string), ..sel(&["chrome", "firefox"], &[]) };
+        let conf = root.join("etc/systemd/resolved.conf.d/kairos-locker.conf");
+
+        let first = apply(&root, &with(Some("cloudflare")), None);
+        assert!(std::fs::read_to_string(&conf).unwrap().contains("DNS=1.1.1.3#family.cloudflare-dns.com "));
+        assert!(std::fs::read_to_string(root.join(FF)).unwrap().contains("DNSOverHTTPS"));
+        let second = apply(&root, &with(Some("cleanbrowsing")), Some(&first));
+        assert!(std::fs::read_to_string(&conf).unwrap().contains("DNS=185.228.168.168#"));
+        let third = apply(&root, &with(None), Some(&second));
+        assert!(!conf.exists());
+        assert!(!std::fs::read_to_string(root.join(FF)).unwrap().contains("DNSOverHTTPS"));
+        undo(&root, &third).unwrap();
+        assert_eq!(snapshot(&root), before);
+    }
+
+    #[test]
+    fn family_safe_dns_covers_only_the_browsers_when_nothing_known_is_in_charge() {
+        let root = tmp();
+        let s = Selection { dns: Some("cloudflare".into()), ..sel(&["chrome"], &[]) };
+        let state = apply(&root, &s, None);
+        assert_eq!(state.entries.len(), 1);
+        assert!(snapshot(&root)[0].1.contains("DnsOverHttpsTemplates"));
     }
 
     #[test]

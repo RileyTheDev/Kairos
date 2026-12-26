@@ -5,6 +5,7 @@
 //! Windows: %ProgramData%\Kairos\locker-state.json
 //! Linux:   /var/lib/kairos-locker/state.json (root-owned, readable by all)
 
+use crate::dns;
 use crate::lockin::{self, Selection};
 use crate::plan::{self, RegData};
 use crate::Result;
@@ -106,9 +107,18 @@ impl State {
     /// other keys or files.
     pub fn validate(&self) -> Result<()> {
         self.selection.normalized()?;
-        let all = Selection { browsers: lockin::browser_ids(), protections: lockin::protection_ids() };
+        // Every DNS service is written to the same places, so any one will do.
+        let all = Selection {
+            browsers: lockin::browser_ids(),
+            protections: lockin::protection_ids(),
+            dns: lockin::data().dns.keys().next().cloned(),
+        };
         let reg_keys: Vec<String> = plan::windows(&all).iter().map(|c| c.key().to_ascii_lowercase()).collect();
-        let files: Vec<String> = plan::linux(&all, &|_| true).iter().map(|c| c.path().to_string()).collect();
+        let files: Vec<String> = dns::MANAGERS
+            .iter()
+            .flat_map(|m| plan::linux(&all, &|_| true, Some(*m)))
+            .map(|c| c.path().to_string())
+            .collect();
         let names: Vec<String> = plan::windows(&all)
             .iter()
             .filter_map(|c| match c {
@@ -116,12 +126,11 @@ impl State {
                 _ => None,
             })
             .collect();
-        // A created key is one of the keys written, or a parent of one below
-        // SOFTWARE\Policies (e.g. SOFTWARE\Policies\Google).
+        // A created key is one of the keys written, or a parent of one that
+        // Kairos Locker may create (e.g. SOFTWARE\Policies\Google).
         let ok_key = |k: &str| {
             let k = k.to_ascii_lowercase();
-            k.split('\\').count() >= 3
-                && k.starts_with("software\\policies\\")
+            plan::may_create(&k)
                 && reg_keys.iter().any(|r| *r == k || r.starts_with(&format!("{k}\\")))
         };
         for e in &self.entries {

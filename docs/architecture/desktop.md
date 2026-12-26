@@ -20,6 +20,7 @@ apps/desktop/
 │   │   ├── ops.rs          # status / apply / remove, the elevated run's result
 │   │   ├── elevate.rs      # pkexec (Linux), UAC (Windows)
 │   │   ├── detect.rs       # browsers and accounts (read-only)
+│   │   ├── dns.rs          # family-safe DNS: the computer's part
 │   │   ├── update.rs       # the opt-in update check
 │   │   ├── cli.rs          # the command line
 │   │   └── gui.rs          # the window's commands (feature "gui")
@@ -39,6 +40,17 @@ The policy data has one source, `packages/lockin/lockin.js`. Its generated `lock
 | Windows | `HKLM\SOFTWARE\Policies\Google\Chrome`, `…\Microsoft\Edge`, `…\BraveSoftware\Brave`, `…\Mozilla\Firefox` | One value at a time. Chrome-family forcelists are numbered values: Kairos reuses its own entry or takes the lowest free number. Firefox's `ExtensionSettings` is a subkey per extension. |
 | Linux | `/etc/opt/chrome`, `/etc/chromium` (if installed), `/etc/opt/edge`, `/etc/brave` → `policies/managed/kairos.json` | A file Locker owns whole: Chromium-family browsers read every file in `managed/`. |
 | Linux | `/etc/firefox/policies/policies.json` | Merged key by key; other policies and other extensions' `ExtensionSettings` stay. The original is copied to `policies.json.kairos-locker-backup` until undo puts it back. |
+| Windows, with family-safe DNS | `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{…}` | One Name Resolution Policy rule for every name (`.`). Adapter settings aren't touched. |
+| Linux, with family-safe DNS | `/etc/systemd/resolved.conf.d/kairos-locker.conf` or `/etc/NetworkManager/conf.d/kairos-locker.conf` | A file Locker owns whole, for whichever is in charge of `/etc/resolv.conf`. |
+
+## Family-safe DNS
+
+Optional and off by default. The services, their addresses and the browser policies are in `packages/lockin/lockin.js` (`DNS`). It has two parts:
+
+- **The browsers:** `DnsOverHttpsMode: secure` with the service's address (Chrome family), `DNSOverHTTPS` locked with no fallback (Firefox). Otherwise a browser's own encrypted DNS would skip the computer's.
+- **The computer:** one rule beside the existing settings, so undo only takes it away. On Linux, `/etc/resolv.conf` says what's in charge: systemd-resolved gets a drop-in that takes every name (`Domains=~.`, which wins over the DNS each network hands out), NetworkManager gets `global-dns`. With anything else (a hand-written file, dnsmasq), Locker leaves the system alone, covers only the browsers, and says so. After the change, Locker restarts resolved, reloads NetworkManager or tells the Windows DNS client to read its settings again; if that fails, it asks for a restart.
+
+An app or VPN with its own DNS gets around it.
 
 ## State record and undo
 
@@ -63,7 +75,7 @@ Browsers download Kairos from their own stores because the policy tells them to.
 
 **After releasing a version,** set it in `latest.json` on `main`, once its downloads are up. It starts at `0.0.0`, which is never newer.
 
-Family-safe DNS (Stage D, 5.7) isn't built yet.
+Family-safe DNS sends the computer's own lookups to the chosen service; Locker sends nothing itself.
 
 ## Installers
 

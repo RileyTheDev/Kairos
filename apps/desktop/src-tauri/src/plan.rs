@@ -1,6 +1,7 @@
 //! A selection → the exact changes for one operating system. Pure: no I/O, so
 //! the plan for Windows can be shown, exported and tested on any system.
 
+use crate::dns;
 use crate::lockin::{self, Selection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -14,7 +15,7 @@ pub enum RegData {
     Dword(u32),
     Sz(String),
     /// Any other type found in the registry, kept as it was so undo can put
-    /// it back exactly. Kairos Locker never writes one of its own.
+    /// it back exactly. Kairos Locker writes one: the DNS rule's name list.
     Other { vtype: u32, bytes: Vec<u8> },
 }
 
@@ -75,7 +76,17 @@ pub fn windows(selection: &Selection) -> Vec<RegChange> {
                 // is a key per extension with a value per setting.
                 Value::Object(map) => {
                     for (id, settings) in map {
-                        for (k, v) in settings.as_object().into_iter().flatten() {
+                        // DNSOverHTTPS: its settings are the key's values.
+                        let Some(settings) = settings.as_object() else {
+                            out.push(RegChange::Value {
+                                browser: b.clone(),
+                                key: format!("{base}\\{name}"),
+                                name: id.clone(),
+                                data: RegData::from_json(settings),
+                            });
+                            continue;
+                        };
+                        for (k, v) in settings {
                             out.push(RegChange::Value {
                                 browser: b.clone(),
                                 key: format!("{base}\\{name}\\{id}"),
@@ -94,7 +105,17 @@ pub fn windows(selection: &Selection) -> Vec<RegChange> {
             }
         }
     }
+    if let Some(s) = selection.dns.as_deref().and_then(dns::service) {
+        out.extend(dns::windows(s));
+    }
     out
+}
+
+/// Registry keys Kairos Locker may create, and so remove again when empty:
+/// below SOFTWARE\Policies, and its DNS rule.
+pub fn may_create(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    (k.starts_with("software\\policies\\") && k.split('\\').count() >= 3) || dns::is_rule_key(&k)
 }
 
 fn reg_string(s: &str) -> String {
@@ -153,7 +174,7 @@ fn reg_file(changes: &[RegChange], undo: bool) -> String {
         // The base key always gets its browser's heading, even when a list
         // subkey comes first (it never does with today's data).
         if browser != last_browser {
-            let name = lockin::browser(&browser).map(|b| b.name).unwrap_or_default();
+            let name = lockin::browser(&browser).map_or("Family-safe DNS".to_string(), |b| b.name);
             lines.push(format!("; {name}"));
             last_browser = browser;
         }
@@ -216,8 +237,10 @@ impl FileChange {
 }
 
 /// The file changes for a selection. `has_command` says whether a program is
-/// installed (Chromium's folders are written only when it is).
-pub fn linux(selection: &Selection, has_command: &dyn Fn(&str) -> bool) -> Vec<FileChange> {
+/// installed (Chromium's folders are written only when it is); `manager` is
+/// what answers the computer's DNS lookups (without one, family-safe DNS
+/// covers only the browsers).
+pub fn linux(selection: &Selection, has_command: &dyn Fn(&str) -> bool, manager: Option<dns::Manager>) -> Vec<FileChange> {
     let mut out = Vec::new();
     for b in &selection.browsers {
         let browser = lockin::browser(b).expect("normalized selection");
@@ -241,6 +264,9 @@ pub fn linux(selection: &Selection, has_command: &dyn Fn(&str) -> bool) -> Vec<F
                 });
             }
         }
+    }
+    if let (Some(s), Some(m)) = (selection.dns.as_deref().and_then(dns::service), manager) {
+        out.push(dns::linux(s, m));
     }
     out
 }
@@ -269,7 +295,7 @@ mod tests {
     use super::*;
 
     fn all() -> Selection {
-        Selection { browsers: lockin::browser_ids(), protections: lockin::protection_ids() }
+        Selection { browsers: lockin::browser_ids(), protections: lockin::protection_ids(), dns: None }
             .normalized()
             .unwrap()
     }
@@ -291,19 +317,36 @@ mod tests {
     }
 
     #[test]
+    fn dns_policies_match_packages_lockin() {
+        let sel = Selection { dns: Some("cloudflare".into()), ..all() };
+        let golden = &lockin::data().golden_dns;
+        // Locker's .reg also has the computer's own DNS rule, after the browsers.
+        let reg = reg_text(&sel);
+        let (browsers, system) = reg.split_at(golden.reg.len());
+        assert_eq!(browsers, golden.reg);
+        assert!(system.contains("\"GenericDNSServers\"=\"1.1.1.3;1.0.0.3;"), "{system}");
+        assert!(system.contains("\"Name\"=hex(7):2e,00,00,00,00,00"), "{system}");
+        assert!(undo_reg_text(&sel).starts_with(&golden.undo_reg));
+        assert_eq!(firefox_json(&sel), golden.firefox_json);
+        for (b, text) in &golden.chromium_json {
+            assert_eq!(chromium_json(&lockin::policies_for(b, &sel)), text.as_str().unwrap(), "{b}");
+        }
+    }
+
+    #[test]
     fn chromium_folders_only_when_chromium_is_installed() {
-        let sel = Selection { browsers: vec!["chrome".into()], protections: vec![] }.normalized().unwrap();
-        let without = linux(&sel, &|_| false);
+        let sel = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: None }.normalized().unwrap();
+        let without = linux(&sel, &|_| false, None);
         assert_eq!(without.len(), 1);
         assert_eq!(without[0].path(), "/etc/opt/chrome/policies/managed/kairos.json");
-        let with = linux(&sel, &|c| c == "chromium");
+        let with = linux(&sel, &|c| c == "chromium", None);
         assert_eq!(with.len(), 2);
         assert_eq!(with[1].path(), "/etc/chromium/policies/managed/kairos.json");
     }
 
     #[test]
     fn firefox_settings_are_a_subkey_on_windows() {
-        let sel = Selection { browsers: vec!["firefox".into()], protections: vec![] }.normalized().unwrap();
+        let sel = Selection { browsers: vec!["firefox".into()], protections: vec![], dns: None }.normalized().unwrap();
         let w = windows(&sel);
         assert!(w.iter().all(|c| c.key().ends_with("\\ExtensionSettings\\kairos@rileyeldridge.com")));
         assert!(w.contains(&RegChange::Value {

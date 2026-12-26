@@ -187,3 +187,24 @@ test('lockin.json (read by Kairos Locker) matches lockin.js', () => {
   const json = require('../build-json.js');
   assert.equal(fs.readFileSync(json.FILE, 'utf8'), json.build(), 'run npm run lockin:json');
 });
+
+test('family-safe DNS locks each browser to the service, only when chosen', () => {
+  for (const [id, s] of Object.entries(L.DNS)) {
+    for (const b of ['chrome', 'edge', 'brave']) {
+      const p = L.policiesFor(b, { ...ALL, dns: id });
+      assert.equal(p.DnsOverHttpsMode, 'secure');
+      assert.equal(p.DnsOverHttpsTemplates, s.https);
+      assert.ok(!('DnsOverHttpsMode' in L.policiesFor(b, ALL)), b);
+    }
+    assert.deepEqual(L.policiesFor('firefox', { ...ALL, dns: id }).DNSOverHTTPS,
+      { Enabled: true, ProviderURL: s.https, Fallback: false, Locked: true });
+  }
+  assert.throws(() => L.policiesFor('chrome', { dns: 'other' }));
+});
+
+test('the router guide names the same DNS addresses', () => {
+  const guide = fs.readFileSync(path.join(REPO, 'docs/ROUTER_AND_TV.md'), 'utf8');
+  for (const s of Object.values(L.DNS)) {
+    for (const x of [s.servers[0], s.servers[1], s.https]) assert.ok(guide.includes(`\`${x}\``), x);
+  }
+});

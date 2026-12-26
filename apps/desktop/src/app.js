@@ -15,6 +15,7 @@ const ui = {
   screen: 'loading',
   browsers: new Set(),
   protections: new Set(),
+  dns: null, // the family-safe DNS service, or null (off by default)
   devtools: null, // true, false, or null until chosen (no default, owner's decision)
   report: null,
   error: null,
@@ -65,6 +66,46 @@ function show(step, content, actions = []) {
 }
 
 const go = screen => { ui.screen = screen; render(); };
+
+// ── Family-safe DNS (opt-in, off by default) ─────────────
+
+const DNS_DEFAULT = 'cloudflare';
+
+/** The switch; turning it on shows the services and the trade-offs. */
+function dnsSection() {
+  // The gentler service first; it's the one the switch starts with.
+  const services = Object.entries(ui.overview.dns).sort(([a], [b]) => (b === DNS_DEFAULT) - (a === DNS_DEFAULT));
+  const more = el('div', { hidden: !ui.dns }, [
+    el('fieldset', {}, [
+      el('legend', { class: 'small' }, S.dns.choose),
+      ...services.map(([id, s]) => el('label', { class: 'choice service' }, [
+        el('input', { type: 'radio', name: 'dns', value: id, checked: ui.dns === id, onchange: () => { ui.dns = id; } }),
+        el('span', {}, [
+          s.name,
+          el('span', { class: 'muted small block' }, [s.blocks, ' ', link(S.dns.privacy, s.privacy)]),
+        ]),
+      ])),
+    ]),
+    el('ul', { class: 'plain small muted' }, S.dns.tradeoffs.map(t => el('li', {}, t))),
+    ui.overview.dnsComputer ? null : el('p', { class: 'note small' }, S.dns.browsersOnly),
+  ]);
+  const box = el('input', {
+    type: 'checkbox', id: 'dns', checked: Boolean(ui.dns),
+    onchange: () => {
+      ui.dns = box.checked ? DNS_DEFAULT : null;
+      more.querySelectorAll('input').forEach(i => { i.checked = i.value === ui.dns; });
+      more.hidden = !box.checked;
+    },
+  });
+  return el('div', { class: 'rows' }, el('div', { class: 'row' }, [
+    box,
+    el('div', { class: 'row-main dns' }, [
+      el('label', { for: 'dns' }, S.dns.label),
+      el('span', { class: 'muted small block' }, ui.overview.dnsComputer ? S.dns.note : S.dns.noteBrowsers),
+      more,
+    ]),
+  ]));
+}
 
 // ── Update check (opt-in, off by default) ────────────────
 
@@ -130,7 +171,7 @@ function listText(items) {
 function selection() {
   const protections = [...ui.protections].filter(p => p !== 'devtools');
   if (ui.devtools) protections.push('devtools');
-  return { browsers: [...ui.browsers], protections };
+  return { browsers: [...ui.browsers], protections, dns: ui.dns };
 }
 
 /** Protections that apply to the chosen browsers. */
@@ -147,10 +188,12 @@ async function load() {
     ui.browsers = new Set(locked.selection.browsers);
     ui.protections = new Set(locked.selection.protections);
     ui.devtools = locked.selection.protections.includes('devtools');
+    ui.dns = locked.selection.dns ?? null;
   } else {
     ui.browsers = found;
     ui.protections = new Set(ui.overview.protections.map(p => p.id).filter(id => id !== 'devtools'));
     ui.devtools = null;
+    ui.dns = null;
   }
   ui.screen = ui.overview.statusError ? 'error' : locked ? 'status' : 'welcome';
   ui.error = ui.overview.statusError ? `${S.error.status} ${ui.overview.statusError}` : null;
@@ -271,6 +314,8 @@ const screens = {
       el('h1', {}, S.protections.title),
       el('p', { class: 'lead' }, S.protections.body),
       el('ul', { class: 'rows' }, rows),
+      el('h2', {}, S.dns.title),
+      dnsSection(),
       el('h2', {}, S.update.title),
       updateSection(),
     ], [button(S.back, () => go('browsers')), el('span', { class: 'spacer' }), hint, next]);
@@ -287,6 +332,12 @@ const screens = {
         .map(p => p.label);
       return el('li', {}, [el('strong', {}, info(b).name), el('ul', { class: 'checks' }, labels.map(l => el('li', {}, l)))]);
     });
+    if (sel.dns) {
+      groups.push(el('li', {}, [
+        el('strong', {}, S.dns.title),
+        el('ul', { class: 'checks' }, el('li', {}, (ui.overview.dnsComputer ? S.dns.reviewComputer : S.dns.reviewBrowsers)(ui.overview.dns[sel.dns].name))),
+      ]));
+    }
     const pre = el('pre', { class: 'code' }, ui.details ?? '…');
     const details = el('details', {
       ontoggle: async e => {
@@ -323,6 +374,7 @@ const screens = {
       el('ul', { class: 'checks big' }, selection().browsers.map(b => el('li', {}, info(b).name))),
       el('p', { class: 'lead' }, S.done.restart),
       el('p', { class: 'muted' }, S.done.check),
+      warnings(r),
       leftAlone(r),
       el('h2', {}, S.done.next),
       el('ol', { class: 'next' }, S.done.steps.map((t, i) => el('li', {}, i === 2 ? [t, ' ', link(S.links.router, S.links.routerUrl)] : t))),
@@ -343,7 +395,13 @@ const screens = {
           b.changed.length ? el('span', { class: 'note-inline small block' }, `${S.status.changed}: ${b.changed.join('; ')}`) : null,
         ]),
         el('span', { class: b.changed.length ? 'tag accent' : 'tag' }, b.changed.length ? S.status.changed : S.status.locked),
-      ]))),
+      ])).concat(l.dns ? el('li', { class: 'row' }, [
+        el('span', { class: 'row-main' }, [
+          el('span', {}, S.dns.title),
+          el('span', { class: 'muted small block' }, (l.dns.computer ? S.dns.reviewComputer : S.dns.reviewBrowsers)(l.dns.name)),
+        ]),
+        el('span', { class: l.dns.changed.length ? 'tag accent' : 'tag' }, l.dns.changed.length ? S.status.changed : S.dns.on),
+      ]) : [])),
       el('h2', {}, S.status.protections),
       el('ul', { class: 'checks' }, l.selection.protections.map(id => el('li', {}, labels.get(id) ?? id))),
       el('h2', {}, S.update.title),
@@ -364,6 +422,7 @@ const screens = {
     show(-1, [
       el('h1', {}, S.undo.doneTitle),
       el('p', { class: 'lead' }, S.undo.restartNow),
+      warnings(ui.report),
       leftAlone(ui.report),
     ], [el('span', { class: 'spacer' }), button(S.close, quit, 'primary')]);
   },
@@ -392,6 +451,10 @@ const screens = {
     ]);
   },
 };
+
+function warnings(r) {
+  return r?.warnings?.length ? el('div', { class: 'note' }, r.warnings.map(w => el('p', {}, w))) : null;
+}
 
 function leftAlone(r) {
   if (!r?.leftAlone?.length) return null;
@@ -463,6 +526,11 @@ async function demoInvoke(cmd) {
         chrome: { name: 'Chrome', family: 'chromium' }, edge: { name: 'Edge', family: 'chromium' },
         brave: { name: 'Brave', family: 'chromium' }, firefox: { name: 'Firefox', family: 'firefox' },
       },
+      dns: {
+        cleanbrowsing: { name: 'CleanBrowsing Family Filter', blocks: 'Stricter.', privacy: 'https://cleanbrowsing.org/privacy' },
+        cloudflare: { name: 'Cloudflare for Families', blocks: 'Blocks adult sites and malware.', privacy: 'https://developers.cloudflare.com/' },
+      },
+      dnsComputer: true,
       updateCheck: false,
     };
   }

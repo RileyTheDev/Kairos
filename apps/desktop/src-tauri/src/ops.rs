@@ -3,7 +3,7 @@
 
 use crate::lockin::{self, Selection};
 use crate::state::{self, Entry, State};
-use crate::{apply_linux, apply_windows, detect, fsutil, plan, Report, Result};
+use crate::{apply_linux, apply_windows, detect, dns, fsutil, plan, Report, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -70,6 +70,17 @@ pub struct Locked {
     pub locker_version: String,
     pub selection: Selection,
     pub browsers: Vec<BrowserStatus>,
+    pub dns: Option<DnsStatus>,
+}
+
+/// Family-safe DNS, when it was chosen.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DnsStatus {
+    pub name: String,
+    /// The whole computer, or (false) only its browsers.
+    pub computer: bool,
+    pub changed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,7 +112,15 @@ pub fn status(ctx: &Ctx) -> Result<Status> {
     };
     status.other_policies = other_policies(ctx, st.as_ref())?;
     if let Some(s) = st {
+        let changed_for = |owner: &str| -> Vec<String> {
+            s.entries.iter().filter(|e| e.browser() == owner).map(Entry::describe).filter(|d| changed.contains(d)).collect()
+        };
         status.locked = Some(Locked {
+            dns: s.selection.dns.as_deref().and_then(dns::service).map(|d| DnsStatus {
+                name: d.name.clone(),
+                computer: s.entries.iter().any(|e| e.browser() == dns::OWNER),
+                changed: changed_for(dns::OWNER),
+            }),
             applied_at: s.applied_at,
             locker_version: s.locker_version.clone(),
             browsers: s
@@ -111,12 +130,7 @@ pub fn status(ctx: &Ctx) -> Result<Status> {
                 .map(|b| BrowserStatus {
                     browser: b.clone(),
                     name: lockin::browser(b).map(|x| x.name).unwrap_or_default(),
-                    changed: s
-                        .entries
-                        .iter()
-                        .filter(|e| e.browser() == b && changed.contains(&e.describe()))
-                        .map(Entry::describe)
-                        .collect(),
+                    changed: changed_for(b),
                 })
                 .collect(),
             selection: s.selection,
@@ -207,7 +221,7 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
         }
         p
     };
-    if os() == "windows" {
+    let mut report = if os() == "windows" {
         prepare_state_folder(&file)?;
         with_registry(|reg| {
             let new = apply_windows::prepare(reg, &selection, old.as_ref())?;
@@ -215,13 +229,21 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
             let report = apply_windows::write(reg, &new, old.as_ref())?;
             state::save(&file, &new)?;
             Ok(report)
-        })
+        })?
     } else {
         let new = apply_linux::prepare(&ctx.root, &selection, &detect::has_command, old.as_ref())?;
         state::save(&file, &pending(&new))?;
         let report = apply_linux::write(&ctx.root, &new, old.as_ref())?;
         state::save(&file, &new)?;
-        Ok(report)
+        report
+    };
+    refresh_dns(ctx, &mut report);
+    Ok(report)
+}
+
+fn refresh_dns(ctx: &Ctx, report: &mut Report) {
+    if !ctx.is_test_root() {
+        report.warnings.extend(dns::refresh(&report.changed));
     }
 }
 
@@ -232,12 +254,13 @@ pub fn remove(ctx: &Ctx) -> Result<Report> {
     check_rights(ctx)?;
     let file = state::path(&ctx.root);
     let st = state::load(&file)?.ok_or("Kairos Locker hasn't locked Kairos in on this computer, so there's nothing to undo.")?;
-    let report = if os() == "windows" {
+    let mut report = if os() == "windows" {
         with_registry(|reg| apply_windows::undo(reg, &st))?
     } else {
         apply_linux::undo(&ctx.root, &st)?
     };
     state::delete(&file)?;
+    refresh_dns(ctx, &mut report);
     Ok(report)
 }
 
@@ -288,6 +311,8 @@ pub struct RunResult {
     pub changed: Vec<String>,
     pub already: Vec<String>,
     pub left_alone: Vec<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 impl RunResult {
@@ -300,6 +325,7 @@ impl RunResult {
                 changed: rep.changed.clone(),
                 already: rep.already.clone(),
                 left_alone: rep.left_alone.clone(),
+                warnings: rep.warnings.clone(),
             },
             Err(e) => RunResult {
                 run_id: run_id.into(),
@@ -308,12 +334,13 @@ impl RunResult {
                 changed: vec![],
                 already: vec![],
                 left_alone: vec![],
+                warnings: vec![],
             },
         }
     }
     pub fn into_result(self) -> Result<Report> {
         if self.ok {
-            Ok(Report { changed: self.changed, already: self.already, left_alone: self.left_alone })
+            Ok(Report { changed: self.changed, already: self.already, left_alone: self.left_alone, warnings: self.warnings })
         } else {
             Err(self.error.unwrap_or_else(|| "Something went wrong.".into()))
         }
@@ -377,7 +404,7 @@ mod tests {
         assert!(s.locked.is_none());
         assert_eq!(s.other_policies, ["Chrome"]);
 
-        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![] };
+        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None };
         apply(&ctx, &sel).unwrap();
         let s = status(&ctx).unwrap();
         assert!(s.other_policies.is_empty(), "{:?}", s.other_policies);

@@ -3,7 +3,7 @@
 
 use crate::lockin::{self, Selection};
 use crate::ops::{self, Ctx, RunResult};
-use crate::{detect, plan, Report, Result};
+use crate::{detect, dns, plan, Report, Result};
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
@@ -28,6 +28,8 @@ SELECTION:
                                          profile manager.
   --protections LIST                     Or name the protections exactly
                                          (install,private,devtools,profiles,firefoxExtras).
+  --dns cloudflare|cleanbrowsing         Also use a family-safe DNS service on the
+                                         whole computer. Off unless named.
 
 apply and remove ask for the administrator password when needed.
 
@@ -40,6 +42,7 @@ struct Args {
     devtools: Option<bool>,
     allow: Vec<String>,
     protections: Option<Vec<String>>,
+    dns: Option<String>,
     os: Option<String>,
     format: Option<String>,
     out: Option<PathBuf>,
@@ -62,6 +65,7 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
         devtools: None,
         allow: vec![],
         protections: None,
+        dns: None,
         os: None,
         format: None,
         out: None,
@@ -83,6 +87,7 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
             }
             "--allow" => a.allow.extend(list(&value()?)),
             "--protections" => a.protections = Some(list(&value()?)),
+            "--dns" => a.dns = Some(value()?),
             "--os" => a.os = Some(value()?),
             "--format" => a.format = Some(value()?),
             "--out" => a.out = Some(PathBuf::from(value()?)),
@@ -125,7 +130,7 @@ fn selection(a: &Args) -> std::result::Result<Selection, String> {
                 .collect()
         }
     };
-    Selection { browsers, protections }.normalized()
+    Selection { browsers, protections, dns: a.dns.clone() }.normalized()
 }
 
 fn print_json(v: &impl serde::Serialize) {
@@ -146,6 +151,9 @@ fn print_report(r: &Report, json: bool, done: &str) {
     }
     for x in &r.left_alone {
         println!("  left alone    {x} (changed by someone else since)");
+    }
+    for x in &r.warnings {
+        println!("{x}");
     }
 }
 
@@ -188,6 +196,16 @@ pub fn run(argv: &[String]) -> i32 {
                             println!("  {}: changed outside Kairos Locker: {}", b.name, b.changed.join("; "));
                         }
                     }
+                    if let Some(d) = &l.dns {
+                        let what = if !d.changed.is_empty() {
+                            format!("changed outside Kairos Locker: {}", d.changed.join("; "))
+                        } else if d.computer {
+                            "on for the whole computer".into()
+                        } else {
+                            "on in the locked browsers only".into()
+                        };
+                        println!("  Family-safe DNS ({}): {what}", d.name);
+                    }
                 }
             }
             if !s.other_policies.is_empty() {
@@ -216,7 +234,7 @@ pub fn run(argv: &[String]) -> i32 {
             let os = a.os.clone().unwrap_or_else(|| ops::os().to_string());
             let v = match os.as_str() {
                 "windows" => serde_json::to_value(plan::windows(&sel)),
-                "linux" => serde_json::to_value(plan::linux(&sel, &detect::has_command)),
+                "linux" => serde_json::to_value(plan::linux(&sel, &detect::has_command, dns::manager(&ctx.root))),
                 other => return Err(format!("--os is windows or linux, not {other}.")),
             }
             .map_err(|e| e.to_string())?;
@@ -225,7 +243,7 @@ pub fn run(argv: &[String]) -> i32 {
             } else if os == "windows" {
                 print!("{}", plan::reg_text(&sel).replace("\r\n", "\n"));
             } else {
-                for c in plan::linux(&sel, &detect::has_command) {
+                for c in plan::linux(&sel, &detect::has_command, dns::manager(&ctx.root)) {
                     match c {
                         plan::FileChange::Own { path, contents, .. } => println!("{path}\n{contents}"),
                         plan::FileChange::FirefoxMerge { path, policies, .. } => println!(
@@ -283,7 +301,7 @@ pub fn run(argv: &[String]) -> i32 {
             }
             let mut args = vec![a.cmd.clone()];
             if let Some(s) = &sel {
-                args.extend(["--browsers".into(), s.browsers.join(","), "--protections".into(), s.protections.join(",")]);
+                args.extend(s.args());
             }
             let r = ops::elevated(&ctx, args, direct)?;
             let done = if apply {

@@ -5,7 +5,7 @@
  *
  * policies[browser][protection] holds the policies each protection adds, in the
  * order lockin.js writes them; protections that don't apply to a browser are
- * left out. `golden` holds lockin.js's own output for every browser and
+ * left out. dnsPolicies[service][browser] holds what family-safe DNS adds. `golden` holds lockin.js's own output for every browser and
  * protection, so Kairos Locker's tests can check that it writes the same thing.
  *
  *   node build-json.js           write lockin.json
@@ -36,18 +36,30 @@ function build() {
     }
   }
   const all = { browsers };
+  const dnsPolicies = {};
+  for (const dns of Object.keys(L.DNS)) {
+    dnsPolicies[dns] = {};
+    for (const b of browsers) {
+      const before = L.policiesFor(b, all);
+      dnsPolicies[dns][b] = Object.fromEntries(Object.entries(L.policiesFor(b, { dns })).filter(([k]) => !(k in before)));
+    }
+  }
+  const golden = sel => ({
+    reg: L.toReg(sel),
+    undoReg: L.toUndoReg(sel),
+    chromiumJson: Object.fromEntries(browsers.filter(b => L.BROWSERS[b].family === 'chromium').map(b => [b, L.toChromiumJson(b, sel)])),
+    firefoxJson: L.toFirefoxJson(sel),
+  });
   const data = {
     $comment: 'Generated from lockin.js by build-json.js. Do not edit.',
     stores: L.STORES,
     browsers: L.BROWSERS,
     protections: L.PROTECTIONS,
     policies,
-    golden: {
-      reg: L.toReg(all),
-      undoReg: L.toUndoReg(all),
-      chromiumJson: Object.fromEntries(browsers.filter(b => L.BROWSERS[b].family === 'chromium').map(b => [b, L.toChromiumJson(b, all)])),
-      firefoxJson: L.toFirefoxJson(all),
-    },
+    dns: L.DNS,
+    dnsPolicies,
+    golden: golden(all),
+    goldenDns: golden({ ...all, dns: 'cloudflare' }),
   };
   return JSON.stringify(data, null, 2) + '\n';
 }

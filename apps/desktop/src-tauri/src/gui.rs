@@ -3,7 +3,7 @@
 
 use crate::lockin::{self, Selection};
 use crate::ops::{self, Ctx};
-use crate::{detect, plan, update, Report};
+use crate::{detect, dns, plan, update, Report};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -17,6 +17,10 @@ struct Overview {
     protections: Vec<lockin::Protection>,
     /// id → { name, family } for every browser in the data.
     browser_info: Value,
+    /// Family-safe DNS services: id → { name, blocks, privacy, … }.
+    dns: &'static std::collections::BTreeMap<String, lockin::DnsService>,
+    /// Whether it can cover the whole computer here, or only its browsers.
+    dns_computer: bool,
     /// Whether the person turned on the update check.
     update_check: bool,
 }
@@ -39,6 +43,8 @@ async fn overview() -> Overview {
             accounts: detect::accounts(),
             protections: lockin::data().protections.clone(),
             browser_info: Value::Object(browser_info),
+            dns: &lockin::data().dns,
+            dns_computer: dns::covers_computer(&Ctx::system().root),
             update_check: update::settings_path().is_some_and(|f| update::enabled(&f)),
         }
     })
@@ -52,7 +58,7 @@ fn details(selection: Selection) -> Result<String, String> {
     let sel = selection.normalized()?;
     Ok(match ops::os() {
         "windows" => plan::reg_text(&sel).replace("\r\n", "\n"),
-        _ => plan::linux(&sel, &detect::has_command)
+        _ => plan::linux(&sel, &detect::has_command, dns::manager(&Ctx::system().root))
             .into_iter()
             .map(|c| match c {
                 plan::FileChange::Own { path, contents, .. } => format!("{path}\n{contents}"),
@@ -85,13 +91,8 @@ async fn apply(selection: Selection) -> Result<Report, Failure> {
     tauri::async_runtime::spawn_blocking(move || {
         let sel = selection.normalized()?;
         let ctx = Ctx::system();
-        let args = vec![
-            "apply".into(),
-            "--browsers".into(),
-            sel.browsers.join(","),
-            "--protections".into(),
-            sel.protections.join(","),
-        ];
+        let mut args = vec!["apply".to_string()];
+        args.extend(sel.args());
         ops::elevated(&ctx, args, || ops::apply(&ctx, &sel))
     })
     .await
@@ -130,11 +131,13 @@ async fn check_update() -> Result<Option<String>, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Opens one of Kairos's own pages in the default browser.
+/// Opens one of Kairos's own pages, or a DNS service's privacy policy, in the
+/// default browser.
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
     const ALLOWED: [&str; 2] = ["https://kairosblocker.com/", "https://github.com/RileyTheDev/Kairos"];
-    if !ALLOWED.iter().any(|p| url.starts_with(p)) || url.chars().any(|c| c.is_whitespace() || c == '"') {
+    let known = ALLOWED.iter().any(|p| url.starts_with(p)) || lockin::data().dns.values().any(|d| d.privacy == url);
+    if !known || url.chars().any(|c| c.is_whitespace() || c == '"') {
         return Err("That link can't be opened.".into());
     }
     #[cfg(windows)]

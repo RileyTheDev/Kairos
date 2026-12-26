@@ -8,6 +8,7 @@ pub mod apply_linux;
 pub mod apply_windows;
 pub mod cli;
 pub mod detect;
+pub mod dns;
 pub mod elevate;
 pub mod fsutil;
 #[cfg(feature = "gui")]
@@ -33,4 +34,6 @@ pub struct Report {
     pub already: Vec<String>,
     /// Values someone changed since Kairos Locker wrote them: not touched.
     pub left_alone: Vec<String>,
+    /// What the person still has to do, in plain words.
+    pub warnings: Vec<String>,
 }

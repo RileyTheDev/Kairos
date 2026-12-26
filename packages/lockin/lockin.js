@@ -11,7 +11,8 @@
  * globalThis.KairosLockin) and with require() in Node.
  *
  * A selection is { browsers: ['chrome', 'edge', 'brave', 'firefox'],
- *                  protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'] }.
+ *                  protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'],
+ *                  dns: 'cloudflare' | 'cleanbrowsing' (optional; Kairos Locker only) }.
  */
 
 'use strict';
@@ -75,20 +76,47 @@
     { id: 'firefoxExtras', label: 'No Troubleshoot Mode, about:config or profile manager', family: 'firefox' },
   ];
 
+  /**
+   * Family-safe DNS services (Kairos Locker's optional extra). `servers`: IPv4
+   * first; `tls`: the name their DNS-over-TLS certificate carries; `https`:
+   * their DNS-over-HTTPS address, for browsers. Checked against each
+   * service's own documentation, 2026-12-26.
+   */
+  const DNS = {
+    cloudflare: {
+      name: 'Cloudflare for Families',
+      blocks: 'Blocks adult sites and malware.',
+      servers: ['1.1.1.3', '1.0.0.3', '2606:4700:4700::1113', '2606:4700:4700::1003'],
+      tls: 'family.cloudflare-dns.com',
+      https: 'https://family.cloudflare-dns.com/dns-query',
+      privacy: 'https://developers.cloudflare.com/1.1.1.1/privacy/public-dns-resolver/',
+    },
+    cleanbrowsing: {
+      name: 'CleanBrowsing Family Filter',
+      blocks: 'Stricter: also blocks sites that mix in adult content, such as Reddit, and VPNs and proxies, and turns on safe search.',
+      servers: ['185.228.168.168', '185.228.169.168', '2a0d:2a00:1::', '2a0d:2a00:2::'],
+      tls: 'family-filter-dns.cleanbrowsing.org',
+      https: 'https://doh.cleanbrowsing.org/doh/family-filter/',
+      privacy: 'https://cleanbrowsing.org/privacy',
+    },
+  };
+
   const ORDER = Object.keys(BROWSERS);
 
   function normalize(selection = {}) {
     const browsers = ORDER.filter(b => (selection.browsers || ORDER).includes(b));
     const protections = new Set(selection.protections || PROTECTIONS.map(p => p.id));
     protections.add('install');
-    return { browsers, protections };
+    const dns = selection.dns || null;
+    if (dns && !Object.hasOwn(DNS, dns)) throw new Error(`Unknown DNS service: ${dns}`);
+    return { browsers, protections, dns };
   }
 
   /** The policies for one browser, as { PolicyName: value }, in a stable order. */
   function policiesFor(browser, selection) {
     const b = BROWSERS[browser];
     if (!b) throw new Error(`Unknown browser: ${browser}`);
-    const { protections: on } = normalize(selection);
+    const { protections: on, dns } = normalize(selection);
     const p = {};
     if (b.family === 'chromium') {
       const store = STORES[b.store];
@@ -120,6 +148,14 @@
         p.DisableSafeMode = true;
       }
     }
+    // The browser's own encrypted DNS would skip the computer's DNS, so it's
+    // locked to the same service, with no fallback to an unfiltered one.
+    if (dns && b.family === 'chromium') {
+      p.DnsOverHttpsMode = 'secure';
+      p.DnsOverHttpsTemplates = DNS[dns].https;
+    } else if (dns) {
+      p.DNSOverHTTPS = { Enabled: true, ProviderURL: DNS[dns].https, Fallback: false, Locked: true };
+    }
     return p;
   }
 
@@ -142,7 +178,11 @@
         // Firefox reads nested keys as nested objects (WindowsGPOParser), so
         // ExtensionSettings needs no JSON string.
         for (const [id, settings] of Object.entries(value)) {
-          for (const [k, v] of Object.entries(settings)) add(`${base}\\${name}\\${id}`, k, v);
+          if (settings && typeof settings === 'object') {
+            for (const [k, v] of Object.entries(settings)) add(`${base}\\${name}\\${id}`, k, v);
+          } else {
+            add(`${base}\\${name}`, id, settings); // DNSOverHTTPS: its settings are the values
+          }
         }
       } else {
         add(base, name, value);
@@ -347,7 +387,7 @@
   }
 
   const api = {
-    STORES, BROWSERS, PROTECTIONS,
+    STORES, BROWSERS, PROTECTIONS, DNS,
     normalize, policiesFor, registryFor,
     toReg, toUndoReg, toChromiumJson, toFirefoxJson, toLinuxScript, toMobileconfig,
   };

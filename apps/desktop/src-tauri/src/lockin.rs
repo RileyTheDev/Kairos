@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 const JSON: &str = include_str!("../../../../packages/lockin/lockin.json");
@@ -17,7 +18,28 @@ pub struct Data {
     pub protections: Vec<Protection>,
     /// browser → protection → { PolicyName: value }
     pub policies: Map<String, Value>,
+    /// Family-safe DNS services, by id.
+    pub dns: BTreeMap<String, DnsService>,
+    /// service → browser → { PolicyName: value }
+    #[serde(rename = "dnsPolicies")]
+    pub dns_policies: Map<String, Value>,
     pub golden: Golden,
+    /// The same with every protection and Cloudflare's DNS.
+    #[serde(rename = "goldenDns")]
+    pub golden_dns: Golden,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DnsService {
+    pub name: String,
+    pub blocks: String,
+    /// Addresses, IPv4 first.
+    pub servers: Vec<String>,
+    /// The name its DNS-over-TLS certificate carries.
+    pub tls: String,
+    pub https: String,
+    /// Its privacy policy.
+    pub privacy: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -102,9 +124,21 @@ pub fn protection_ids() -> Vec<String> {
 pub struct Selection {
     pub browsers: Vec<String>,
     pub protections: Vec<String>,
+    /// The family-safe DNS service, if chosen (off by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns: Option<String>,
 }
 
 impl Selection {
+    /// The CLI arguments that name this selection, for the administrator step.
+    pub fn args(&self) -> Vec<String> {
+        let mut v = vec!["--browsers".into(), self.browsers.join(","), "--protections".into(), self.protections.join(",")];
+        if let Some(d) = &self.dns {
+            v.extend(["--dns".into(), d.clone()]);
+        }
+        v
+    }
+
     /// Checks every name against the data, sorts both lists into the data's
     /// order, drops duplicates, and adds `install` (always on).
     pub fn normalized(&self) -> Result<Selection, String> {
@@ -119,6 +153,11 @@ impl Selection {
                 return Err(format!("Unknown protection: {p}"));
             }
         }
+        if let Some(d) = &self.dns {
+            if !data().dns.contains_key(d) {
+                return Err(format!("Unknown DNS service: {d}"));
+            }
+        }
         if self.browsers.is_empty() {
             return Err("Choose at least one browser.".into());
         }
@@ -128,6 +167,7 @@ impl Selection {
                 .into_iter()
                 .filter(|p| p == "install" || self.protections.contains(p))
                 .collect(),
+            dns: self.dns.clone(),
         })
     }
 }
@@ -148,6 +188,9 @@ pub fn policies_for(browser: &str, selection: &Selection) -> Map<String, Value> 
             }
         }
     }
+    if let Some(Value::Object(policies)) = selection.dns.as_ref().and_then(|d| data().dns_policies.get(d)?.get(browser)) {
+        out.extend(policies.clone());
+    }
     out
 }
 
@@ -157,11 +200,13 @@ mod tests {
 
     #[test]
     fn selection_refuses_unknown_names() {
-        let s = Selection { browsers: vec!["netscape".into()], protections: vec![] };
+        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()] };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec![], protections: vec![] };
+        let s = Selection { browsers: vec![], protections: vec![], dns: None };
+        assert!(s.normalized().is_err());
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()) };
         assert!(s.normalized().is_err());
     }
 
@@ -170,6 +215,7 @@ mod tests {
         let s = Selection {
             browsers: vec!["firefox".into(), "chrome".into(), "chrome".into()],
             protections: vec!["devtools".into(), "private".into()],
+            dns: None,
         };
         let n = s.normalized().unwrap();
         assert_eq!(n.browsers, ["chrome", "firefox"]);
@@ -178,7 +224,7 @@ mod tests {
 
     #[test]
     fn brave_uses_the_chrome_web_store_and_disables_tor() {
-        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids() };
+        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None };
         let p = policies_for("brave", &all);
         assert!(p["ExtensionInstallForcelist"][0].as_str().unwrap().starts_with("jfgfnaajlfliffbgoonabobnpghkkknp;"));
         assert_eq!(p["TorDisabled"], Value::Bool(true));

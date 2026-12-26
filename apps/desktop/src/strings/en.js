@@ -14,7 +14,7 @@ export default {
     body: 'Kairos Locker makes Kairos impossible to remove or switch off in this computer’s browsers. Kairos works without it; use it if Kairos is for someone in your care, or if you want someone else to hold the key.',
     password: 'You’ll need the computer’s administrator password.',
     what: 'What exactly does it change?',
-    whatBody: 'It sets your browsers’ own policies, the settings organizations use to manage browsers: Kairos is installed from your browser’s store and can’t be removed or turned off, and the protections you choose are switched on. Only an administrator can change these policies. Kairos Locker doesn’t run in the background, collects nothing and changes nothing else. Undo removes exactly what it set.',
+    whatBody: 'It sets your browsers’ own policies, the settings organizations use to manage browsers: Kairos is installed from your browser’s store and can’t be removed or turned off, and the protections you choose are switched on. Only an administrator can change these policies. Kairos Locker doesn’t run in the background, collects nothing, and changes nothing else unless you also choose family-safe DNS, which changes how this computer looks up websites. Undo removes exactly what it set.',
     other: browsers => `Policies are already set for ${browsers}, by an organization, another program or a lock-in file from Kairos’s settings. Kairos Locker adds Kairos’s policies beside them and never removes theirs. If an organization manages this computer, ask its administrator to add Kairos instead.`,
     start: 'Get started',
   },
@@ -117,6 +117,24 @@ export default {
   error: {
     title: 'Something went wrong',
     status: 'Kairos Locker couldn’t read this computer’s current setup.',
+  },
+
+  dns: {
+    title: 'Family-safe DNS',
+    label: 'Use a family-safe DNS service',
+    note: 'A second layer that also covers other browsers and apps on this computer: a DNS service that refuses to find adult websites.',
+    noteBrowsers: 'A second layer in the browsers you lock: a DNS service that refuses to find adult websites.',
+    choose: 'Which service?',
+    privacy: 'Privacy policy',
+    tradeoffs: [
+      'The service you choose sees the name of every website this computer looks up, as your internet provider does now.',
+      'Sign-in pages for hotel or airport Wi-Fi may not open, and a work VPN may stop finding its sites. To pause it, open Kairos Locker, choose Change protections and turn this off.',
+      'An app that brings its own DNS or VPN can still get around it.',
+    ],
+    browsersOnly: 'Kairos Locker doesn’t recognize how this computer looks up websites, so other browsers and apps won’t be covered.',
+    reviewComputer: name => `${name}, for the whole computer`,
+    reviewBrowsers: name => `${name}, in the locked browsers only`,
+    on: 'On',
   },
 
   update: {

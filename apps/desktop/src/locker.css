@@ -233,3 +233,11 @@ legend { padding: 0; margin-bottom: 4px; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* ── Family-safe DNS ───────────────────────────────────── */
+
+.dns label[for] { cursor: pointer; }
+.dns fieldset { margin: 14px 0 10px; }
+.dns .service { display: flex; align-items: flex-start; margin: 8px 0; }
+.dns .service input { margin-top: 3px; }
+.dns .note { margin: 10px 0 0; }
