@@ -89,6 +89,7 @@ export default {
     reopen: 'Open your browsers again: policies apply when a browser starts. Kairos installs from the store within a few minutes. Anyone else signed in to this computer should restart theirs too.',
     check: 'To check, open chrome://policy, edge://policy, brave://policy or about:policies.',
     next: 'Next steps',
+    stepCopyKept: 'Open Kairos in each browser and check that your settings are there. If you change them later, export them again and choose the new file here, under Change protections.',
     steps: [
       'Open Kairos’s settings with the password you chose, and set them up the way you want. Then export them there (General → Backup), and add the file here under Change protections, so erasing Kairos’s data can’t undo your work.',
       'Give the administrator password to someone else to keep.',

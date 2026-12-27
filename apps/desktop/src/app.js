@@ -542,7 +542,7 @@ const screens = {
       warnings(r),
       leftAlone(r),
       el('h2', {}, S.done.next),
-      el('ol', { class: 'next' }, S.done.steps.map((t, i) => el('li', {}, i === 2 ? [t, ' ', link(S.links.router, S.links.routerUrl)] : t))),
+      el('ol', { class: 'next' }, S.done.steps.map((t, i) => el('li', {}, i === 2 ? [t, ' ', link(S.links.router, S.links.routerUrl)] : i === 0 && settingsKept() ? S.done.stepCopyKept : t))),
     ], [link(S.links.guide, S.links.guideUrl), el('span', { class: 'spacer' }), button(S.close, quit, 'primary')]);
   },
 
