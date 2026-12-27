@@ -1,0 +1,97 @@
+# Kairos Locker: tests on every change to it, and installers for a
+# desktop-vX.Y.Z tag (or a run started by hand). It publishes nothing: the
+# installers and their SHA-256 checksums are kept with the run, to download,
+# check and add to a release.
+name: Kairos Locker
+
+on:
+  push:
+    branches: [main]
+    tags: ['desktop-v*']
+    paths: ['apps/desktop/**', 'packages/**', 'apps/extension/src/utils/crypto.js', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['apps/desktop/**', 'packages/**', 'apps/extension/src/utils/crypto.js', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test -w packages/lockin
+      - run: npm test -w apps/desktop
+      # Changes this throwaway computer's browser policies, reads them from its
+      # browsers, and undoes it.
+      - run: cargo build --release --no-default-features --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Lock in and undo (Linux)
+        if: runner.os == 'Linux'
+        run: sudo env KAIROS_SYSTEM_TEST=1 LOCKER="$PWD/apps/desktop/src-tauri/target/release/kairos-locker" CHROME="$(command -v google-chrome)" FIREFOX="$(command -v firefox)" "$(command -v node)" apps/desktop/tests/system.js
+      - name: Lock in and undo (Windows)
+        if: runner.os == 'Windows'
+        env:
+          KAIROS_SYSTEM_TEST: 1
+          LOCKER: apps/desktop/src-tauri/target/release/kairos-locker.exe
+          CHROME: C:\Program Files\Google\Chrome\Application\chrome.exe
+          FIREFOX: C:\Program Files\Mozilla Firefox\firefox.exe
+        run: node apps/desktop/tests/system.js
+
+  build:
+    if: startsWith(github.ref, 'refs/tags/desktop-v') || github.event_name == 'workflow_dispatch'
+    needs: test
+    strategy:
+      matrix:
+        include:
+          # The older Ubuntu, so the packages also run on older systems.
+          - os: ubuntu-22.04
+            bundles: deb,rpm,appimage
+          - os: windows-latest
+            bundles: msi
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The tag names this version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "desktop-v$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf file
+      - run: cargo install tauri-cli --version '^2' --locked
+      - name: Build
+        working-directory: apps/desktop
+        run: |
+          node scripts/sync-packages.js
+          cargo tauri build --bundles ${{ matrix.bundles }}
+      - name: Checksums
+        run: |
+          mkdir installers
+          find apps/desktop/src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' \) -exec cp {} installers/ \;
+          cd installers && sha256sum -- * | tee "SHA256SUMS-$RUNNER_OS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kairos-locker-${{ runner.os }}
+          path: installers
+          if-no-files-found: error

@@ -76,7 +76,7 @@ Before submitting a PR:
 4. Load the extension in Firefox via `about:debugging` (or the unpacked `apps/extension/dist/chrome` build in Chrome) and try the sites you touched (signed in, where it matters).
 5. Open the debug report (Settings → About) with those sites open and check that the selectors you changed match.
 
-For Kairos Locker (`apps/desktop/`) you need Rust (via [rustup](https://rustup.rs/)). `npm test` runs its tests too, without any system libraries. The window needs Tauri's prerequisites ([per system](https://v2.tauri.app/start/prerequisites/); on Linux the WebKitGTK 4.1 and libsoup 3 development packages): `npm run desktop:dev`. Never test `apply` on your own computer's real policies by accident: `npm run desktop -- apply --root /tmp/x …` writes the Linux files under a test folder instead.
+For Kairos Locker (`apps/desktop/`) you need Rust (via [rustup](https://rustup.rs/)). `npm test` runs its tests too, without any system libraries. The window needs Tauri's prerequisites ([per system](https://v2.tauri.app/start/prerequisites/); on Linux the WebKitGTK 4.1 and libsoup 3 development packages): `npm run desktop:dev`. Never test `apply` on your own computer's real policies by accident: `npm run desktop -- apply --root /tmp/x …` writes the Linux files under a test folder instead. `apps/desktop/tests/system.js` tests a whole computer: it locks Kairos in for real, reads the policies from Chrome and Firefox, undoes it and compares. Run it only on a throwaway machine; the automated builds (`.github/workflows/desktop.yml`) do.
 
 ## Adding or fixing a site
 
