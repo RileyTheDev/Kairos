@@ -79,7 +79,7 @@ Family-safe DNS sends the computer's own lookups to the chosen service; Locker s
 
 ## Installers
 
-`tauri.conf.json` builds `.deb`, `.rpm`, AppImage, NSIS and MSI from the same program.
+`tauri.conf.json` builds `.deb`, `.rpm`, AppImage and, on Windows, `.msi` from the same program. The NSIS `.exe` installer is left out for now: Windows Defender blocks the unsigned one. Its settings and hooks stay for when that changes.
 
 - **Polkit:** the `.deb` and `.rpm` install `com.kairosblocker.locker.policy`, with an action each for `apply` and `remove` (matched by `exec.path` and `exec.argv1`), so the prompt says what the password is for. Both are `auth_admin`, never `auth_admin_keep`. An AppImage has no fixed path, so it gets polkit's generic prompt.
 - **Uninstalling keeps Kairos locked in,** so removing Locker can't quietly remove the protection. Linux packages can't ask questions: they say that Kairos is still locked in and how to undo it, and leave the state record for a later install to use. The Windows (NSIS) uninstaller asks, with **No** as the default and for silent uninstalls; if the undo fails, it stops instead of uninstalling. The MSI doesn't ask, and leaves the lock-in.
