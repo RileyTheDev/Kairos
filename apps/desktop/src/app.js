@@ -24,6 +24,8 @@ const ui = {
   report: null,
   error: null,
   details: null,
+  open: [], // locked browsers still open after locking in
+  closing: false,
   update: null, // the update check's last answer: { newer } or { error }
 };
 
@@ -246,7 +248,8 @@ async function load() {
     ui.devtools = null;
     ui.dns = null;
   }
-  ui.screen = ui.overview.statusError ? 'error' : locked ? 'status' : 'welcome';
+  const managed = ui.overview.status?.managedBy;
+  ui.screen = ui.overview.statusError ? 'error' : locked ? 'status' : managed ? 'managed' : 'welcome';
   ui.error = ui.overview.statusError ? `${S.error.status} ${ui.overview.statusError}` : null;
   render();
   if (ui.overview.updateCheck) checkUpdate();
@@ -269,6 +272,22 @@ const screens = {
       what,
       other.length ? el('p', { class: 'note' }, S.welcome.other(listText(other))) : null,
     ], [el('span', { class: 'spacer' }), button(S.welcome.start, () => go('accounts'), 'primary')]);
+  },
+
+  /** An organization's computer: only the exact settings, to pass on. */
+  managed() {
+    const pre = el('pre', { class: 'code' }, ui.details ?? '…');
+    const sel = { browsers: [...ui.browsers], protections: [...ui.protections], dns: null, password: null, guard: false };
+    if (!sel.browsers.length) sel.browsers = Object.keys(ui.overview.browserInfo);
+    if (!ui.details) {
+      invoke('details', { selection: sel }).then(t => { ui.details = t; pre.textContent = t; }, e => { pre.textContent = String(e); });
+    }
+    show(-1, [
+      el('h1', {}, S.managed.title),
+      el('p', { class: 'lead' }, S.managed.body),
+      el('p', {}, S.managed.give),
+      pre,
+    ], [link(S.links.guide, S.links.guideUrl), el('span', { class: 'spacer' }), button(S.close, quit, 'primary')]);
   },
 
   accounts() {
@@ -448,7 +467,7 @@ const screens = {
     show(5, [
       el('h1', {}, S.done.title),
       el('ul', { class: 'checks big' }, selection().browsers.map(b => el('li', {}, info(b).name))),
-      el('p', { class: 'lead' }, S.done.restart),
+      restartSection(),
       el('p', { class: 'muted' }, S.done.check),
       warnings(r),
       leftAlone(r),
@@ -479,7 +498,7 @@ const screens = {
         el('span', { class: l.dns.changed.length ? 'tag accent' : 'tag' }, l.dns.changed.length ? S.status.changed : S.dns.on),
       ]) : []).concat(l.selection.guard ? el('li', { class: 'row' }, [
         el('span', { class: 'row-main' }, [el('span', {}, S.guard.title), el('span', { class: 'muted small block' }, S.guard.review)]),
-        el('span', { class: 'tag' }, S.dns.on),
+        el('span', { class: l.guardRunning === false ? 'tag accent' : 'tag' }, l.guardRunning === false ? S.guard.stopped : S.dns.on),
       ]) : [])),
       el('h2', {}, S.status.protections),
       el('ul', { class: 'checks' }, l.selection.protections.map(id => el('li', {}, labels.get(id) ?? id))),
@@ -490,6 +509,7 @@ const screens = {
       el('p', { class: 'muted' }, S.undo.body),
       l.selection.browsers.includes('firefox') ? el('p', { class: 'muted' }, S.undo.firefox) : null,
       chromium.length ? el('p', { class: 'note' }, S.undo.chromium(names(chromium))) : null,
+      ui.overview.status.log ? el('details', {}, [el('summary', {}, S.status.log), el('pre', { class: 'code' }, ui.overview.status.log)]) : null,
     ], [
       button(S.undo.confirm, () => run('remove'), 'danger'),
       el('span', { class: 'spacer' }),
@@ -531,6 +551,34 @@ const screens = {
   },
 };
 
+/** The browsers to restart, with a button that closes them. */
+function restartSection() {
+  const box = el('div', { role: 'status', class: 'restart' });
+  const paint = (left) => {
+    const list = ui.open;
+    if (!list.length) {
+      box.replaceChildren(el('p', { class: 'lead' }, S.done.reopen));
+      return;
+    }
+    const b = button(ui.closing ? S.done.closing : S.done.closeNow, async () => {
+      ui.closing = true;
+      paint();
+      const asked = ui.open;
+      ui.open = await invoke('close_browsers', { browsers: asked }).catch(() => asked);
+      ui.closing = false;
+      paint(true);
+    });
+    b.disabled = ui.closing;
+    box.replaceChildren(
+      el('p', { class: 'lead' }, S.done.restart),
+      left ? el('p', { class: 'note' }, S.done.stillOpen(names(list))) : el('p', {}, S.done.open(names(list))),
+      b,
+    );
+  };
+  paint();
+  return box;
+}
+
 function warnings(r) {
   return r?.warnings?.length ? el('div', { class: 'note' }, r.warnings.map(w => el('p', {}, w))) : null;
 }
@@ -546,6 +594,7 @@ async function run(command, sel) {
   go('working');
   try {
     ui.report = await invoke(command, command === 'apply' ? { selection: sel } : {});
+    ui.open = command === 'apply' ? await invoke('open_browsers', { browsers: sel.browsers }).catch(() => []) : [];
     go(command === 'apply' ? 'done' : 'undone');
   } catch (err) {
     // gui.rs fails with { cancelled, message }; anything else is unexpected.
@@ -578,6 +627,7 @@ load().catch(fail);
 
 async function demoInvoke(cmd) {
   const locked = location.hash === '#locked';
+  const managed = location.hash === '#managed';
   const protections = [
     { id: 'install', required: true, label: 'Kairos can’t be removed or turned off' },
     { id: 'private', label: 'No private windows' },
@@ -588,10 +638,12 @@ async function demoInvoke(cmd) {
   if (cmd === 'overview') {
     return {
       status: {
-        os: 'linux', version: '0.1.0', admin: false, otherPolicies: [],
+        os: 'linux', version: '0.1.0', admin: false, otherPolicies: [], managedBy: managed ? 'domain' : null,
+        log: locked ? '2026-12-26 21:05 UTC  Kairos Locker 0.1.0  locked Kairos in\n    changed: /etc/firefox/policies/policies.json: DisablePrivateBrowsing\n' : '',
         locked: locked ? {
           appliedAt: 1797465600, lockerVersion: '0.1.0',
-          selection: { browsers: ['chrome', 'firefox'], protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'] },
+          selection: { browsers: ['chrome', 'firefox'], protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'], guard: true, password: 'x' },
+          guardRunning: false,
           browsers: [{ browser: 'chrome', name: 'Chrome', changed: [] }, { browser: 'firefox', name: 'Firefox', changed: [] }],
         } : null,
       },
@@ -615,6 +667,8 @@ async function demoInvoke(cmd) {
     };
   }
   if (cmd === 'check_update') return '0.2.0';
+  if (cmd === 'open_browsers') return ['chrome', 'firefox'];
+  if (cmd === 'close_browsers') { await new Promise(r => setTimeout(r, 800)); return ['firefox']; }
   if (cmd === 'details') return '/etc/opt/chrome/policies/managed/kairos.json\n{ … }';
   if (cmd === 'apply' || cmd === 'remove') {
     await new Promise(r => setTimeout(r, 800));

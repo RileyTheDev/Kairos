@@ -4,6 +4,6 @@
 fn main() {
     #[cfg(windows)]
     kairos_locker::guard_windows::service_main();
-    #[cfg(not(windows))]
-    eprintln!("Kairos's guard runs only on Windows for now.");
+    #[cfg(target_os = "linux")]
+    kairos_locker::guard_linux::service_main();
 }

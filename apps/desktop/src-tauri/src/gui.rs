@@ -47,7 +47,7 @@ async fn overview() -> Overview {
             browser_info: Value::Object(browser_info),
             dns: &lockin::data().dns,
             dns_computer: dns::covers_computer(&Ctx::system().root),
-            guard_available: cfg!(windows),
+            guard_available: crate::guard::available(),
             update_check: update::settings_path().is_some_and(|f| update::enabled(&f)),
         }
     })
@@ -101,6 +101,18 @@ async fn apply(selection: Selection) -> Result<Report, Failure> {
     .await
     .map_err(|e| e.to_string())?
     .map_err(Failure::from)
+}
+
+/// Which of the locked browsers this person has open.
+#[tauri::command]
+async fn open_browsers(browsers: Vec<String>) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || crate::open::browsers(&browsers)).await.unwrap_or_default()
+}
+
+/// Asks them to close; returns those still open.
+#[tauri::command]
+async fn close_browsers(browsers: Vec<String>) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || crate::open::close(&browsers)).await.unwrap_or_default()
 }
 
 #[tauri::command]
@@ -163,7 +175,7 @@ fn quit(app: tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![overview, details, apply, remove, set_update_check, check_update, open_link, quit])
+        .invoke_handler(tauri::generate_handler![overview, details, apply, remove, open_browsers, close_browsers, set_update_check, check_update, open_link, quit])
         .run(tauri::generate_context!())
         .expect("Kairos Locker's window couldn't start");
 }

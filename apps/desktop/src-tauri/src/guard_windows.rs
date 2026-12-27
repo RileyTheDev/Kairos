@@ -1,18 +1,16 @@
-//! The guard on Windows: a service that sleeps until Windows reports a locked
-//! browser starting, Kairos checks in, or a wait runs out. See guard.rs.
+//! The guard on Windows, as a service. Windows reports program starts through
+//! event tracing. See guard.rs and guard_loop.rs.
 
-use crate::guard::{self, Action, Guard, Opened, Proc, Running, Seen};
-use crate::lockin;
+use crate::guard::{self, Opened, Proc, Running};
+use crate::guard_loop::{self, seen_path, send, Event, Processes, System};
 use crate::winsys::{admin_owned, system_tool};
-use crate::{state, Result};
+use crate::Result;
 use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::SocketAddr;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
@@ -28,19 +26,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MB_SETF
 
 const SERVICE: &str = "KairosGuard";
 const TRACE: &str = "KairosGuard";
-/// Renderers follow their browser within moments; look once they're there.
-const SETTLE: Duration = Duration::from_secs(3);
-/// Only if Windows won't report process starts.
-const FALLBACK: Duration = Duration::from_secs(15);
-
-enum Event {
-    /// A process of a locked browser started, by this parent.
-    Started { parent: u32, it: Opened },
-    CheckIn(Running),
-    Stop,
-}
-
-static EVENTS: OnceLock<Sender<Event>> = OnceLock::new();
 static BROWSERS: OnceLock<Vec<(String, &'static str)>> = OnceLock::new();
 
 fn exe_of(browser: &str) -> Option<&'static str> {
@@ -55,12 +40,6 @@ fn exe_of(browser: &str) -> Option<&'static str> {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
-}
-
-fn send(e: Event) {
-    if let Some(tx) = EVENTS.get() {
-        let _ = tx.send(e);
-    }
 }
 
 // ── Processes ────────────────────────────────────────────
@@ -106,9 +85,12 @@ fn command_line(h: &Handle) -> Option<String> {
 }
 
 /// Every process of a locked browser: pid → (parent, browser).
-fn browser_processes() -> HashMap<u32, (u32, String)> {
+fn browser_processes() -> Processes {
+    processes_of(BROWSERS.get().map(Vec::as_slice).unwrap_or_default())
+}
+
+fn processes_of(browsers: &[(String, &'static str)]) -> Processes {
     let mut out = HashMap::new();
-    let browsers = BROWSERS.get().map(Vec::as_slice).unwrap_or_default();
     // SAFETY: the entry's size is set, and the handle is closed by Handle.
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -149,7 +131,7 @@ fn details(pid: u32, browser: &str) -> Option<Running> {
 
 /// The browsers running now. A browser counts once it has a page process:
 /// Edge waits in the background with none, and Firefox starts itself twice.
-fn running(all: &HashMap<u32, (u32, String)>) -> Vec<Running> {
+fn running(all: &Processes) -> Vec<Running> {
     let mut mains: Vec<u32> = vec![];
     for (pid, (parent, browser)) in all {
         if mains.contains(parent) || all.get(parent).map(|p| &p.1) != Some(browser) {
@@ -275,39 +257,6 @@ fn owner(peer: SocketAddr) -> Option<u32> {
     None
 }
 
-fn answer(mut s: TcpStream) -> Option<Running> {
-    let peer = s.peer_addr().ok()?;
-    let limit = Instant::now() + Duration::from_secs(2);
-    s.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
-    s.set_write_timeout(Some(Duration::from_millis(500))).ok()?;
-    let mut buf = [0u8; 4096];
-    let mut n = 0;
-    while n < buf.len() && Instant::now() < limit && !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
-        match s.read(&mut buf[n..]) {
-            Ok(k) if k > 0 => n += k,
-            _ => return None,
-        }
-    }
-    let text = String::from_utf8_lossy(&buf[..n]);
-    let origin = guard::origin_of(&text)?;
-    // The connection belongs to the browser or its network process.
-    let all = browser_processes();
-    let pid = owner(peer)?;
-    let (parent, browser) = all.get(&pid)?;
-    if !guard::is_kairos(origin, browser) {
-        return None;
-    }
-    let main = if all.get(parent).is_some_and(|p| &p.1 == browser) && !is_main(pid) { *parent } else { pid };
-    let _ = write!(
-        s,
-        "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Private-Network: true\r\nConnection: close\r\n\r\n"
-    );
-    if text.starts_with("OPTIONS") {
-        return None;
-    }
-    details(main, browser)
-}
-
 /// Not one of a browser's helper processes.
 fn is_main(pid: u32) -> bool {
     open(pid, PROCESS_QUERY_LIMITED_INFORMATION)
@@ -423,98 +372,65 @@ fn start_trace() -> bool {
 
 // ── The service ──────────────────────────────────────────
 
-fn seen_path() -> PathBuf {
-    state::path(Path::new("/")).with_file_name("guard.json")
+/// Which of these browsers are open on this person's desktop?
+pub fn open_browsers(ids: &[String]) -> Vec<String> {
+    let list: Vec<_> = ids.iter().filter_map(|b| Some((b.clone(), exe_of(b)?))).collect();
+    let session_of = |pid| {
+        let mut s = u32::MAX;
+        // SAFETY: a valid place for the answer.
+        unsafe { ProcessIdToSessionId(pid, &mut s) };
+        s
+    };
+    let here = session_of(std::process::id());
+    let all = processes_of(&list);
+    ids.iter().filter(|b| all.iter().any(|(pid, p)| p.1 == **b && session_of(*pid) == here)).cloned().collect()
 }
 
-fn load_seen() -> Seen {
-    let f = seen_path();
-    if !admin_owned(&f) {
-        return Seen::default();
+/// Asks the browser's windows to close, as their own X does.
+pub fn ask_to_close(id: &str) {
+    if let Some(exe) = exe_of(id) {
+        let _ = system_tool("taskkill.exe").args(["/IM", exe]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     }
-    std::fs::read(&f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn save_seen(s: &Seen) {
-    if let Ok(b) = serde_json::to_vec(s) {
-        let _ = crate::fsutil::write_atomic(&seen_path(), &b);
+struct Windows;
+
+impl System for Windows {
+    fn processes(&self) -> Processes {
+        browser_processes()
+    }
+    fn running(&self, all: &Processes) -> Vec<Running> {
+        running(all)
+    }
+    fn details(&self, pid: u32, browser: &str) -> Option<Running> {
+        details(pid, browser)
+    }
+    fn owner(&self, peer: SocketAddr, _: &Processes) -> Option<u32> {
+        owner(peer)
+    }
+    fn is_main(&self, pid: u32) -> bool {
+        is_main(pid)
+    }
+    fn watch(&self) -> bool {
+        start_trace()
+    }
+    fn warn(&self, proc: Proc, text: &str, closes_in: Duration) {
+        warn(proc, text, closes_in);
+    }
+    fn close(&self, proc: Proc) {
+        close(proc);
+    }
+    fn trusted(&self, file: &Path) -> bool {
+        admin_owned(file)
     }
 }
 
-/// Runs until the service is told to stop.
-fn work(ready: impl FnOnce()) -> Result<()> {
-    let st = state::load(&state::path(Path::new("/")))?.ok_or("Kairos isn't locked in.")?;
-    let browsers = st.selection.browsers.iter().filter_map(|b| Some((b.clone(), exe_of(b)?))).collect();
+fn work() -> Result<()> {
+    let browsers = guard_loop::locked_browsers()?.into_iter().filter_map(|b| exe_of(&b).map(|x| (b, x))).collect();
     let _ = BROWSERS.set(browsers);
-    // Without this no check-in can arrive, so nothing may be closed either.
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, guard::PORT)).map_err(|e| e.to_string())?;
-    let (tx, rx) = channel();
-    let _ = EVENTS.set(tx);
-    let traced = start_trace();
-    let mut g = Guard::new(load_seen(), running(&browser_processes()));
-    std::thread::spawn(move || {
-        for s in listener.incoming() {
-            match s {
-                Ok(s) => {
-                    if let Some(r) = answer(s) {
-                        send(Event::CheckIn(r));
-                    }
-                }
-                Err(_) => std::thread::sleep(Duration::from_secs(1)),
-            }
-        }
-    });
-    ready();
-    // When to look at the running browsers.
-    let mut look: Option<Instant> = None;
-    let mut starts: Vec<(u32, Opened)> = vec![];
-    loop {
-        if !traced && look.is_none() {
-            look = Some(Instant::now() + FALLBACK);
-        }
-        let event = match look.into_iter().chain(g.next()).min() {
-            Some(t) => rx.recv_timeout(t.saturating_duration_since(Instant::now())),
-            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        match event {
-            Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => break,
-            // Another page in a browser that has Kairos.
-            Ok(Event::Started { parent, .. }) if g.is_ok(parent) => continue,
-            Ok(Event::Started { parent, it }) => {
-                starts.push((parent, it));
-                look = look.or(Some(Instant::now() + SETTLE));
-            }
-            Ok(Event::CheckIn(r)) => {
-                if g.check_in(r) {
-                    save_seen(&g.seen);
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        let now = Instant::now();
-        if look.is_some_and(|t| t <= now) || g.next().is_some_and(|t| t <= now) {
-            look = None;
-            let all = browser_processes();
-            g.update(now, running(&all));
-            for (parent, it) in starts.drain(..) {
-                // Started by a browser: one of its own helpers.
-                if !all.contains_key(&parent) {
-                    g.opened(now, &it);
-                }
-            }
-        }
-        for a in g.act(now) {
-            match a {
-                Action::Warn { proc, browser, certain, closes_in } => {
-                    let name = lockin::browser(&browser).map(|b| b.name).unwrap_or(browser);
-                    warn(proc, &guard::message(&name, certain, closes_in), closes_in);
-                }
-                Action::Close { proc } => close(proc),
-            }
-        }
-    }
+    let r = guard_loop::work(Windows, || report(SERVICE_RUNNING, 0));
     stop_trace();
-    Ok(())
+    r
 }
 
 struct StatusHandle(SERVICE_STATUS_HANDLE);
@@ -558,7 +474,7 @@ unsafe extern "system" fn main_w(_: u32, _: *mut *mut u16) {
     }
     let _ = STATUS.set(StatusHandle(h));
     report(SERVICE_START_PENDING, 0);
-    let r = work(|| report(SERVICE_RUNNING, 0));
+    let r = work();
     report(SERVICE_STOPPED, if r.is_ok() { 0 } else { ERROR_SERVICE_NOT_ACTIVE });
 }
 
@@ -582,6 +498,12 @@ fn sc(args: &[&str]) -> Option<i32> {
 /// Its own folder, so uninstalling Kairos Locker leaves it with the lock-in.
 fn folder() -> PathBuf {
     std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files")).join("Kairos Guard")
+}
+
+pub fn is_running() -> bool {
+    let out = system_tool("sc.exe").args(["query", SERVICE]).output();
+    // The state's number is the same in every language: 4 is running.
+    out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.split_once(':').is_some_and(|(_, v)| v.trim().starts_with("4 "))))
 }
 
 pub fn set_installed(on: bool) -> Result<()> {

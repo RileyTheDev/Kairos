@@ -4,7 +4,7 @@
 case "$1" in
   remove|purge|0)
     if [ ! -e /var/lib/kairos-locker/state.json ]; then
-      rm -f /var/lib/kairos-locker/last-run.json
+      rm -f /var/lib/kairos-locker/last-run.json /var/lib/kairos-locker/changes.log
       rmdir /var/lib/kairos-locker 2>/dev/null
     fi
     ;;

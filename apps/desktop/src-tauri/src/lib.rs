@@ -10,14 +10,20 @@ pub mod cli;
 pub mod detect;
 pub mod dns;
 pub mod elevate;
+pub mod changelog;
 pub mod fsutil;
 pub mod guard;
+#[cfg(target_os = "linux")]
+pub mod guard_linux;
+pub mod guard_loop;
 #[cfg(windows)]
 pub mod guard_windows;
 #[cfg(feature = "gui")]
 pub mod gui;
 pub mod lockin;
+pub mod managed;
 pub mod ops;
+pub mod open;
 pub mod plan;
 pub mod registry;
 pub mod state;

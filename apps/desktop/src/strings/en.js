@@ -55,6 +55,12 @@ export default {
     always: 'Always on',
   },
 
+  managed: {
+    title: 'An organization manages this computer',
+    body: 'Its administrators set the browsers’ policies, so Kairos Locker won’t change anything here.',
+    give: 'To lock Kairos in, ask the computer’s administrator to add these settings:',
+  },
+
   review: {
     title: 'Review',
     body: 'Kairos Locker will make these changes:',
@@ -76,6 +82,11 @@ export default {
   done: {
     title: 'Kairos is locked in',
     restart: 'Restart your browsers now: policies apply when a browser starts. Kairos installs from the store within a few minutes.',
+    open: names => `Open now: ${names}. Save anything you’re working on first.`,
+    closeNow: 'Close them now',
+    closing: 'Closing…',
+    stillOpen: names => `Still open: ${names}. A page may be asking about unsaved work. Close it yourself, or try again.`,
+    reopen: 'Open your browsers again: policies apply when a browser starts. Kairos installs from the store within a few minutes. Anyone else signed in to this computer should restart theirs too.',
     check: 'To check, open chrome://policy, edge://policy, brave://policy or about:policies.',
     next: 'Next steps',
     steps: [
@@ -94,6 +105,7 @@ export default {
     protections: 'Protections',
     change: 'Change protections',
     undo: 'Undo…',
+    log: 'What Kairos Locker has changed',
     olderVersion: v => `Set up with Kairos Locker ${v}.`,
   },
 
@@ -135,8 +147,9 @@ export default {
     title: 'The guard',
     label: 'Close a browser that runs without Kairos',
     note: 'Chrome, Edge and Brave can be started in ways that turn extensions off. If Kairos is missing from a locked browser, the guard shows a message, allows a few minutes for Kairos to start, then closes the browser. If extensions were turned off on purpose, it closes after 20 seconds.',
-    light: 'It’s a small Windows service that sleeps until a browser starts. It keeps no record of what anyone does and never uses the internet.',
+    light: 'It’s a small background service that sleeps until a browser starts. It keeps no record of what anyone does and never uses the internet.',
     review: 'Closes a locked browser that runs without Kairos',
+    stopped: 'Not running',
   },
 
   dns: {

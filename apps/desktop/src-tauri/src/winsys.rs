@@ -95,7 +95,7 @@ pub fn protect_folder(dir: &Path) -> Result<()> {
         ],
     ];
     for args in steps {
-        if !system_tool("icacls.exe").arg(dir).args(args).status().is_ok_and(|s| s.success()) {
+        if !system_tool("icacls.exe").arg(dir).args(args).output().is_ok_and(|o| o.status.success()) {
             return Err(format!("Couldn't protect {}.", dir.display()));
         }
     }

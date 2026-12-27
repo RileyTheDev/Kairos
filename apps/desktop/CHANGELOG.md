@@ -12,10 +12,13 @@ Kairos Locker has its own version numbers; its releases are tagged `desktop-vX.Y
 - Undo removes only what Kairos Locker set and puts back what was there before, including an existing Firefox `policies.json`, exactly. Values someone changed since are left as they are and listed.
 - Opening it again shows the status: locked, or changed outside Kairos Locker. Change the protections or undo from there.
 - **Kairos's password** is set in Kairos Locker, for every locked browser at once. Erasing Kairos's data or starting a new browser profile no longer gets past it. Needs extension 0.7.0.
-- **The guard** (Windows, on by default): a small service that closes a locked browser running without Kairos, for example one started with every extension off. It shows a message first. It sleeps until a browser starts, keeps no record and never uses the internet. Needs extension 0.7.0 to notice Kairos missing for other reasons.
+- **The guard** (on by default; on Linux it needs systemd): a small service that closes a locked browser running without Kairos, for example one started with every extension off. It shows a message first. It sleeps until a browser starts, keeps no record and never uses the internet. Needs extension 0.7.0 to notice Kairos missing for other reasons.
 - **Family-safe DNS** (off by default): Cloudflare for Families or CleanBrowsing, a second layer that refuses to find adult websites, for the whole computer. The locked browsers' own encrypted DNS is set to the same service. On Linux it works with systemd-resolved and NetworkManager; with anything else, it covers only the locked browsers and says so.
 - **Check for Kairos Locker updates** (off by default): when it's on, opening Kairos Locker downloads one small public file from GitHub and says if there's a newer version. It never downloads or installs one itself.
 - Uninstalling Kairos Locker leaves Kairos locked in. To undo it, choose Undo in Kairos Locker before uninstalling; on Linux the package says how.
 - On Linux, the administrator prompt says whether the password is for locking Kairos in or for undoing it.
-- Known limit on Linux (on Windows the guard covers it): someone technical can make Chrome, Edge or Brave start with every extension off. In Chrome, that also erases Kairos's settings; its password stays. Family-safe DNS keeps working.
+- **Close them now** closes the browsers you have open after locking in, so the new policies apply.
+- On a computer an organization manages (a Windows domain, device management or a Linux domain), Kairos Locker changes nothing and shows the settings to give its administrator.
+- **What Kairos Locker has changed**: a history of each setup and undo, on this computer only.
+- Known limit without the guard: someone technical can make Chrome, Edge or Brave start with every extension off. In Chrome, that also erases Kairos's settings; its password stays. Family-safe DNS keeps working.
 - A command line with the same status, plan, apply and remove, plus `export` for the `.reg` and JSON files.

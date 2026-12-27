@@ -6,7 +6,7 @@
 //! sent it. It sleeps until a locked browser starts, keeps no record of what
 //! anyone does, and shows something only when Kairos is missing.
 //!
-//! This file decides; guard_windows.rs looks at processes and acts.
+//! This file decides; guard_loop.rs waits and acts.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -21,6 +21,11 @@ const QUIET: Duration = Duration::from_secs(120);
 const REINSTALL: Duration = Duration::from_secs(300);
 /// When extensions are certainly off, waiting won't bring Kairos back.
 const CERTAIN: Duration = Duration::from_secs(20);
+
+/// Windows always; Linux where systemd can run it.
+pub fn available() -> bool {
+    cfg!(windows) || (cfg!(target_os = "linux") && std::path::Path::new("/run/systemd/system").is_dir())
+}
 
 /// A process, told apart from a later one with the same number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,9 +94,12 @@ impl Guard {
         Guard { seen, watches }
     }
 
-    /// The browsers running now, after one started.
-    pub fn update(&mut self, now: Instant, running: Vec<Running>) {
-        self.watches.retain(|w| running.iter().any(|r| r.proc == w.running.proc));
+    /// The browsers running now, after one started. Returns those it had
+    /// warned about that have closed.
+    pub fn update(&mut self, now: Instant, running: Vec<Running>) -> Vec<Running> {
+        let (still, closed): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.watches).into_iter().partition(|w| running.iter().any(|r| r.proc == w.running.proc));
+        self.watches = still;
         for r in running {
             if self.watches.iter().any(|w| w.running.proc == r.proc) {
                 continue;
@@ -105,6 +113,7 @@ impl Guard {
             };
             self.watches.push(Watch { running: r, ok: false, due, warned: false });
         }
+        closed.into_iter().filter(|w| w.warned).map(|w| w.running).collect()
     }
 
     /// Someone opened a browser. If it was preloaded, the new program hands
@@ -133,6 +142,10 @@ impl Guard {
             None => self.watches.push(Watch { running, ok: true, due: None, warned: false }),
         }
         first
+    }
+
+    pub fn is_warned(&self, proc: Proc) -> bool {
+        self.watches.iter().any(|w| w.warned && w.running.proc == proc)
     }
 
     pub fn is_ok(&self, pid: u32) -> bool {
@@ -164,6 +177,15 @@ impl Guard {
         }
         out
     }
+}
+
+/// One command line from separate arguments (Linux), quoted where needed so
+/// the functions below read it like Windows' own.
+pub fn join_arguments(args: impl Iterator<Item = String>) -> String {
+    args.filter(|a| !a.is_empty())
+        .map(|a| if a.contains(char::is_whitespace) { format!("\"{a}\"") } else { a })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Does this command line turn extensions off?
@@ -287,8 +309,8 @@ mod tests {
         g.check_in(run(2, false));
         assert!(g.act(t + REINSTALL / 2).is_empty());
         assert_eq!(g.act(t + REINSTALL), [Action::Close { proc: run(1, false).proc }]);
-        // Gone: nothing left to wait for.
-        g.update(t, vec![run(2, false)]);
+        // Gone: nothing left to wait for, and its message can go.
+        assert_eq!(g.update(t, vec![run(2, false)]), [run(1, false)]);
         assert_eq!(g.next(), None);
     }
 
@@ -351,6 +373,10 @@ mod tests {
         assert_eq!(user_data_dir(r#"chrome.exe "--user-data-dir=C:\a b" x"#).as_deref(), Some(r"C:\a b"));
         assert_eq!(user_data_dir(r"chrome.exe --user-data-dir=C:\a x").as_deref(), Some(r"C:\a"));
         assert_eq!(user_data_dir("chrome.exe"), None);
+        let args = ["chrome", "--user-data-dir=/home/a b/x", "", "--disable-extensions"].map(String::from);
+        let line = join_arguments(args.into_iter());
+        assert_eq!(user_data_dir(&line).as_deref(), Some("/home/a b/x"));
+        assert!(turns_extensions_off(&line));
     }
 
     #[test]

@@ -26,6 +26,7 @@
     ReadEnvStr $R0 ProgramData
     ${IfNot} ${FileExists} "$R0\Kairos\locker-state.json"
       Delete "$R0\Kairos\last-run.json"
+      Delete "$R0\Kairos\changes.log"
       RMDir "$R0\Kairos"
     ${EndIf}
   ${EndIf}

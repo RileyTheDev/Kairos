@@ -3,7 +3,7 @@
 
 use crate::lockin::{self, Selection};
 use crate::state::{self, Entry, State};
-use crate::{apply_linux, apply_windows, detect, dns, fsutil, plan, Report, Result};
+use crate::{apply_linux, apply_windows, changelog, detect, dns, fsutil, managed, plan, Report, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -61,6 +61,10 @@ pub struct Status {
     /// Browsers with policies Kairos Locker didn't write: an organization's,
     /// another tool's, or the lock-in file from Kairos's settings.
     pub other_policies: Vec<String>,
+    /// How an organization manages this computer, if one does.
+    pub managed_by: Option<String>,
+    /// What earlier runs changed.
+    pub log: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,6 +75,8 @@ pub struct Locked {
     pub selection: Selection,
     pub browsers: Vec<BrowserStatus>,
     pub dns: Option<DnsStatus>,
+    /// Whether the guard is running, when it was chosen.
+    pub guard_running: Option<bool>,
 }
 
 /// Family-safe DNS, when it was chosen.
@@ -100,6 +106,8 @@ pub fn status(ctx: &Ctx) -> Result<Status> {
         admin: crate::elevate::is_admin(),
         locked: None,
         other_policies: vec![],
+        managed_by: managed::by(&ctx.root).map(str::to_string),
+        log: changelog::read(&state::path(&ctx.root)),
     };
     if os == "macos" {
         return Ok(status);
@@ -121,6 +129,7 @@ pub fn status(ctx: &Ctx) -> Result<Status> {
                 computer: s.entries.iter().any(|e| e.browser() == dns::OWNER),
                 changed: changed_for(dns::OWNER),
             }),
+            guard_running: (s.selection.guard && !ctx.is_test_root()).then(guard_running),
             applied_at: s.applied_at,
             locker_version: s.locker_version.clone(),
             browsers: s
@@ -210,6 +219,9 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
     check_rights(ctx)?;
     let selection = selection.normalized()?;
     let file = state::path(&ctx.root);
+    if managed::by(&ctx.root).is_some() {
+        return Err(managed::REFUSED.into());
+    }
     prepare_state_folder(&file)?;
     let old = state::load(&file)?;
     // Changing a setup without naming a new password keeps the one it has.
@@ -241,10 +253,15 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
         state::save(&file, &pending(&new))?;
         let report = apply_linux::write(&ctx.root, &new, old.as_ref())?;
         state::save(&file, &new)?;
-        report
+        if ctx.is_test_root() { report } else { with_guard(selection.guard)(report) }
     };
     refresh_dns(ctx, &mut report);
+    changelog::add(&file, if old.is_some() { "changed the setup" } else { "locked Kairos in" }, now(), &report);
     Ok(report)
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Installs, restarts or removes the guard, once the record it reads is saved.
@@ -255,10 +272,24 @@ fn with_guard(on: bool) -> impl FnOnce(Report) -> Report {
         if let Err(e) = crate::guard_windows::set_installed(on) {
             report.warnings.push(e);
         }
-        #[cfg(not(windows))]
-        let _ = (on, &mut report);
+        #[cfg(target_os = "linux")]
+        if let Err(e) = crate::guard_linux::set_installed(on) {
+            report.warnings.push(e);
+        }
+        #[cfg(target_os = "macos")]
+        let _ = on;
+        let _ = &mut report;
         report
     }
+}
+
+fn guard_running() -> bool {
+    #[cfg(windows)]
+    return crate::guard_windows::is_running();
+    #[cfg(target_os = "linux")]
+    return crate::guard_linux::is_running();
+    #[cfg(target_os = "macos")]
+    false
 }
 
 fn refresh_dns(ctx: &Ctx, report: &mut Report) {
@@ -277,10 +308,12 @@ pub fn remove(ctx: &Ctx) -> Result<Report> {
     let mut report = if os() == "windows" {
         with_registry(|reg| apply_windows::undo(reg, &st)).map(with_guard(false))?
     } else {
-        apply_linux::undo(&ctx.root, &st)?
+        let report = apply_linux::undo(&ctx.root, &st)?;
+        if ctx.is_test_root() { report } else { with_guard(false)(report) }
     };
     state::delete(&file)?;
     refresh_dns(ctx, &mut report);
+    changelog::add(&file, "undid the lock-in", now(), &report);
     Ok(report)
 }
 

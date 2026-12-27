@@ -33,7 +33,7 @@ SELECTION:
   --password-hash HASH                   Kairos's password in these browsers, as
                                          the hash the window makes. Left out, the
                                          one already set stays.
-  --guard on|off                         Windows: a small service that closes a
+  --guard on|off                         A small service that closes a
                                          locked browser running without Kairos.
                                          On unless turned off.
 
@@ -148,7 +148,7 @@ fn selection(a: &Args) -> std::result::Result<Selection, String> {
                 .collect()
         }
     };
-    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), guard: a.guard.unwrap_or(cfg!(windows)) }.normalized()
+    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), guard: a.guard.unwrap_or(crate::guard::available()) }.normalized()
 }
 
 fn print_json(v: &impl serde::Serialize) {
@@ -225,6 +225,12 @@ pub fn run(argv: &[String]) -> i32 {
                         println!("  Family-safe DNS ({}): {what}", d.name);
                     }
                 }
+            }
+            if let Some(on) = s.locked.as_ref().and_then(|l| l.guard_running) {
+                println!("  Guard: {}", if on { "running" } else { "not running" });
+            }
+            if s.managed_by.is_some() {
+                println!("An organization manages this computer.");
             }
             if !s.other_policies.is_empty() {
                 println!("Other policies are set for: {}.", s.other_policies.join(", "));

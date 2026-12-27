@@ -22,11 +22,16 @@ apps/desktop/
 │   │   ├── detect.rs       # browsers and accounts (read-only)
 │   │   ├── dns.rs          # family-safe DNS: the computer's part
 │   │   ├── update.rs       # the opt-in update check
+│   │   ├── guard.rs, guard_loop.rs, guard_windows.rs, guard_linux.rs   # the guard (bin/kairos-guard.rs)
+│   │   ├── managed.rs      # is this an organization's computer?
+│   │   ├── changelog.rs    # what each run changed
+│   │   ├── open.rs         # closing this person's browsers after locking in
 │   │   ├── cli.rs          # the command line
 │   │   └── gui.rs          # the window's commands (feature "gui")
 │   ├── packaging/          # polkit actions, package uninstall scripts, the Windows installer's hooks
 │   ├── tauri.conf.json, capabilities/, icons/
 │   └── Cargo.toml
+├── tests/system.js         # locks in and undoes for real, on a throwaway computer
 ├── latest.json             # the latest released version, read by the update check
 └── scripts/sync-packages.js
 ```
@@ -65,21 +70,26 @@ While it's there, the extension uses that password and no other (`withManaged` i
 
 Anyone using the computer can read the hash and try guesses against it, so Locker asks for at least 8 characters. After undo, Firefox keeps the password as an ordinary one.
 
-## The guard (Windows)
+## The guard
 
-Policy can't stop every way of running Chrome, Edge or Brave with extensions off: `--disable-extensions`, or `extensions.disabled` in a profile's own `Preferences`. Chromium has known about it since 2018 ([41383647](https://issues.chromium.org/issues/41383647), [40734037](https://issues.chromium.org/issues/40734037)). So Locker installs a small service, `KairosGuard` (`src/bin/kairos-guard.rs`), that closes a locked browser running without Kairos. It's on by default and an administrator can turn it off in Locker.
+Policy can't stop every way of running Chrome, Edge or Brave with extensions off: `--disable-extensions`, or `extensions.disabled` in a profile's own `Preferences`. Chromium has known about it since 2018 ([41383647](https://issues.chromium.org/issues/41383647), [40734037](https://issues.chromium.org/issues/40734037)). So Locker installs a small service (`src/bin/kairos-guard.rs`; `KairosGuard` on Windows, `kairos-guard.service` with systemd on Linux) that closes a locked browser running without Kairos. It's on by default and an administrator can turn it off in Locker.
 
 - **Knowing Kairos is there.** Managed storage names the guard's port. When its browser starts, Kairos sends one empty `POST http://127.0.0.1:47631/kairos`. This needs no extension permission. The guard accepts it only with Kairos's own `Origin`, which web pages can't choose (in Firefox, any extension's, since those IDs are random), and finds the browser process at the other end of the connection. The request carries nothing else, and Kairos sends it only when the policy names a port.
 - **Extensions certainly off** (command line or profile): a message, then the browser closes after 20 seconds.
 - **No check-in:** after 2 minutes a message, 5 minutes later the browser closes. A browser may need that long to reinstall Kairos.
 - **Only once Kairos has checked in** in that browser on this computer (`guard.json`) does the guard insist on it, so an older Kairos or a slow first install closes nothing. Browsers already open when the guard starts are left alone until they restart.
-- **Preloaded browsers** (Edge and Chrome can start at sign-in with no window, `--no-startup-window`) are left alone until someone opens them, which Windows reports as another start of the program from outside the browser.
-- **Asleep otherwise.** Windows reports process starts (event tracing, filtered to that one event); the guard wakes for a locked browser's and looks at the process list 3 seconds later. If tracing isn't available it looks every 15 seconds instead. It has no window, sends nothing and logs nothing.
-- **Hard to stop.** It runs as SYSTEM from `%ProgramFiles%\Kairos Guard`, so a standard account can't stop, change or delete it. It's a copy, so uninstalling Locker leaves it with the lock-in; undo removes it.
+- **Preloaded browsers** (Edge and Chrome can start at sign-in with no window, `--no-startup-window`) are left alone until someone opens them, which shows as another start of the program from outside the browser.
+- **Asleep otherwise.** The system reports program starts: event tracing on Windows, the kernel's process connector on Linux, each filtered to that one event. The guard looks at the browsers 3 seconds after one starts. If the system can't report starts, it looks every 15 seconds instead. It has no window, sends nothing and logs nothing.
+- **Hard to stop.** It runs as SYSTEM from `%ProgramFiles%\Kairos Guard`, or as root from `/usr/local/libexec/kairos-guard` with few capabilities and a read-only system, so a standard account can't stop, change or delete it. It's a copy, so uninstalling Locker leaves it with the lock-in; undo removes it.
 
-`src/guard.rs` decides (and has the tests); `src/guard_windows.rs` watches and acts.
+- **Closing:** Linux browsers are asked to quit, and stopped 5 seconds later if they haven't. A Windows service can't reach the person's windows, so the browser is ended there and offers to restore its pages next time. The message is a system message box on Windows and a desktop notification on Linux.
+- **It reads files the person controls** (a browser profile's `Preferences`) with administrator rights, so it only reads: plain files up to 64 MB, no links or pipes on Linux, no network shares on Windows.
 
-**Limits.** Browsers hold back extensions during their first-run setup pages, so leaving those open for 2 minutes brings the message. An unknown way of running without Kairos still gives about 7 minutes per start. A profile switched to run without extensions while its browser is open is noticed at the next start. A program written to imitate a browser's check-in could fool it. A renamed copy of a browser isn't watched. Safe Mode doesn't start it.
+`src/guard.rs` decides (and has the tests), `src/guard_loop.rs` waits, and `src/guard_windows.rs` and `src/guard_linux.rs` ask the system.
+
+**Measured idle (2026-12-26):** Windows 11: 1.3 to 1.6 MB of its own memory; Fedora 44: 1 MB; no processor time on either in 3 minutes.
+
+**Limits.** Browsers hold back extensions during their first-run setup pages, so leaving those open for 2 minutes brings the message. An unknown way of running without Kairos still gives about 7 minutes per start. A profile switched to run without extensions while its browser is open is noticed at the next start. A program written to imitate a browser's check-in could fool it. A renamed copy of a browser isn't watched. Windows' Safe Mode doesn't start it. Without systemd there's no guard on Linux, and Locker says so.
 
 ## State record and undo
 
@@ -92,9 +102,21 @@ Policy can't stop every way of running Chrome, Edge or Brave with extensions off
 - **Changing a setup** keeps the original previous values; entries the new selection drops are undone.
 - Firefox's `policies.json` gets its original text back when its content matches the backup again.
 
+## The change log
+
+`changes.log` beside the state record lists what each run changed, by the name of the setting or file, never its value. Only administrators can change it, the window shows it under **What Kairos Locker has changed**, and the oldest runs go once it passes 64 KB. Packages delete it with the folder when Locker is uninstalled after an undo.
+
+## Managed computers
+
+`src/managed.rs` looks for an organization: a Windows domain or an active device-management enrollment; on Linux an sssd or winbind domain, or a browser's cloud-management token. There Locker changes nothing: the window shows the exact settings to pass to the administrator, `apply` refuses, and `export` still works. Policies from another tool on an ordinary computer don't count; those are merged with as described below.
+
+## Closing browsers
+
+After locking in, the window offers to close the locked browsers this person has open (`src/open.rs`), as their own close button would. It never forces them, and says which are still open. Other people's browsers are left alone.
+
 ## Privilege model
 
-The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux (an AppImage passes its own file), `ShellExecuteExW` with `runas` on Windows. Nothing is setuid, and nothing stays running except the guard, on Windows, when it's on.
+The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux (an AppImage passes its own file), `ShellExecuteExW` with `runas` on Windows. Nothing is setuid, and nothing stays running except the guard, when it's on.
 
 The elevated copy is given only browser and protection names, the hash of Kairos's password and whether the guard is on, on its command line. It checks them against the policy data and works out every change itself, so nothing it is handed can make it write another key or file. The state record is checked against the same allow-list before undo, so an edited record can't either. Its result goes to `last-run.json` beside the state record, tagged with a run id, for the window or CLI that started it (Windows doesn't pass an elevated process's output back). `--root` (a test folder for the Linux file changes) is refused when running as administrator.
 
