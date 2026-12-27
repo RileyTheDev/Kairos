@@ -133,6 +133,14 @@ pub struct Selection {
     /// starting a new profile doesn't get rid of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    /// A copy of Kairos's settings (its own export, as compact JSON) for the
+    /// same place, so an erased Kairos comes back with them. None keeps the
+    /// one already set, "" takes it away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
+    /// Kairos may be made stricter than that copy, not looser.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settings_locked: bool,
     /// The guard service (guard.rs).
     #[serde(default)]
     pub guard: bool,
@@ -148,6 +156,31 @@ pub fn is_password_hash(s: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// The largest settings copy taken. An ordinary export is about 3 KB; full
+/// word and site lists come to some 60 KB.
+pub const MAX_SETTINGS: usize = 256 * 1024;
+
+/// Checks that a text is a Kairos settings export and makes it compact.
+/// Passwords and codes never go along: anyone on the computer can read it.
+/// The extension checks the rest itself, as for any imported file.
+pub fn clean_settings(text: &str) -> Result<String, String> {
+    const NOT: &str = "That isn't a Kairos settings file. In Kairos's settings, use General → Backup → Export.";
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    if text.len() > MAX_SETTINGS {
+        return Err("That settings file is too large.".into());
+    }
+    let mut v: Map<String, Value> = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| NOT)?;
+    if v.get("kairosSettings") != Some(&json!(1)) {
+        return Err(NOT.into());
+    }
+    for k in ["passwordHash", "recoveryHash", "commitUntil", "managedCopy"] {
+        v.shift_remove(k);
+    }
+    serde_json::to_string(&v).map_err(|e| e.to_string())
 }
 
 /// Kairos's ID in a browser: the extension's, from its install policy.
@@ -169,6 +202,11 @@ impl Selection {
         if let Some(p) = &self.password {
             v.extend(["--password-hash".into(), p.clone()]);
         }
+        // The copy itself goes in a file (ops::apply_elevated): it can be longer than a command line.
+        if self.settings.as_deref() == Some("") {
+            v.extend(["--settings".into(), "none".into()]);
+        }
+        v.extend(["--settings-lock".into(), if self.settings_locked { "on" } else { "off" }.into()]);
         v.extend(["--guard".into(), if self.guard { "on" } else { "off" }.into()]);
         v
     }
@@ -206,6 +244,8 @@ impl Selection {
                 .collect(),
             dns: self.dns.clone(),
             password: self.password.clone(),
+            settings: self.settings.as_deref().map(clean_settings).transpose()?,
+            settings_locked: self.settings_locked,
             guard: self.guard,
         })
     }
@@ -235,6 +275,12 @@ pub fn policies_for(browser: &str, selection: &Selection) -> Map<String, Value> 
     if let Some(hash) = &selection.password {
         managed.insert("passwordHash".into(), json!(hash));
     }
+    if let Some(copy) = selection.settings.as_ref().filter(|s| !s.is_empty()) {
+        managed.insert("settings".into(), json!(copy));
+        if selection.settings_locked {
+            managed.insert("settingsLocked".into(), json!(1));
+        }
+    }
     if selection.guard {
         managed.insert("guard".into(), json!(crate::guard::PORT));
     }
@@ -251,13 +297,13 @@ mod tests {
 
     #[test]
     fn selection_refuses_unknown_names() {
-        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None, password: None, guard: false };
+        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None, password: None, guard: false };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None, password: None, settings: None, settings_locked: false, guard: false };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec![], protections: vec![], dns: None, password: None, guard: false };
+        let s = Selection { browsers: vec![], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()), password: None, guard: false };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()), password: None, settings: None, settings_locked: false, guard: false };
         assert!(s.normalized().is_err());
     }
 
@@ -268,6 +314,8 @@ mod tests {
             protections: vec!["devtools".into(), "private".into()],
             dns: None,
             password: None,
+            settings: None,
+            settings_locked: false,
             guard: false,
         };
         let n = s.normalized().unwrap();
@@ -277,7 +325,7 @@ mod tests {
 
     #[test]
     fn brave_uses_the_chrome_web_store_and_disables_tor() {
-        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None, password: None, guard: false };
+        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None, password: None, settings: None, settings_locked: false, guard: false };
         let p = policies_for("brave", &all);
         assert!(p["ExtensionInstallForcelist"][0].as_str().unwrap().starts_with("jfgfnaajlfliffbgoonabobnpghkkknp;"));
         assert_eq!(p["TorDisabled"], Value::Bool(true));
@@ -297,5 +345,24 @@ mod tests {
             json!({ "extensions": { "gnejdmmphcmlonfchikkonagphnfhakl": { "passwordHash": good } } })
         );
         assert_eq!(policies_for("firefox", &s)["3rdparty"]["Extensions"]["kairos@rileyeldridge.com"]["passwordHash"], good.as_str());
+    }
+
+    #[test]
+    fn a_settings_copy_goes_beside_the_password() {
+        let hash = format!("pbkdf2$600000${}${}", "a".repeat(32), "b".repeat(64));
+        let file = format!("\u{feff}{{ \"kairosSettings\": 1, \"passwordHash\": \"{hash}\", \"recoveryHash\": \"x\", \"enabled\": true }}");
+        let s = Selection { browsers: vec!["edge".into(), "firefox".into()], password: Some(hash), settings: Some(file), settings_locked: true, ..Default::default() };
+        let s = s.normalized().unwrap();
+        // Compact, and without the password or the code.
+        assert_eq!(s.settings.as_deref(), Some(r#"{"kairosSettings":1,"enabled":true}"#));
+        assert_eq!(s.normalized().unwrap(), s);
+        let ff = &policies_for("firefox", &s)["3rdparty"]["Extensions"]["kairos@rileyeldridge.com"];
+        assert_eq!(ff["settings"], r#"{"kairosSettings":1,"enabled":true}"#);
+        assert_eq!(ff["settingsLocked"], 1);
+        for bad in ["[]", "{}", "nonsense", r#"{"kairosSettings":2}"#, &" ".repeat(MAX_SETTINGS + 1)] {
+            assert!(Selection { settings: Some(bad.into()), ..s.clone() }.normalized().is_err());
+        }
+        let none = Selection { settings: Some(String::new()), ..s }.normalized().unwrap();
+        assert!(policies_for("firefox", &none)["3rdparty"]["Extensions"]["kairos@rileyeldridge.com"].get("settings").is_none());
     }
 }

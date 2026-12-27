@@ -197,17 +197,8 @@
         next = U.setOverride(next, site, 'timeLimit', 'goalMinutes', step ? goal : U.DEFAULT_TIME_LIMIT.goalMinutes);
         return U.setOverride(next, site, 'timeLimit', 'stepFrom', step ? U.localDateKey(now) : null);
       }
-      case 'import': {
-        const imported = U.normalizeSettings(change.settings);
-        imported.customPresets = Object.fromEntries(
-          Object.entries(imported.customPresets || {}).map(([id, p]) => [id, U.sanitizePreset(p)]));
-        imported.passwordHash = s.passwordHash;
-        imported.recoveryHash = s.recoveryHash; // never from a file
-        imported.commitUntil = s.commitUntil; // a file can't start, end or change a commitment
-        imported.onboardingComplete = true;
-        imported.tourComplete = true;
-        return imported;
-      }
+      case 'import':
+        return U.importSettings(s, change.settings);
       case 'reset':
         return U.normalizeSettings({});
       case 'resetTime':
@@ -257,7 +248,7 @@
   /** What Kairos Locker left in managed storage; {} when there's nothing there. */
   async function readManaged(api = globalThis.browser) {
     try {
-      return (await api.storage.managed.get(['passwordHash', 'guard'])) || {};
+      return (await api.storage.managed.get(['passwordHash', 'guard', 'settings', 'settingsLocked'])) || {};
     } catch {
       return {}; // Firefox rejects when no policy names this extension
     }

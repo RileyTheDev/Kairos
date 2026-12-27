@@ -67,6 +67,15 @@ export async function commit(change, message = 'Saved') {
         return false;
       }
     }
+    // The administrator's copy is the least Kairos may do. (After a reset it's put back.)
+    if (change.type !== 'reset') {
+      const reasons = U.belowManaged(U.normalizeSettings(after), state.managed, now);
+      if (reasons.length) {
+        toast(`Kept by this computer’s administrator: not ${reasons[0]}.`);
+        onRefused();
+        return false;
+      }
+    }
     // Today's time lives in the time store, which only the background writes.
     if (change.type === 'resetTime') {
       const r = await browser.runtime.sendMessage({ type: 'resetTime', siteId: change.site }).catch(() => null);

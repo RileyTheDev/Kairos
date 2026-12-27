@@ -66,9 +66,19 @@ The window asks for a password for Kairos in the locked browsers and hashes it w
 | Chrome, Edge, Brave | `3rdparty\extensions\<id>\policy` → `passwordHash` | `3rdparty` → `extensions` → `<id>` in `kairos.json` |
 | Firefox | `3rdparty\Extensions\<id>` → `passwordHash` | `3rdparty` → `Extensions` → `<id>` in `policies.json`, beside other extensions' |
 
-While it's there, the extension uses that password and no other (`withManaged` in `packages/core/core.js`). A Kairos whose data was erased, or one in a new profile, starts set up, locked and on instead of at the welcome page. Changing the password, recovery codes and the 24-hour reset are off; an administrator changes the password in Locker. Other settings aren't kept, so an erased Kairos comes back with Default ones.
+While it's there, the extension uses that password and no other (`withManaged` in `packages/core/core.js`). A Kairos whose data was erased, or one in a new profile, starts set up, locked and on instead of at the welcome page. Changing the password, recovery codes and the 24-hour reset are off; an administrator changes the password in Locker.
 
 Anyone using the computer can read the hash and try guesses against it, so Locker asks for at least 8 characters. After undo, Firefox keeps the password as an ordinary one.
+
+## A copy of Kairos's settings
+
+Without one, an erased Kairos comes back locked and on, but with Default settings. Locker can keep a copy beside the password: `settings`, a settings export as one JSON text, so every browser and system stores it the same way. The person makes it in Kairos (General → Backup → Export) and chooses the file in Locker, which checks that it's an export of at most 256 KB, takes out any password, recovery code or commitment, and hands it to the administrator step in a temporary file (it can be longer than a command line).
+
+`withManaged` uses the copy once: in a Kairos that has never used it (new or erased) and again when it changes (`managedCopy` in the settings remembers which one was used). It's applied like an imported file, with protection always on. After that Kairos's own settings count, and changes made there aren't added to the copy.
+
+**Never allow less than this copy** also sets `settingsLocked`. Then every change is compared with the copy (`loosenings`, as for a commitment) and refused if it allows more, even with Kairos's password, and Kairos checks its stored settings each time it starts, so replacing its files with looser ones doesn't last. It's off by default, since every loosening then takes the administrator.
+
+**Limits.** Anyone using the computer can read the copy, including blocked sites and the person's own words; Locker says so. The time already used today isn't in it, so erasing Kairos's data still gives today's time back. A site someone added needs the browser's permission again in a new profile. Unlocked, replacing Kairos's files with looser settings from another computer still works.
 
 ## The guard
 
@@ -89,7 +99,7 @@ Policy can't stop every way of running Chrome, Edge or Brave with extensions off
 
 **Measured idle (2026-12-26):** Windows 11: 1.3 to 1.6 MB of its own memory; Fedora 44: 1 MB; no processor time on either in 3 minutes.
 
-**Limits.** Browsers hold back extensions during their first-run setup pages, so leaving those open for 2 minutes brings the message. An unknown way of running without Kairos still gives about 7 minutes per start. A profile switched to run without extensions while its browser is open is noticed at the next start. A program written to imitate a browser's check-in could fool it. A renamed copy of a browser isn't watched. Windows' Safe Mode doesn't start it. Without systemd there's no guard on Linux, and Locker says so.
+**Limits.** Browsers hold back extensions during their first-run setup pages, so leaving those open for 2 minutes brings the message. An unknown way of running without Kairos still gives about 7 minutes per start. A profile switched to run without extensions while its browser is open is noticed at the next start. A program written to imitate a browser's check-in could fool it. A renamed copy of a browser isn't watched. Windows' Safe Mode with Networking starts it too (`SafeBoot\Network`); plain Safe Mode doesn't, and has no network. Without systemd there's no guard on Linux, and Locker says so.
 
 ## State record and undo
 

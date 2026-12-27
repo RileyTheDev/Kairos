@@ -542,3 +542,59 @@ test('importing settings never brings a recovery code or replaces the password',
 test('wrong tries: free for 5, then 30 s doubling to 15 minutes', () => {
   assert.deepEqual([0, 4, 5, 6, 7, 9, 10, 50].map(U.failWaitMs), [0, 0, 30000, 60000, 120000, 480000, 900000, 900000]);
 });
+
+// ── The administrator's copy of the settings ───────────────
+
+const ADMIN_HASH = `pbkdf2$600000$${'a'.repeat(32)}$${'b'.repeat(64)}`;
+const exported = (extra = {}) => JSON.stringify({ kairosSettings: 1, ...U.normalizeSettings({ enabled: true, ...extra }), passwordHash: undefined });
+const strict = { siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 30, lockBehavior: 'hard' } } }, contentFilter: { blockedDomains: ['example.com'] } };
+const limit = s => U.getEffectiveConfig(s, 'youtube').timeLimit;
+
+test('an erased Kairos starts from the administrator’s copy of the settings', () => {
+  const managed = { passwordHash: ADMIN_HASH, settings: exported({ ...strict, enabled: false }) };
+  const s = U.withManaged(U.normalizeSettings({}), managed);
+  assert.equal(s.passwordHash, ADMIN_HASH);
+  assert.equal(s.onboardingComplete && s.enabled, true); // on, whatever the copy says
+  assert.equal(limit(s).dailyMinutes, 30);
+  assert.deepEqual(s.contentFilter.blockedDomains, ['example.com']);
+  assert.deepEqual(U.withManaged(s, managed), s); // settled
+});
+
+test('the copy is used once: later changes stay until the administrator changes it', () => {
+  const managed = { passwordHash: ADMIN_HASH, settings: exported(strict) };
+  let s = U.withManaged(onboarded(), managed);
+  assert.equal(limit(s).dailyMinutes, 30);
+  s = U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 60);
+  assert.equal(limit(U.withManaged(s, managed)).dailyMinutes, 60);
+  const changed = { ...managed, settings: exported({ siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 10 } } } }) };
+  assert.equal(limit(U.withManaged(s, changed)).dailyMinutes, 10);
+  assert.equal(U.withManaged(s, { passwordHash: ADMIN_HASH }).managedCopy, null);
+  // An import keeps the mark, so the copy doesn't come back by itself.
+  assert.equal(U.applyChange(s, { type: 'import', settings: U.normalizeSettings({}) }).managedCopy, s.managedCopy);
+});
+
+test('a locked copy is the least Kairos may do', () => {
+  const managed = { passwordHash: ADMIN_HASH, settings: exported(strict), settingsLocked: 1 };
+  const s = U.withManaged(onboarded(), managed);
+  assert.deepEqual(U.belowManaged(s, managed), []);
+  const stricter = U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 20);
+  assert.equal(limit(U.withManaged(stricter, managed)).dailyMinutes, 20);
+  // Loosened by replacing Kairos's files, with the right mark: put back.
+  for (const looser of [U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 90), { ...s, enabled: false }, U.normalizeSettings({ onboardingComplete: true, managedCopy: s.managedCopy })]) {
+    assert.ok(U.belowManaged(looser, managed).length);
+    const back = U.withManaged(looser, managed);
+    assert.equal(back.enabled, true);
+    assert.equal(limit(back).dailyMinutes, 30);
+  }
+  assert.deepEqual(U.belowManaged({ ...s, enabled: false }, { ...managed, settingsLocked: 0 }), []);
+});
+
+test('a copy that can’t be read, or comes without a password, is ignored', () => {
+  const fresh = U.normalizeSettings({});
+  for (const settings of ['', 'nonsense', '{}', '[1]', '{"kairosSettings":1,"customSites":3}', 7]) {
+    const s = U.withManaged(fresh, { passwordHash: ADMIN_HASH, settings, settingsLocked: 1 });
+    assert.equal(s.managedCopy, null);
+    assert.equal(s.enabled, true);
+  }
+  assert.equal(U.withManaged(fresh, { settings: exported(strict) }).onboardingComplete, false);
+});

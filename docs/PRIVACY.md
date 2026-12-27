@@ -34,7 +34,7 @@ Kairos Locker itself makes one network request, and only if you turn on **Check 
 
 Kairos Locker also installs **the guard**, a small service that closes a locked browser if it runs without Kairos (on by default; an administrator can turn it off). To do that it checks which locked browsers are running, how they were started, and whether a browser profile is set to run without extensions. It saves only the names of the browsers where Kairos has worked before (such as "chrome"). It doesn't see the sites anyone opens, keeps no record of what anyone does, and sends nothing.
 
-If you set Kairos's password in Kairos Locker, a scrambled form of it (a salted hash, not the password) is kept in your browsers' policies and in Kairos Locker's own record on this computer. Everyone who uses the computer can read that scrambled form, so choose a password that's hard to guess. It's sent nowhere.
+If you set Kairos's password in Kairos Locker, a scrambled form of it (a salted hash, not the password) is kept in your browsers' policies and in Kairos Locker's own record on this computer. Everyone who uses the computer can read that scrambled form, so choose a password that's hard to guess. If you also choose to keep a copy of Kairos's settings there, everyone who uses the computer can read that too, including the sites you block and your own words. Neither is sent anywhere.
 
 ## Contact
 

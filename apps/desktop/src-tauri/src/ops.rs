@@ -229,6 +229,15 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
     if selection.password.is_none() {
         selection.password = old.as_ref().and_then(|o| o.selection.password.clone());
     }
+    // The same for the settings copy, which needs a password beside it.
+    if selection.settings.is_none() {
+        selection.settings = old.as_ref().and_then(|o| o.selection.settings.clone());
+    }
+    selection.settings = selection.settings.filter(|s| !s.is_empty());
+    selection.settings_locked &= selection.settings.is_some();
+    if selection.settings.is_some() && selection.password.is_none() {
+        return Err("Keeping Kairos's settings needs a password for Kairos.".into());
+    }
     // The record is saved before anything changes (with any entries this
     // change drops, until they're undone), so a failure part-way can be undone.
     let pending = |new: &State| {
@@ -418,6 +427,27 @@ pub fn elevated(ctx: &Ctx, args: Vec<String>, direct: impl FnOnce() -> Result<Re
     }
 }
 
+/// Applies, asking for the administrator password if needed. A new settings
+/// copy goes to the administrator step in a temporary file.
+pub fn apply_elevated(ctx: &Ctx, selection: &Selection) -> Result<Report> {
+    let mut args = vec!["apply".to_string()];
+    args.extend(selection.args());
+    let mut file = None;
+    if let Some(copy) = selection.settings.as_ref().filter(|s| !s.is_empty()) {
+        if !crate::elevate::is_admin() && !ctx.is_test_root() {
+            let path = std::env::temp_dir().join(format!("kairos-settings-{}.json", new_run_id()));
+            fsutil::write_new(&path, copy.as_bytes())?;
+            args.extend(["--settings".into(), path.to_string_lossy().into_owned()]);
+            file = Some(path);
+        }
+    }
+    let r = elevated(ctx, args, || apply(ctx, selection));
+    if let Some(path) = file {
+        let _ = std::fs::remove_file(path);
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,7 +466,7 @@ mod tests {
         assert!(s.locked.is_none());
         assert_eq!(s.other_policies, ["Chrome"]);
 
-        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None, guard: false };
+        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false };
         apply(&ctx, &sel).unwrap();
         let s = status(&ctx).unwrap();
         assert!(s.other_policies.is_empty(), "{:?}", s.other_policies);
@@ -445,5 +475,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "{}");
         assert!(status(&ctx).unwrap().locked.is_none());
         assert!(remove(&ctx).is_err());
+    }
+
+    #[test]
+    fn a_settings_copy_stays_until_it_is_taken_away() {
+        if crate::elevate::is_admin() || os() != "linux" {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("kairos-locker-ops-{}", new_run_id()));
+        let ctx = Ctx { root: root.clone() };
+        let copy = || {
+            let text = std::fs::read_to_string(root.join("etc/opt/chrome/policies/managed/kairos.json")).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            v["3rdparty"]["extensions"]["jfgfnaajlfliffbgoonabobnpghkkknp"].clone()
+        };
+        let base = Selection { browsers: vec!["chrome".into()], ..Default::default() };
+        let settings = Some(r#"{"kairosSettings":1}"#.to_string());
+        assert!(apply(&ctx, &Selection { settings: settings.clone(), ..base.clone() }).is_err(), "needs a password");
+        let hash = format!("pbkdf2$600000${}${}", "a".repeat(32), "b".repeat(64));
+        apply(&ctx, &Selection { password: Some(hash), settings, settings_locked: true, ..base.clone() }).unwrap();
+        assert_eq!((copy()["settings"].as_str(), copy()["settingsLocked"].as_i64()), (Some(r#"{"kairosSettings":1}"#), Some(1)));
+        apply(&ctx, &base).unwrap();
+        assert_eq!((copy()["settings"].is_string(), copy()["settingsLocked"].is_null()), (true, true));
+        apply(&ctx, &Selection { settings: Some(String::new()), ..base }).unwrap();
+        assert!(copy()["settings"].is_null() && copy()["passwordHash"].is_string());
+        remove(&ctx).unwrap();
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -325,6 +325,8 @@ mod tests {
             protections: protections.iter().map(|s| s.to_string()).collect(),
             dns: None,
             password: None,
+            settings: None,
+            settings_locked: false,
             guard: false,
         }
         .normalized()

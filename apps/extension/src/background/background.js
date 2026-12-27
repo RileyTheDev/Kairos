@@ -124,15 +124,14 @@ async function migrateIfNeeded() {
   }
 }
 
-/** Puts the administrator's password (Kairos Locker's) in place, if there is one. */
+/** Puts the administrator's password and settings (Kairos Locker's) in place, if there are any. */
 async function syncManaged() {
   const managed = await U.readManaged(browser);
   if (!U.managedPassword(managed)) return;
   const saved = (await browser.storage.local.get(STORAGE_KEYS.SETTINGS))[STORAGE_KEYS.SETTINGS];
   const settings = U.normalizeSettings(saved);
   const next = U.withManaged(settings, managed);
-  const same = ['passwordHash', 'recoveryHash', 'onboardingComplete', 'enabled'].every(k => next[k] === settings[k]);
-  if (!saved || !same) await saveSettings(next);
+  if (JSON.stringify(next) !== JSON.stringify(settings)) await saveSettings(next);
   // A reset without the password would only bring this password back.
   await browser.storage.local.remove(STORAGE_KEYS.RESET);
 }

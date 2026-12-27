@@ -90,7 +90,7 @@ export default {
     check: 'To check, open chrome://policy, edge://policy, brave://policy or about:policies.',
     next: 'Next steps',
     steps: [
-      'Open Kairos’s settings in each browser with the password you chose, and set them up the way you want.',
+      'Open Kairos’s settings with the password you chose, and set them up the way you want. Then export them there (General → Backup), and add the file here under Change protections, so erasing Kairos’s data can’t undo your work.',
       'Give the administrator password to someone else to keep.',
       'For every device at home, also filter at your router:',
     ],
@@ -141,6 +141,28 @@ export default {
     mismatch: 'The two passwords don’t match.',
     review: 'The new password, in every browser above',
     reviewKept: 'The password already set, unchanged',
+  },
+
+  settings: {
+    title: 'Kairos’s settings',
+    note: 'Without a copy of Kairos’s settings, someone who erases its data, or starts a new browser profile, puts them back to Default (your password stays). With one, Kairos comes back the way you set it up.',
+    how: 'Set Kairos up in one browser, then use its settings → General → Backup → Export, and choose that file here. It’s used right away in every browser you lock. Anyone using this computer can read it, including blocked sites and your own words, but not the password. After changing Kairos later, choose a new file.',
+    none: 'No copy is kept.',
+    choose: 'Choose the settings file…',
+    replace: 'Choose another file…',
+    chosen: name => `Ready: ${name}`,
+    ready: 'The new copy is ready.',
+    kept: 'A copy is kept.',
+    stop: 'Don’t keep a copy',
+    stopped: 'The copy will be removed. Kairos’s settings in each browser stay as they are.',
+    lock: 'Never allow less than this copy',
+    lockNote: 'Kairos’s password can then make Kairos stricter, but loosening anything takes the administrator password and a new file here. It also stops someone putting looser settings in Kairos’s files.',
+    review: 'The new copy replaces the settings in every browser above',
+    reviewKept: 'A copy is kept in case Kairos’s data is erased',
+    reviewLocked: 'Nothing looser than the copy is allowed',
+    statusNone: 'Erasing Kairos’s data would put them back to Default. Choose Change protections to keep a copy.',
+    notKept: 'Not kept',
+    on: 'Kept',
   },
 
   guard: {

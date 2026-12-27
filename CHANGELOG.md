@@ -14,6 +14,7 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 ### Added
 
 - **A password set by the computer's administrator**, with Kairos Locker: Kairos starts locked and on, even in a new browser profile or after its data is erased. It's changed in Kairos Locker, and recovery codes and the 24-hour reset are off while it's set.
+- **Settings kept by the administrator**, with Kairos Locker: a Kairos whose data was erased comes back with the settings Kairos Locker has a copy of. The administrator can also make that copy the least Kairos may do.
 - **Works with Kairos Locker's guard**: when the administrator turned it on, Kairos tells it, inside the computer only, that it's running. No new permission.
 - **Lock Kairos in** (General → Security): makes a file that installs Kairos through your browsers' policies so it can't be removed or turned off, for Chrome, Edge, Brave and Firefox: a `.reg` file (and an undo file) for Windows, a configuration profile for macOS, or a script for Linux (`--undo` reverses it). Choose the browsers and whether to also turn off private windows, guest windows and new profiles, Firefox's Troubleshoot Mode, and developer tools. The file is made on your computer and sent nowhere. Applying it needs the computer's administrator password.
 - When Kairos was installed by an administrator's policy, General → Security and **Can't get in?** say it's locked in on this browser.

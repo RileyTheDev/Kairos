@@ -312,7 +312,7 @@ mod tests {
     use super::*;
 
     fn all() -> Selection {
-        Selection { browsers: lockin::browser_ids(), protections: lockin::protection_ids(), dns: None, password: None, guard: false }
+        Selection { browsers: lockin::browser_ids(), protections: lockin::protection_ids(), dns: None, password: None, settings: None, settings_locked: false, guard: false }
             .normalized()
             .unwrap()
     }
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn chromium_folders_only_when_chromium_is_installed() {
-        let sel = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: None, password: None, guard: false }.normalized().unwrap();
+        let sel = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false }.normalized().unwrap();
         let without = linux(&sel, &|_| false, None);
         assert_eq!(without.len(), 1);
         assert_eq!(without[0].path(), "/etc/opt/chrome/policies/managed/kairos.json");
@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn firefox_settings_are_a_subkey_on_windows() {
-        let sel = Selection { browsers: vec!["firefox".into()], protections: vec![], dns: None, password: None, guard: false }.normalized().unwrap();
+        let sel = Selection { browsers: vec!["firefox".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false }.normalized().unwrap();
         let w = windows(&sel);
         assert!(w.iter().all(|c| c.key().ends_with("\\ExtensionSettings\\kairos@rileyeldridge.com")));
         assert!(w.contains(&RegChange::Value {

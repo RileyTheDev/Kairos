@@ -75,6 +75,12 @@ fn details(selection: Selection) -> Result<String, String> {
     })
 }
 
+/// Checks a settings file chosen in the window, before it's used.
+#[tauri::command]
+fn check_settings(text: String) -> Result<String, String> {
+    lockin::clean_settings(&text)
+}
+
 /// Why an apply or undo didn't happen. `cancelled`: the administrator
 /// password wasn't given (or was refused), so nothing changed.
 #[derive(Serialize)]
@@ -93,10 +99,7 @@ impl From<String> for Failure {
 async fn apply(selection: Selection) -> Result<Report, Failure> {
     tauri::async_runtime::spawn_blocking(move || {
         let sel = selection.normalized()?;
-        let ctx = Ctx::system();
-        let mut args = vec!["apply".to_string()];
-        args.extend(sel.args());
-        ops::elevated(&ctx, args, || ops::apply(&ctx, &sel))
+        ops::apply_elevated(&Ctx::system(), &sel)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -175,7 +178,7 @@ fn quit(app: tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![overview, details, apply, remove, open_browsers, close_browsers, set_update_check, check_update, open_link, quit])
+        .invoke_handler(tauri::generate_handler![overview, details, check_settings, apply, remove, open_browsers, close_browsers, set_update_check, check_update, open_link, quit])
         .run(tauri::generate_context!())
         .expect("Kairos Locker's window couldn't start");
 }

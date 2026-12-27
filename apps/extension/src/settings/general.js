@@ -69,9 +69,13 @@ export function renderGeneral() {
   $('recovery-remove').hidden = !settings.recoveryHash;
   const managed = passwordManaged();
   $('password-managed').hidden = !managed;
+  $('settings-managed').hidden = !managed || !settings.managedCopy;
+  $('settings-managed').textContent = U.settingsLocked(state.managed)
+    ? 'Kairos Locker keeps a copy of these settings. Here you can make Kairos stricter than that copy, but not looser.'
+    : 'Kairos Locker keeps a copy of these settings, used if Kairos’s data is erased. Changes you make here aren’t added to it.';
   $('recovery-row').hidden = managed;
   $('password-form').hidden = managed;
-  $('reset-note').textContent = `Erase all settings, presets and usage data${managed ? '. The password stays.' : ' and your password.'}`;
+  $('reset-note').textContent = `Erase all settings, presets and usage data${managed && settings.managedCopy ? '. The password stays, and settings go back to Kairos Locker’s copy.' : managed ? '. The password stays.' : ' and your password.'}`;
   renderLockinStatus();
 
   renderWords();
@@ -240,6 +244,7 @@ $('export-settings-btn').addEventListener('click', () => {
   const data = U.clone(state.settings);
   delete data.passwordHash;
   delete data.recoveryHash;
+  delete data.managedCopy;
   download('kairos-settings.json', { kairosSettings: 1, ...data });
 });
 

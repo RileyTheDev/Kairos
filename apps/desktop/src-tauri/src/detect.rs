@@ -71,9 +71,6 @@ pub fn browsers() -> Vec<Found> {
             covered_by: covered.map(str::to_string),
             note: if covered.is_some() { None } else { Some(NOT_COVERED.into()) },
         };
-        if covered.is_some() && snap && *name == "Chromium" {
-            f.note = Some("The Chromium Snap may not read policy files. Check chrome://policy after restarting it.".into());
-        }
         if covered.is_some() && in_home {
             f.note = Some("This copy is in a home folder. Policies still apply, but anyone can download another copy: consider removing it.".into());
         }

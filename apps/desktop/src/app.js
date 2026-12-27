@@ -19,6 +19,8 @@ const ui = {
   password: '', // Kairos's new password, until it's hashed on Continue
   passwordAgain: '',
   passwordHash: null, // null keeps the one already set
+  settings: null, // a new copy of Kairos's settings; null keeps the one already set, '' takes it away
+  settingsLocked: false, // Kairos may not be looser than the copy
   guard: true, // on by default (owner's decision)
   devtools: null, // true, false, or null until chosen (no default, owner's decision)
   report: null,
@@ -141,6 +143,61 @@ function passwordSection(update) {
   ]));
 }
 
+// ── A copy of Kairos's settings, kept with the password ──
+
+const settingsSet = () => Boolean(ui.overview.status?.locked?.selection.settings);
+const settingsKept = () => (ui.settings === null ? settingsSet() : ui.settings !== '');
+
+function settingsSection() {
+  const state = el('p', { class: 'small', role: 'status' });
+  const lock = el('input', {
+    type: 'checkbox', id: 'settings-lock', checked: ui.settingsLocked,
+    onchange: () => { ui.settingsLocked = lock.checked; },
+  });
+  const lockRow = el('div', { class: 'row' }, [lock, el('div', { class: 'row-main' }, [
+    el('label', { for: 'settings-lock' }, S.settings.lock),
+    el('span', { class: 'muted small block' }, S.settings.lockNote),
+  ])]);
+  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
+    const chosen = file.files[0];
+    file.value = '';
+    if (!chosen) return;
+    try {
+      ui.settings = await invoke('check_settings', { text: chosen.size > 1e6 ? 'x' : await chosen.text() });
+      paint(S.settings.chosen(chosen.name));
+    } catch (err) {
+      paint();
+      state.className = 'small error';
+      state.textContent = err?.message ?? String(err);
+    }
+  } });
+  const choose = button('', () => file.click());
+  const stop = button(S.settings.stop, () => {
+    // Nothing set yet: just forget the file. Otherwise the copy goes when this is applied.
+    ui.settings = settingsSet() ? '' : null;
+    ui.settingsLocked = lock.checked = false;
+    paint();
+  });
+  const paint = (message) => {
+    const kept = settingsKept();
+    state.className = 'small';
+    state.textContent = message ?? (ui.settings ? S.settings.ready : kept ? S.settings.kept : ui.settings === '' ? S.settings.stopped : S.settings.none);
+    choose.textContent = kept ? S.settings.replace : S.settings.choose;
+    stop.hidden = !kept;
+    lockRow.hidden = !kept;
+  };
+  paint();
+  return el('div', { class: 'rows' }, [
+    el('div', { class: 'row column' }, [
+      el('p', { class: 'muted small' }, S.settings.note),
+      el('p', { class: 'muted small' }, S.settings.how),
+      state, file,
+      el('div', { class: 'choices' }, [choose, stop]),
+    ]),
+    lockRow,
+  ]);
+}
+
 // ── The guard ────────────────────────────────────────────
 
 function guardSection() {
@@ -222,7 +279,7 @@ function listText(items) {
 function selection() {
   const protections = [...ui.protections].filter(p => p !== 'devtools');
   if (ui.devtools) protections.push('devtools');
-  return { browsers: [...ui.browsers], protections, dns: ui.dns, password: ui.passwordHash, guard: ui.guard && ui.overview.guardAvailable };
+  return { browsers: [...ui.browsers], protections, dns: ui.dns, password: ui.passwordHash, settings: ui.settings, settings_locked: ui.settingsLocked && settingsKept(), guard: ui.guard && ui.overview.guardAvailable };
 }
 
 /** Protections that apply to the chosen browsers. */
@@ -241,6 +298,7 @@ async function load() {
     ui.devtools = locked.selection.protections.includes('devtools');
     ui.dns = locked.selection.dns ?? null;
     // A setup from before the guard existed gets the default.
+    ui.settingsLocked = Boolean(locked.selection.settings_locked);
     ui.guard = locked.selection.guard || !locked.selection.password;
   } else {
     ui.browsers = found;
@@ -399,6 +457,8 @@ const screens = {
       el('ul', { class: 'rows' }, rows),
       el('h2', {}, S.password.title),
       passwordSection(update),
+      el('h2', {}, S.settings.title),
+      settingsSection(),
       ...guardSection(),
       el('h2', {}, S.dns.title),
       dnsSection(),
@@ -422,6 +482,15 @@ const screens = {
       groups.push(el('li', {}, [
         el('strong', {}, S.password.title),
         el('ul', { class: 'checks' }, el('li', {}, sel.password ? S.password.review : S.password.reviewKept)),
+      ]));
+    }
+    if (settingsKept()) {
+      groups.push(el('li', {}, [
+        el('strong', {}, S.settings.title),
+        el('ul', { class: 'checks' }, [
+          el('li', {}, sel.settings ? S.settings.review : S.settings.reviewKept),
+          sel.settings_locked ? el('li', {}, S.settings.reviewLocked) : null,
+        ]),
       ]));
     }
     if (sel.guard) {
@@ -496,6 +565,12 @@ const screens = {
           el('span', { class: 'muted small block' }, (l.dns.computer ? S.dns.reviewComputer : S.dns.reviewBrowsers)(l.dns.name)),
         ]),
         el('span', { class: l.dns.changed.length ? 'tag accent' : 'tag' }, l.dns.changed.length ? S.status.changed : S.dns.on),
+      ]) : []).concat(l.selection.password ? el('li', { class: 'row' }, [
+        el('span', { class: 'row-main' }, [
+          el('span', {}, S.settings.title),
+          el('span', { class: 'muted small block' }, !l.selection.settings ? S.settings.statusNone : l.selection.settings_locked ? S.settings.reviewLocked : S.settings.reviewKept),
+        ]),
+        el('span', { class: 'tag' }, !l.selection.settings ? S.settings.notKept : l.selection.settings_locked ? S.status.locked : S.settings.on),
       ]) : []).concat(l.selection.guard ? el('li', { class: 'row' }, [
         el('span', { class: 'row-main' }, [el('span', {}, S.guard.title), el('span', { class: 'muted small block' }, S.guard.review)]),
         el('span', { class: l.guardRunning === false ? 'tag accent' : 'tag' }, l.guardRunning === false ? S.guard.stopped : S.dns.on),
@@ -666,6 +741,7 @@ async function demoInvoke(cmd) {
       updateCheck: false,
     };
   }
+  if (cmd === 'check_settings') return '{}';
   if (cmd === 'check_update') return '0.2.0';
   if (cmd === 'open_browsers') return ['chrome', 'firefox'];
   if (cmd === 'close_browsers') { await new Promise(r => setTimeout(r, 800)); return ['firefox']; }

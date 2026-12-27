@@ -33,6 +33,12 @@ SELECTION:
   --password-hash HASH                   Kairos's password in these browsers, as
                                          the hash the window makes. Left out, the
                                          one already set stays.
+  --settings FILE|none                   Keep a copy of Kairos's settings, from its
+                                         own export (General, Backup), so erasing
+                                         Kairos's data brings them back. Left out,
+                                         the copy already set stays.
+  --settings-lock on|off                 On: Kairos can be made stricter than that
+                                         copy, but not looser. Off unless turned on.
   --guard on|off                         A small service that closes a
                                          locked browser running without Kairos.
                                          On unless turned off.
@@ -50,6 +56,8 @@ struct Args {
     protections: Option<Vec<String>>,
     dns: Option<String>,
     password_hash: Option<String>,
+    settings: Option<String>,
+    settings_lock: bool,
     guard: Option<bool>,
     os: Option<String>,
     format: Option<String>,
@@ -75,6 +83,8 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
         protections: None,
         dns: None,
         password_hash: None,
+        settings: None,
+        settings_lock: false,
         guard: None,
         os: None,
         format: None,
@@ -99,6 +109,17 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
             "--protections" => a.protections = Some(list(&value()?)),
             "--dns" => a.dns = Some(value()?),
             "--password-hash" => a.password_hash = Some(value()?),
+            "--settings" => {
+                let v = value()?;
+                a.settings = Some(if v == "none" { String::new() } else { crate::fsutil::read_small(&PathBuf::from(v), lockin::MAX_SETTINGS)? });
+            }
+            "--settings-lock" => {
+                a.settings_lock = match value()?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    other => return Err(format!("--settings-lock is on or off, not {other}.")),
+                }
+            }
             "--guard" => {
                 a.guard = Some(match value()?.as_str() {
                     "on" => true,
@@ -148,7 +169,7 @@ fn selection(a: &Args) -> std::result::Result<Selection, String> {
                 .collect()
         }
     };
-    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), guard: a.guard.unwrap_or(crate::guard::available()) }.normalized()
+    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), settings: a.settings.clone(), settings_locked: a.settings_lock, guard: a.guard.unwrap_or(crate::guard::available()) }.normalized()
 }
 
 fn print_json(v: &impl serde::Serialize) {
@@ -323,11 +344,10 @@ pub fn run(argv: &[String]) -> i32 {
                 }
                 return r.map(|_| ());
             }
-            let mut args = vec![a.cmd.clone()];
-            if let Some(s) = &sel {
-                args.extend(s.args());
-            }
-            let r = ops::elevated(&ctx, args, direct)?;
+            let r = match &sel {
+                Some(s) => ops::apply_elevated(&ctx, s)?,
+                None => ops::elevated(&ctx, vec![a.cmd.clone()], direct)?,
+            };
             let done = if apply {
                 "Kairos is locked in. Restart your browsers, then check chrome://policy, edge://policy, brave://policy or about:policies."
             } else {

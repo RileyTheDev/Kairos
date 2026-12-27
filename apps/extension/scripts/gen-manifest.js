@@ -69,6 +69,8 @@ if (argv[argv.indexOf('--target') + 1] === 'chrome' && argv.includes('--target')
     properties: {
       passwordHash: { type: 'string', title: 'Password hash, written by Kairos Locker' },
       guard: { type: 'integer', title: 'Port of Kairos Locker\'s guard on this computer' },
+      settings: { type: 'string', title: 'A Kairos settings export, kept by Kairos Locker' },
+      settingsLocked: { type: 'integer', title: '1: settings may not be looser than that copy' },
     },
   }, null, 2) + '\n');
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(target, null, 2) + '\n');

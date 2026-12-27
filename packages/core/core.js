@@ -79,16 +79,70 @@
   }
 
   /**
+   * The administrator's copy of the settings (a settings export, as text, that
+   * Kairos Locker keeps beside the password), or null. Protection is always on
+   * in it.
+   */
+  function managedSettings(managed) {
+    if (!managedPassword(managed) || typeof managed.settings !== 'string' || !managed.settings) return null;
+    try {
+      return { ...importSettings(normalizeSettings({}), readSettingsBackup(JSON.parse(managed.settings))), enabled: true };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether settings may not go below the administrator's copy, even with the password. */
+  const settingsLocked = managed => !!(managed && managed.settingsLocked) && !!managedSettings(managed);
+
+  /** What `settings` allows that a locked administrator's copy doesn't (see loosenings). */
+  function belowManaged(settings, managed, now = Date.now()) {
+    return settingsLocked(managed) ? loosenings(managedSettings(managed), settings, now) : [];
+  }
+
+  /** A short mark for a text, to notice that it changed (not for secrets). */
+  function textMark(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    return `${text.length}-${h.toString(16)}`;
+  }
+
+  /** `imported` in place of `current`, which keeps its password and anything a file can't change. */
+  function importSettings(current, imported) {
+    const next = normalizeSettings(imported);
+    next.customPresets = Object.fromEntries(
+      Object.entries(next.customPresets || {}).map(([id, p]) => [id, sanitizePreset(p)]));
+    next.passwordHash = current.passwordHash;
+    next.recoveryHash = current.recoveryHash; // never from a file
+    next.commitUntil = current.commitUntil; // a file can't start, end or change a commitment
+    next.managedCopy = current.managedCopy;
+    next.onboardingComplete = true;
+    next.tourComplete = true;
+    return next;
+  }
+
+  /**
    * Settings with the administrator's password in place. A Kairos that isn't
    * set up yet starts set up and on. A recovery code would be a second way in
    * that the administrator didn't give, so it goes.
+   *
+   * The administrator's copy of the settings, when there is one, is used once:
+   * in a Kairos that has never used it (new, or erased) and when it changes.
+   * After that Kairos's own settings count, unless the copy is locked and they
+   * allow something it doesn't.
    */
   function withManaged(settings, managed) {
     const hash = managedPassword(managed);
     if (!hash) return settings;
     const fresh = !settings.onboardingComplete;
+    const copy = managedSettings(managed);
+    const mark = copy ? textMark(managed.settings) : null;
+    if (copy && (settings.managedCopy !== mark || belowManaged(settings, managed).length)) {
+      settings = { ...importSettings(settings, copy), enabled: true };
+    }
     return {
       ...settings,
+      managedCopy: mark,
       passwordHash: hash,
       recoveryHash: null,
       onboardingComplete: true,
@@ -161,6 +215,8 @@
     unlockDelayWarned: false, // the first-time explanation was confirmed
     // Opt-in commitment: until this time (ms), nothing can be loosened, even with the password.
     commitUntil: null,
+    // Which copy of the settings from this computer's administrator was used last (see withManaged).
+    managedCopy: null,
     onboardingComplete: false,
     tourComplete: false,
     // Preset applied to any site without its own selection.
@@ -1127,6 +1183,7 @@
     merged.sessionTimeout = timeout >= 1 && timeout <= 1440 ? timeout : 5;
     merged.unlockDelayWarned = merged.unlockDelayWarned === true;
     if (typeof merged.recoveryHash !== 'string') merged.recoveryHash = null;
+    if (typeof merged.managedCopy !== 'string') merged.managedCopy = null;
     if (!Number.isFinite(merged.commitUntil) || merged.commitUntil <= 0) merged.commitUntil = null;
     delete merged.loosenDelayMinutes;
     delete merged.pending;
@@ -1820,6 +1877,9 @@
     resetStatus,
     managedPassword,
     withManaged,
+    settingsLocked,
+    belowManaged,
+    importSettings,
     MAX_COMMIT_DAYS,
     MAX_INTENT,
     failWaitMs,

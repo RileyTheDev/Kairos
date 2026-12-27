@@ -500,6 +500,18 @@ fn folder() -> PathBuf {
     std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files")).join("Kairos Guard")
 }
 
+/// Lets the guard run in Safe Mode with Networking, which anyone at the
+/// computer can start from Windows' recovery menu. Plain Safe Mode has no
+/// network, so it's left as it is.
+fn set_in_safe_mode(on: bool) -> std::io::Result<()> {
+    let key = format!(r"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\{SERVICE}");
+    let hklm = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    if on {
+        return hklm.create_subkey(key)?.0.set_value("", &"Service");
+    }
+    hklm.delete_subkey(key).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+}
+
 pub fn is_running() -> bool {
     let out = system_tool("sc.exe").args(["query", SERVICE]).output();
     // The state's number is the same in every language: 4 is running.
@@ -522,6 +534,7 @@ pub fn set_installed(on: bool) -> Result<()> {
         }
     }
     if !on {
+        let _ = set_in_safe_mode(false);
         let _ = std::fs::remove_file(seen_path());
         if exe.exists() {
             return Err("Kairos's guard is still stopping. Restart the computer to finish.".into());
@@ -544,6 +557,7 @@ pub fn set_installed(on: bool) -> Result<()> {
         return Err(failed("installed"));
     }
     sc(&["description", SERVICE, "Closes a browser that Kairos is locked into if it runs without Kairos. Turn it off in Kairos Locker."]);
+    let _ = set_in_safe_mode(true);
     sc(&["failure", SERVICE, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/60000"]);
     if sc(&["start", SERVICE]) != Some(0) {
         return Err(failed("started"));
