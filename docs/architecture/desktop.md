@@ -76,9 +76,9 @@ Without one, an erased Kairos comes back locked and on, but with Default setting
 
 `withManaged` uses the copy once: in a Kairos that has never used it (new or erased) and again when it changes (`managedCopy` in the settings remembers which one was used). It's applied like an imported file, with protection always on. After that Kairos's own settings count, and changes made there aren't added to the copy.
 
-**Never allow less than this copy** also sets `settingsLocked`. Then every change is compared with the copy (`loosenings`, as for a commitment) and refused if it allows more, even with Kairos's password, and Kairos checks its stored settings each time it starts, so replacing its files with looser ones doesn't last. It's off by default, since every loosening then takes the administrator.
+**Never allow less than this copy** also sets `settingsLocked`. Then every change is compared with the copy (`loosenings`, as for a commitment) and refused if it allows more, even with Kairos's password, and Kairos checks its stored settings each time it starts, so replacing its files with looser ones doesn't last. It's on by default (owner's decision, 2026-12-27); every loosening then takes the administrator password and a new file. Turned off, it stays off for that computer until it's turned on again or the copy is removed.
 
-**Limits.** Anyone using the computer can read the copy, including blocked sites and the person's own words; Locker says so. The time already used today isn't in it, so erasing Kairos's data still gives today's time back. A site someone added needs the browser's permission again in a new profile. Unlocked, replacing Kairos's files with looser settings from another computer still works.
+**Limits.** Anyone using the computer can read the copy, including blocked sites and the person's own words; Locker says so. The time already used today isn't in it, so erasing Kairos's data still gives today's time back. A site someone added needs the browser's permission again in a new profile. With this turned off, replacing Kairos's files with looser settings from another computer still works.
 
 ## The guard
 

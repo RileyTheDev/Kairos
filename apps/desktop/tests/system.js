@@ -150,13 +150,14 @@ const firefoxPolicies = (wanted) => {
   const all = ['--browsers', 'chrome,edge,brave,firefox', '--devtools', 'allow'];
   const file = path.join(os.tmpdir(), `kairos-settings-${process.pid}.json`);
   fs.writeFileSync(file, JSON.stringify({ kairosSettings: 1, enabled: true, note: 'x'.repeat(40000) }));
-  locker('apply', ...all, '--password-hash', `pbkdf2$600000$${'a'.repeat(32)}$${'b'.repeat(64)}`, '--settings', file, '--settings-lock', 'on');
+  locker('apply', ...all, '--password-hash', `pbkdf2$600000$${'a'.repeat(32)}$${'b'.repeat(64)}`, '--settings', file);
   fs.unlinkSync(file);
   // Changing something else keeps the settings copy.
   locker('apply', ...all);
   try {
     check('the settings copy stays when something else changes', snapshot().split('xxxxx').length > 8000);
     const { locked } = JSON.parse(locker('status', '--json'));
+    check('the copy is the least allowed by default, and stays so', locked.selection.settings_locked === true);
     check('status: every browser locked', locked && locked.browsers.length === 4 && locked.browsers.every(b => !b.changed.length), JSON.stringify(locked));
     if (locked.selection.guard) check('the guard is running', locked.guardRunning === true);
     check('the policies changed', snapshot() !== before);

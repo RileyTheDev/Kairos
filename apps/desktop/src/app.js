@@ -20,7 +20,7 @@ const ui = {
   passwordAgain: '',
   passwordHash: null, // null keeps the one already set
   settings: null, // a new copy of Kairos's settings; null keeps the one already set, '' takes it away
-  settingsLocked: false, // Kairos may not be looser than the copy
+  settingsLocked: true, // Kairos may not be looser than the copy; on by default (owner's decision)
   guard: true, // on by default (owner's decision)
   devtools: null, // true, false, or null until chosen (no default, owner's decision)
   report: null,
@@ -175,7 +175,7 @@ function settingsSection() {
   const stop = button(S.settings.stop, () => {
     // Nothing set yet: just forget the file. Otherwise the copy goes when this is applied.
     ui.settings = settingsSet() ? '' : null;
-    ui.settingsLocked = lock.checked = false;
+    ui.settingsLocked = lock.checked = true; // the default, if a file is chosen after all
     paint();
   });
   const paint = (message) => {
@@ -297,8 +297,9 @@ async function load() {
     ui.protections = new Set(locked.selection.protections);
     ui.devtools = locked.selection.protections.includes('devtools');
     ui.dns = locked.selection.dns ?? null;
+    // Without a copy yet, a first one gets the default.
+    ui.settingsLocked = !locked.selection.settings || Boolean(locked.selection.settings_locked);
     // A setup from before the guard existed gets the default.
-    ui.settingsLocked = Boolean(locked.selection.settings_locked);
     ui.guard = locked.selection.guard || !locked.selection.password;
   } else {
     ui.browsers = found;

@@ -3,7 +3,7 @@
 
 use crate::lockin::{self, Selection};
 use crate::ops::{self, Ctx, RunResult};
-use crate::{detect, dns, plan, Report, Result};
+use crate::{detect, dns, plan, state, Report, Result};
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
@@ -38,7 +38,8 @@ SELECTION:
                                          Kairos's data brings them back. Left out,
                                          the copy already set stays.
   --settings-lock on|off                 On: Kairos can be made stricter than that
-                                         copy, but not looser. Off unless turned on.
+                                         copy, but not looser. Left out, a copy already
+                                         set keeps its choice, and a first one is on.
   --guard on|off                         A small service that closes a
                                          locked browser running without Kairos.
                                          On unless turned off.
@@ -57,7 +58,7 @@ struct Args {
     dns: Option<String>,
     password_hash: Option<String>,
     settings: Option<String>,
-    settings_lock: bool,
+    settings_lock: Option<bool>,
     guard: Option<bool>,
     os: Option<String>,
     format: Option<String>,
@@ -84,7 +85,7 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
         dns: None,
         password_hash: None,
         settings: None,
-        settings_lock: false,
+        settings_lock: None,
         guard: None,
         os: None,
         format: None,
@@ -114,11 +115,11 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
                 a.settings = Some(if v == "none" { String::new() } else { crate::fsutil::read_small(&PathBuf::from(v), lockin::MAX_SETTINGS)? });
             }
             "--settings-lock" => {
-                a.settings_lock = match value()?.as_str() {
+                a.settings_lock = Some(match value()?.as_str() {
                     "on" => true,
                     "off" => false,
                     other => return Err(format!("--settings-lock is on or off, not {other}.")),
-                }
+                })
             }
             "--guard" => {
                 a.guard = Some(match value()?.as_str() {
@@ -138,6 +139,16 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
         }
     }
     Ok(a)
+}
+
+/// Without --settings-lock: what was chosen for the copy already set, and on for
+/// a first one (owner's decision). `apply` reports a record it can't read.
+fn settings_lock_default(a: &Args) -> bool {
+    let root = a.root.clone().unwrap_or_else(|| Ctx::system().root);
+    match state::load(&state::path(&root)) {
+        Ok(Some(old)) if old.selection.settings.is_some() => old.selection.settings_locked,
+        _ => true,
+    }
 }
 
 /// The selection from the arguments. Developer tools must be chosen
@@ -169,7 +180,7 @@ fn selection(a: &Args) -> std::result::Result<Selection, String> {
                 .collect()
         }
     };
-    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), settings: a.settings.clone(), settings_locked: a.settings_lock, guard: a.guard.unwrap_or(crate::guard::available()) }.normalized()
+    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), settings: a.settings.clone(), settings_locked: a.settings_lock.unwrap_or_else(|| settings_lock_default(a)), guard: a.guard.unwrap_or(crate::guard::available()) }.normalized()
 }
 
 fn print_json(v: &impl serde::Serialize) {
