@@ -239,14 +239,29 @@
     // the settings page asks it to, the background applies it.
   }
 
+  /**
+   * Tells Kairos Locker's guard, on this computer only, that Kairos is running
+   * in this browser. Only when managed storage names the guard's port. Resolves
+   * to whether the guard answered.
+   */
+  async function tellGuard(managed, send = globalThis.fetch) {
+    const port = managed?.guard;
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return false;
+    try {
+      return (await send(`http://127.0.0.1:${port}/kairos`, { method: 'POST', credentials: 'omit', cache: 'no-store' })).ok;
+    } catch {
+      return false;
+    }
+  }
+
   /** What Kairos Locker left in managed storage; {} when there's nothing there. */
   async function readManaged(api = globalThis.browser) {
     try {
-      return (await api.storage.managed.get('passwordHash')) || {};
+      return (await api.storage.managed.get(['passwordHash', 'guard'])) || {};
     } catch {
       return {}; // Firefox rejects when no policy names this extension
     }
   }
 
-  Object.assign(U, { withSettingsLock, applyChange, changeEffects, readManaged });
+  Object.assign(U, { withSettingsLock, applyChange, changeEffects, readManaged, tellGuard });
 })(globalThis.Kairos);

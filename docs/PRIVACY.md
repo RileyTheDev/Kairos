@@ -12,7 +12,7 @@ Block Explicit Content uses a list of websites built into Kairos. Your browser c
 
 ## Network requests
 
-Kairos makes one kind of network request, and only if you turn on **Keep the list up to date** (Content filtering, off by default): about once a week, and when you press Check now, it downloads the two public lists the explicit-content blocklist is built from, from `raw.githubusercontent.com` (GitHub). These are plain downloads of public files, without cookies; they send nothing about you, your settings or the sites you visit. GitHub, like any website, can see that a request came from your internet address. Turn the option off and Kairos makes no network requests at all.
+Kairos makes one kind of network request, and only if you turn on **Keep the list up to date** (Content filtering, off by default): about once a week, and when you press Check now, it downloads the two public lists the explicit-content blocklist is built from, from `raw.githubusercontent.com` (GitHub). These are plain downloads of public files, without cookies; they send nothing about you, your settings or the sites you visit. GitHub, like any website, can see that a request came from your internet address. Turn the option off and Kairos sends nothing over the network. (If Kairos Locker's guard is on, Kairos also tells it, inside this computer, that it's running each time the browser starts. That message is empty and never leaves the computer.)
 
 ## Local storage
 
@@ -31,6 +31,8 @@ Kairos Locker, the app that locks Kairos into your browsers, collects nothing. I
 If you turn on **Family-safe DNS** in Kairos Locker (off by default), this computer asks the service you choose, Cloudflare or CleanBrowsing, for the address of every website and online service it uses, instead of your internet provider's DNS. That service sees those names and your internet address, under its own privacy policy, which Kairos Locker links to. Kairos never sees them.
 
 Kairos Locker itself makes one network request, and only if you turn on **Check for Kairos Locker updates** (off by default): each time you open it, and when you turn the option on, it downloads a small public file that names the latest version, from `raw.githubusercontent.com` (GitHub): `https://raw.githubusercontent.com/RileyTheDev/Kairos/main/apps/desktop/latest.json`. It sends nothing about you or your computer, and never downloads or installs a new version itself. GitHub, like any website, can see that a request came from your internet address. The choice is saved in your own settings folder. With the option off, Kairos Locker makes no network requests at all.
+
+On Windows, Kairos Locker also installs **the guard**, a small service that closes a locked browser if it runs without Kairos (on by default; an administrator can turn it off). To do that it checks which locked browsers are running, how they were started, and whether a browser profile is set to run without extensions. It saves only the names of the browsers where Kairos has worked before (such as "chrome"). It doesn't see the sites anyone opens, keeps no record of what anyone does, and sends nothing.
 
 If you set Kairos's password in Kairos Locker, a scrambled form of it (a salted hash, not the password) is kept in your browsers' policies and in Kairos Locker's own record on this computer. Everyone who uses the computer can read that scrambled form, so choose a password that's hard to guess. It's sent nowhere.
 

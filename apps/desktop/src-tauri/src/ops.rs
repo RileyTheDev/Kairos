@@ -234,7 +234,8 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
             let report = apply_windows::write(reg, &new, old.as_ref())?;
             state::save(&file, &new)?;
             Ok(report)
-        })?
+        })
+        .map(with_guard(selection.guard))?
     } else {
         let new = apply_linux::prepare(&ctx.root, &selection, &detect::has_command, old.as_ref())?;
         state::save(&file, &pending(&new))?;
@@ -244,6 +245,20 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
     };
     refresh_dns(ctx, &mut report);
     Ok(report)
+}
+
+/// Installs, restarts or removes the guard, once the record it reads is saved.
+/// The lock-in stands without it, so a failure is a warning.
+fn with_guard(on: bool) -> impl FnOnce(Report) -> Report {
+    move |mut report| {
+        #[cfg(windows)]
+        if let Err(e) = crate::guard_windows::set_installed(on) {
+            report.warnings.push(e);
+        }
+        #[cfg(not(windows))]
+        let _ = (on, &mut report);
+        report
+    }
 }
 
 fn refresh_dns(ctx: &Ctx, report: &mut Report) {
@@ -260,7 +275,7 @@ pub fn remove(ctx: &Ctx) -> Result<Report> {
     let file = state::path(&ctx.root);
     let st = state::load(&file)?.ok_or("Kairos Locker hasn't locked Kairos in on this computer, so there's nothing to undo.")?;
     let mut report = if os() == "windows" {
-        with_registry(|reg| apply_windows::undo(reg, &st))?
+        with_registry(|reg| apply_windows::undo(reg, &st)).map(with_guard(false))?
     } else {
         apply_linux::undo(&ctx.root, &st)?
     };
@@ -388,7 +403,7 @@ mod tests {
         assert!(s.locked.is_none());
         assert_eq!(s.other_policies, ["Chrome"]);
 
-        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None };
+        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None, guard: false };
         apply(&ctx, &sel).unwrap();
         let s = status(&ctx).unwrap();
         assert!(s.other_policies.is_empty(), "{:?}", s.other_policies);

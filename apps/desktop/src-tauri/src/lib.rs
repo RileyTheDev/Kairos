@@ -11,6 +11,9 @@ pub mod detect;
 pub mod dns;
 pub mod elevate;
 pub mod fsutil;
+pub mod guard;
+#[cfg(windows)]
+pub mod guard_windows;
 #[cfg(feature = "gui")]
 pub mod gui;
 pub mod lockin;

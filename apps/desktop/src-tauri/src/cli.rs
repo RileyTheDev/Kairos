@@ -33,6 +33,9 @@ SELECTION:
   --password-hash HASH                   Kairos's password in these browsers, as
                                          the hash the window makes. Left out, the
                                          one already set stays.
+  --guard on|off                         Windows: a small service that closes a
+                                         locked browser running without Kairos.
+                                         On unless turned off.
 
 apply and remove ask for the administrator password when needed.
 
@@ -47,6 +50,7 @@ struct Args {
     protections: Option<Vec<String>>,
     dns: Option<String>,
     password_hash: Option<String>,
+    guard: Option<bool>,
     os: Option<String>,
     format: Option<String>,
     out: Option<PathBuf>,
@@ -71,6 +75,7 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
         protections: None,
         dns: None,
         password_hash: None,
+        guard: None,
         os: None,
         format: None,
         out: None,
@@ -94,6 +99,13 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
             "--protections" => a.protections = Some(list(&value()?)),
             "--dns" => a.dns = Some(value()?),
             "--password-hash" => a.password_hash = Some(value()?),
+            "--guard" => {
+                a.guard = Some(match value()?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    other => return Err(format!("--guard is on or off, not {other}.")),
+                })
+            }
             "--os" => a.os = Some(value()?),
             "--format" => a.format = Some(value()?),
             "--out" => a.out = Some(PathBuf::from(value()?)),
@@ -136,7 +148,7 @@ fn selection(a: &Args) -> std::result::Result<Selection, String> {
                 .collect()
         }
     };
-    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone() }.normalized()
+    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), guard: a.guard.unwrap_or(cfg!(windows)) }.normalized()
 }
 
 fn print_json(v: &impl serde::Serialize) {

@@ -65,6 +65,22 @@ While it's there, the extension uses that password and no other (`withManaged` i
 
 Anyone using the computer can read the hash and try guesses against it, so Locker asks for at least 8 characters. After undo, Firefox keeps the password as an ordinary one.
 
+## The guard (Windows)
+
+Policy can't stop every way of running Chrome, Edge or Brave with extensions off: `--disable-extensions`, or `extensions.disabled` in a profile's own `Preferences`. Chromium has known about it since 2018 ([41383647](https://issues.chromium.org/issues/41383647), [40734037](https://issues.chromium.org/issues/40734037)). So Locker installs a small service, `KairosGuard` (`src/bin/kairos-guard.rs`), that closes a locked browser running without Kairos. It's on by default and an administrator can turn it off in Locker.
+
+- **Knowing Kairos is there.** Managed storage names the guard's port. When its browser starts, Kairos sends one empty `POST http://127.0.0.1:47631/kairos`. This needs no extension permission. The guard accepts it only with Kairos's own `Origin`, which web pages can't choose (in Firefox, any extension's, since those IDs are random), and finds the browser process at the other end of the connection. The request carries nothing else, and Kairos sends it only when the policy names a port.
+- **Extensions certainly off** (command line or profile): a message, then the browser closes after 20 seconds.
+- **No check-in:** after 2 minutes a message, 5 minutes later the browser closes. A browser may need that long to reinstall Kairos.
+- **Only once Kairos has checked in** in that browser on this computer (`guard.json`) does the guard insist on it, so an older Kairos or a slow first install closes nothing. Browsers already open when the guard starts are left alone until they restart.
+- **Preloaded browsers** (Edge and Chrome can start at sign-in with no window, `--no-startup-window`) are left alone until someone opens them, which Windows reports as another start of the program from outside the browser.
+- **Asleep otherwise.** Windows reports process starts (event tracing, filtered to that one event); the guard wakes for a locked browser's and looks at the process list 3 seconds later. If tracing isn't available it looks every 15 seconds instead. It has no window, sends nothing and logs nothing.
+- **Hard to stop.** It runs as SYSTEM from `%ProgramFiles%\Kairos Guard`, so a standard account can't stop, change or delete it. It's a copy, so uninstalling Locker leaves it with the lock-in; undo removes it.
+
+`src/guard.rs` decides (and has the tests); `src/guard_windows.rs` watches and acts.
+
+**Limits.** Browsers hold back extensions during their first-run setup pages, so leaving those open for 2 minutes brings the message. An unknown way of running without Kairos still gives about 7 minutes per start. A profile switched to run without extensions while its browser is open is noticed at the next start. A program written to imitate a browser's check-in could fool it. A renamed copy of a browser isn't watched. Safe Mode doesn't start it.
+
 ## State record and undo
 
 `%ProgramData%\Kairos\locker-state.json` on Windows (the folder is reset to Administrators and SYSTEM full, Users read), `/var/lib/kairos-locker/state.json` on Linux (root, 0644).
@@ -78,9 +94,9 @@ Anyone using the computer can read the hash and try guesses against it, so Locke
 
 ## Privilege model
 
-The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux (an AppImage passes its own file), `ShellExecuteExW` with `runas` on Windows. Nothing stays running; there is no service and nothing setuid.
+The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux (an AppImage passes its own file), `ShellExecuteExW` with `runas` on Windows. Nothing is setuid, and nothing stays running except the guard, on Windows, when it's on.
 
-The elevated copy is given only browser and protection names, and the hash of Kairos's password, on its command line. It checks them against the policy data and works out every change itself, so nothing it is handed can make it write another key or file. The state record is checked against the same allow-list before undo, so an edited record can't either. Its result goes to `last-run.json` beside the state record, tagged with a run id, for the window or CLI that started it (Windows doesn't pass an elevated process's output back). `--root` (a test folder for the Linux file changes) is refused when running as administrator.
+The elevated copy is given only browser and protection names, the hash of Kairos's password and whether the guard is on, on its command line. It checks them against the policy data and works out every change itself, so nothing it is handed can make it write another key or file. The state record is checked against the same allow-list before undo, so an edited record can't either. Its result goes to `last-run.json` beside the state record, tagged with a run id, for the window or CLI that started it (Windows doesn't pass an elevated process's output back). `--root` (a test folder for the Linux file changes) is refused when running as administrator.
 
 ## Network
 

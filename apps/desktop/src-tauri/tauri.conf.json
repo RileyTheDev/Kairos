@@ -30,7 +30,7 @@
     "publisher": "Kairos",
     "category": "Utility",
     "shortDescription": "Locks Kairos into your browsers so it can't be removed or turned off.",
-    "longDescription": "Kairos Locker sets your browsers' own policies so the Kairos extension can't be removed or turned off in Chrome, Edge, Brave and Firefox, and undoes it just as easily. It needs the computer's administrator password, collects nothing and runs only while it's open.",
+    "longDescription": "Kairos Locker sets your browsers' own policies so the Kairos extension can't be removed or turned off in Chrome, Edge, Brave and Firefox, and undoes it just as easily. It needs the computer's administrator password, collects nothing and never uses the internet unless you turn that on.",
     "copyright": "Kairos contributors, MPL-2.0",
     "license": "MPL-2.0",
     "homepage": "https://kairosblocker.com/",

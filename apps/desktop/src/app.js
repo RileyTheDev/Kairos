@@ -19,6 +19,7 @@ const ui = {
   password: '', // Kairos's new password, until it's hashed on Continue
   passwordAgain: '',
   passwordHash: null, // null keeps the one already set
+  guard: true, // on by default (owner's decision)
   devtools: null, // true, false, or null until chosen (no default, owner's decision)
   report: null,
   error: null,
@@ -138,6 +139,23 @@ function passwordSection(update) {
   ]));
 }
 
+// ── The guard ────────────────────────────────────────────
+
+function guardSection() {
+  if (!ui.overview.guardAvailable) return [];
+  return [
+    el('h2', {}, S.guard.title),
+    el('div', { class: 'rows' }, el('div', { class: 'row' }, [
+      el('input', { type: 'checkbox', id: 'guard', checked: ui.guard, onchange: e => { ui.guard = e.target.checked; } }),
+      el('div', { class: 'row-main' }, [
+        el('label', { for: 'guard' }, S.guard.label),
+        el('span', { class: 'muted small block' }, S.guard.note),
+        el('span', { class: 'muted small block' }, S.guard.light),
+      ]),
+    ])),
+  ];
+}
+
 // ── Update check (opt-in, off by default) ────────────────
 
 /** The switch, its explanation and the last answer, updated in place. */
@@ -202,7 +220,7 @@ function listText(items) {
 function selection() {
   const protections = [...ui.protections].filter(p => p !== 'devtools');
   if (ui.devtools) protections.push('devtools');
-  return { browsers: [...ui.browsers], protections, dns: ui.dns, password: ui.passwordHash };
+  return { browsers: [...ui.browsers], protections, dns: ui.dns, password: ui.passwordHash, guard: ui.guard && ui.overview.guardAvailable };
 }
 
 /** Protections that apply to the chosen browsers. */
@@ -220,6 +238,8 @@ async function load() {
     ui.protections = new Set(locked.selection.protections);
     ui.devtools = locked.selection.protections.includes('devtools');
     ui.dns = locked.selection.dns ?? null;
+    // A setup from before the guard existed gets the default.
+    ui.guard = locked.selection.guard || !locked.selection.password;
   } else {
     ui.browsers = found;
     ui.protections = new Set(ui.overview.protections.map(p => p.id).filter(id => id !== 'devtools'));
@@ -360,6 +380,7 @@ const screens = {
       el('ul', { class: 'rows' }, rows),
       el('h2', {}, S.password.title),
       passwordSection(update),
+      ...guardSection(),
       el('h2', {}, S.dns.title),
       dnsSection(),
       el('h2', {}, S.update.title),
@@ -383,6 +404,9 @@ const screens = {
         el('strong', {}, S.password.title),
         el('ul', { class: 'checks' }, el('li', {}, sel.password ? S.password.review : S.password.reviewKept)),
       ]));
+    }
+    if (sel.guard) {
+      groups.push(el('li', {}, [el('strong', {}, S.guard.title), el('ul', { class: 'checks' }, el('li', {}, S.guard.review))]));
     }
     if (sel.dns) {
       groups.push(el('li', {}, [
@@ -453,6 +477,9 @@ const screens = {
           el('span', { class: 'muted small block' }, (l.dns.computer ? S.dns.reviewComputer : S.dns.reviewBrowsers)(l.dns.name)),
         ]),
         el('span', { class: l.dns.changed.length ? 'tag accent' : 'tag' }, l.dns.changed.length ? S.status.changed : S.dns.on),
+      ]) : []).concat(l.selection.guard ? el('li', { class: 'row' }, [
+        el('span', { class: 'row-main' }, [el('span', {}, S.guard.title), el('span', { class: 'muted small block' }, S.guard.review)]),
+        el('span', { class: 'tag' }, S.dns.on),
       ]) : [])),
       el('h2', {}, S.status.protections),
       el('ul', { class: 'checks' }, l.selection.protections.map(id => el('li', {}, labels.get(id) ?? id))),
@@ -583,6 +610,7 @@ async function demoInvoke(cmd) {
         cloudflare: { name: 'Cloudflare for Families', blocks: 'Blocks adult sites and malware.', privacy: 'https://developers.cloudflare.com/' },
       },
       dnsComputer: true,
+      guardAvailable: true,
       updateCheck: false,
     };
   }

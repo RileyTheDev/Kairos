@@ -66,7 +66,10 @@ if (argv[argv.indexOf('--target') + 1] === 'chrome' && argv.includes('--target')
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'managed-schema.json'), JSON.stringify({
     type: 'object',
-    properties: { passwordHash: { type: 'string', title: 'Password hash, written by Kairos Locker' } },
+    properties: {
+      passwordHash: { type: 'string', title: 'Password hash, written by Kairos Locker' },
+      guard: { type: 'integer', title: 'Port of Kairos Locker\'s guard on this computer' },
+    },
   }, null, 2) + '\n');
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(target, null, 2) + '\n');
   fs.writeFileSync(path.join(out, 'sw.js'), [

@@ -97,6 +97,7 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEYS.BLOCKLIST]) syncFilterRules();
   // Kairos Locker changed the password, or settings were erased: put it (back) in place.
   const settings = area === 'local' && changes[STORAGE_KEYS.SETTINGS];
+  if (area === 'managed') checkIn().catch(() => {});
   if (area === 'managed' || (settings && settings.newValue?.passwordHash !== settings.oldValue?.passwordHash)) {
     ready.then(() => U.withSettingsLock(syncManaged)).catch(e => console.error('[Kairos] Managed password:', e));
   }
@@ -138,6 +139,25 @@ async function syncManaged() {
 
 const ready = U.withSettingsLock(async () => { await migrateIfNeeded(); await syncManaged(); })
   .catch(e => console.error('[Kairos] Migration failed:', e));
+
+// ── Kairos Locker's guard ──────────────────────────────────
+// The guard closes a locked browser that runs without Kairos, so say it's
+// here: once each time the browser starts, on this computer only, and only
+// when Kairos Locker asked for it. A miss is tried again, then again each time
+// the background wakes.
+
+const GUARD_TOLD = 'kairosGuardTold';
+
+async function checkIn(waits = [2000, 10000, 30000]) {
+  const managed = await U.readManaged(browser);
+  if (!managed.guard || (await sessionArea.get(GUARD_TOLD))[GUARD_TOLD]) return;
+  if (await U.tellGuard(managed, fetch)) await sessionArea.set({ [GUARD_TOLD]: true });
+  else if (waits.length) setTimeout(() => checkIn(waits.slice(1)).catch(() => {}), waits[0]);
+}
+
+// Listening for this is what starts the background with the browser.
+browser.runtime.onStartup.addListener(() => {});
+checkIn().catch(() => {});
 
 browser.runtime.onInstalled.addListener(async (details) => {
   await ready;

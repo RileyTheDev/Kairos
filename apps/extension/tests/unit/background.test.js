@@ -64,6 +64,7 @@ function fakeBrowser(initial, managed) {
       getManifest: () => ({ version: '9.9.9' }),
       getBrowserInfo: async () => ({ name: 'Firefox' }),
       onInstalled: event(),
+      onStartup: event(),
       onMessage: event(),
       openOptionsPage() {},
     },
@@ -154,6 +155,23 @@ function noonClock() {
 
 const on = (extra = {}) => ({
   [U.STORAGE_KEYS.SETTINGS]: U.normalizeSettings({ enabled: true, onboardingComplete: true, ...extra }),
+});
+
+test('guard: checks in once per browser start, only when Kairos Locker asks', async () => {
+  const url = 'http://127.0.0.1:47631/kairos';
+  const fake = fakeBrowser(on(), { guard: 47631 });
+  fake.remote = { [url]: '' };
+  boot(null, { fake });
+  await flush();
+  boot(null, { fake }); // the background woke again
+  await flush();
+  assert.deepEqual(fake.fetched.filter(u => u.includes('127.0.0.1')), [url]);
+  for (const managed of [undefined, {}, { guard: 'x' }, { guard: 80 }]) {
+    const other = fakeBrowser(on(), managed);
+    boot(null, { fake: other });
+    await flush();
+    assert.ok(!(other.fetched || []).some(u => u.includes('127.0.0.1')));
+  }
 });
 
 test('does nothing until the user turns it on', async () => {

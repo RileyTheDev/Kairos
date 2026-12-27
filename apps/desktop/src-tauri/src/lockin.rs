@@ -132,6 +132,9 @@ pub struct Selection {
     /// starting a new profile doesn't get rid of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    /// The guard service (guard.rs). Windows only for now.
+    #[serde(default)]
+    pub guard: bool,
 }
 
 /// `pbkdf2$<iterations>$<16-byte salt>$<32-byte hash>`, as the extension's
@@ -147,7 +150,7 @@ pub fn is_password_hash(s: &str) -> bool {
 }
 
 /// Kairos's ID in a browser: the extension's, from its install policy.
-fn extension_id(browser: &str) -> Option<String> {
+pub fn extension_id(browser: &str) -> Option<String> {
     let install = &data().policies.get(browser)?["install"];
     match install.get("ExtensionInstallForcelist") {
         Some(list) => Some(list[0].as_str()?.split(';').next()?.to_string()),
@@ -165,6 +168,7 @@ impl Selection {
         if let Some(p) = &self.password {
             v.extend(["--password-hash".into(), p.clone()]);
         }
+        v.extend(["--guard".into(), if self.guard { "on" } else { "off" }.into()]);
         v
     }
 
@@ -201,6 +205,7 @@ impl Selection {
                 .collect(),
             dns: self.dns.clone(),
             password: self.password.clone(),
+            guard: self.guard,
         })
     }
 }
@@ -225,9 +230,16 @@ pub fn policies_for(browser: &str, selection: &Selection) -> Map<String, Value> 
         out.extend(policies.clone());
     }
     // Managed storage: Chromium's name for the section is "extensions", Firefox's "Extensions".
-    if let (Some(hash), Some(id)) = (&selection.password, extension_id(browser)) {
+    let mut managed = Map::new();
+    if let Some(hash) = &selection.password {
+        managed.insert("passwordHash".into(), json!(hash));
+    }
+    if selection.guard {
+        managed.insert("guard".into(), json!(crate::guard::PORT));
+    }
+    if let (false, Some(id)) = (managed.is_empty(), extension_id(browser)) {
         let section = if out.contains_key("ExtensionInstallForcelist") { "extensions" } else { "Extensions" };
-        out.insert("3rdparty".into(), json!({ section: { id: { "passwordHash": hash } } }));
+        out.insert("3rdparty".into(), json!({ section: { id: managed } }));
     }
     out
 }
@@ -238,13 +250,13 @@ mod tests {
 
     #[test]
     fn selection_refuses_unknown_names() {
-        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None, password: None };
+        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None, password: None, guard: false };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None, password: None };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None, password: None, guard: false };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec![], protections: vec![], dns: None, password: None };
+        let s = Selection { browsers: vec![], protections: vec![], dns: None, password: None, guard: false };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()), password: None };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()), password: None, guard: false };
         assert!(s.normalized().is_err());
     }
 
@@ -255,6 +267,7 @@ mod tests {
             protections: vec!["devtools".into(), "private".into()],
             dns: None,
             password: None,
+            guard: false,
         };
         let n = s.normalized().unwrap();
         assert_eq!(n.browsers, ["chrome", "firefox"]);
@@ -263,7 +276,7 @@ mod tests {
 
     #[test]
     fn brave_uses_the_chrome_web_store_and_disables_tor() {
-        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None, password: None };
+        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None, password: None, guard: false };
         let p = policies_for("brave", &all);
         assert!(p["ExtensionInstallForcelist"][0].as_str().unwrap().starts_with("jfgfnaajlfliffbgoonabobnpghkkknp;"));
         assert_eq!(p["TorDisabled"], Value::Bool(true));
@@ -277,7 +290,7 @@ mod tests {
             assert!(!is_password_hash(bad), "{bad}");
         }
         let s = Selection { browsers: vec!["edge".into()], password: Some(good.clone()), ..Default::default() }.normalized().unwrap();
-        assert!(s.args().ends_with(&["--password-hash".to_string(), good.clone()]));
+        assert!(s.args().windows(2).any(|w| w == ["--password-hash".to_string(), good.clone()]));
         assert_eq!(
             policies_for("edge", &s)["3rdparty"],
             json!({ "extensions": { "gnejdmmphcmlonfchikkonagphnfhakl": { "passwordHash": good } } })

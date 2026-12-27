@@ -114,6 +114,7 @@ impl State {
             dns: lockin::data().dns.keys().next().cloned(),
             // Only where it's written matters here.
             password: Some(String::new()),
+            guard: true,
         };
         let reg_keys: Vec<String> = plan::windows(&all).iter().map(|c| c.key().to_ascii_lowercase()).collect();
         let files: Vec<String> = dns::MANAGERS

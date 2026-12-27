@@ -16,6 +16,11 @@ path = "src/lib.rs"
 name = "kairos-locker"
 path = "src/main.rs"
 
+# The guard service: no window, so none of Tauri ends up in it.
+[[bin]]
+name = "kairos-guard"
+path = "src/bin/kairos-guard.rs"
+
 [features]
 # The window. Without it (cargo test --no-default-features) the CLI and the
 # library build with no system libraries beyond the standard ones.
@@ -44,6 +49,14 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_System_Console",
+  "Win32_System_Diagnostics_Etw",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Services",
+  "Win32_System_Time",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
+  "Wdk_System_Threading",
 ] }
 
 [build-dependencies]

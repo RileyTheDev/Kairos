@@ -21,6 +21,8 @@ struct Overview {
     dns: &'static std::collections::BTreeMap<String, lockin::DnsService>,
     /// Whether it can cover the whole computer here, or only its browsers.
     dns_computer: bool,
+    /// Whether the guard exists for this system.
+    guard_available: bool,
     /// Whether the person turned on the update check.
     update_check: bool,
 }
@@ -45,6 +47,7 @@ async fn overview() -> Overview {
             browser_info: Value::Object(browser_info),
             dns: &lockin::data().dns,
             dns_computer: dns::covers_computer(&Ctx::system().root),
+            guard_available: cfg!(windows),
             update_check: update::settings_path().is_some_and(|f| update::enabled(&f)),
         }
     })
