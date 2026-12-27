@@ -16,6 +16,9 @@ const ui = {
   browsers: new Set(),
   protections: new Set(),
   dns: null, // the family-safe DNS service, or null (off by default)
+  password: '', // Kairos's new password, until it's hashed on Continue
+  passwordAgain: '',
+  passwordHash: null, // null keeps the one already set
   devtools: null, // true, false, or null until chosen (no default, owner's decision)
   report: null,
   error: null,
@@ -107,6 +110,34 @@ function dnsSection() {
   ]));
 }
 
+// ── Kairos's password in the locked browsers ─────────────
+
+const PASSWORD_MIN = 8; // the hash can be read on this computer, so not too short to guess
+
+const passwordSet = () => Boolean(ui.overview.status?.locked?.selection.password);
+
+/** What's missing, or null. An existing password may be left as it is. */
+function passwordProblem() {
+  if (!ui.password && !ui.passwordAgain && (ui.passwordHash || passwordSet())) return null;
+  if (ui.password.length < PASSWORD_MIN) return S.password.short(PASSWORD_MIN);
+  return ui.password === ui.passwordAgain ? null : S.password.mismatch;
+}
+
+function passwordSection(update) {
+  const field = (id, label, key) => el('label', { class: 'field', for: id }, [
+    el('span', { class: 'small' }, label),
+    el('input', {
+      type: 'password', id, autocomplete: 'new-password', value: ui[key],
+      oninput: e => { ui[key] = e.target.value; update(); },
+    }),
+  ]);
+  return el('div', { class: 'rows' }, el('div', { class: 'row column' }, [
+    el('p', { class: 'muted small' }, passwordSet() ? S.password.keep : S.password.note),
+    field('pw', S.password.first, 'password'),
+    field('pw2', S.password.again, 'passwordAgain'),
+  ]));
+}
+
 // ── Update check (opt-in, off by default) ────────────────
 
 /** The switch, its explanation and the last answer, updated in place. */
@@ -171,7 +202,7 @@ function listText(items) {
 function selection() {
   const protections = [...ui.protections].filter(p => p !== 'devtools');
   if (ui.devtools) protections.push('devtools');
-  return { browsers: [...ui.browsers], protections, dns: ui.dns };
+  return { browsers: [...ui.browsers], protections, dns: ui.dns, password: ui.passwordHash };
 }
 
 /** Protections that apply to the chosen browsers. */
@@ -276,9 +307,22 @@ const screens = {
   },
 
   protections() {
-    const hint = el('span', { class: 'muted small', id: 'continue-hint' }, S.protections.devtoolsMissing);
-    const next = button(S.continue, () => { ui.details = null; go('review'); }, 'primary');
-    const update = () => { next.disabled = ui.devtools === null; hint.hidden = !next.disabled; };
+    const hint = el('span', { class: 'muted small', id: 'continue-hint' });
+    const next = button(S.continue, async () => {
+      if (ui.password) {
+        next.disabled = true;
+        try { ui.passwordHash = await KairosCrypto.hashPassword(ui.password); } catch (err) { return fail(err); }
+        ui.password = ui.passwordAgain = '';
+      }
+      ui.details = null;
+      go('review');
+    }, 'primary');
+    const update = () => {
+      const problem = ui.devtools === null ? S.protections.devtoolsMissing : passwordProblem();
+      next.disabled = Boolean(problem);
+      hint.hidden = !problem;
+      hint.textContent = problem ?? '';
+    };
     next.setAttribute('aria-describedby', 'continue-hint');
     const rows = protectionsShown().map(p => {
       if (p.id === 'devtools') {
@@ -314,6 +358,8 @@ const screens = {
       el('h1', {}, S.protections.title),
       el('p', { class: 'lead' }, S.protections.body),
       el('ul', { class: 'rows' }, rows),
+      el('h2', {}, S.password.title),
+      passwordSection(update),
       el('h2', {}, S.dns.title),
       dnsSection(),
       el('h2', {}, S.update.title),
@@ -332,6 +378,12 @@ const screens = {
         .map(p => p.label);
       return el('li', {}, [el('strong', {}, info(b).name), el('ul', { class: 'checks' }, labels.map(l => el('li', {}, l)))]);
     });
+    if (sel.password || passwordSet()) {
+      groups.push(el('li', {}, [
+        el('strong', {}, S.password.title),
+        el('ul', { class: 'checks' }, el('li', {}, sel.password ? S.password.review : S.password.reviewKept)),
+      ]));
+    }
     if (sel.dns) {
       groups.push(el('li', {}, [
         el('strong', {}, S.dns.title),

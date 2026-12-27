@@ -37,8 +37,15 @@ fn read_policies(file: &Path) -> Result<Option<Value>> {
     Ok(Some(v))
 }
 
+/// Firefox keeps each extension's managed storage in 3rdparty → Extensions →
+/// its ID; `sub` is the ID, so other extensions' settings stay.
+const MANAGED_STORAGE: &str = "3rdparty";
+
 fn get_policy<'a>(doc: &'a Value, policy: &str, sub: Option<&str>) -> Option<&'a Value> {
-    let v = doc.get("policies")?.get(policy)?;
+    let mut v = doc.get("policies")?.get(policy)?;
+    if policy == MANAGED_STORAGE {
+        v = v.get("Extensions")?;
+    }
     match sub {
         Some(s) => v.get(s),
         None => Some(v),
@@ -46,6 +53,26 @@ fn get_policy<'a>(doc: &'a Value, policy: &str, sub: Option<&str>) -> Option<&'a
 }
 
 fn set_policy(doc: &mut Value, policy: &str, sub: Option<&str>, value: Option<&Value>) {
+    if let (MANAGED_STORAGE, Some(id)) = (policy, sub) {
+        let object = |v: Option<&Value>| v.and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut section = object(get_policy(doc, policy, None));
+        match value {
+            Some(v) => section.insert(id.into(), v.clone()),
+            None => section.shift_remove(id),
+        };
+        let mut all = object(doc.get("policies").and_then(|p| p.get(policy)));
+        if section.is_empty() {
+            all.shift_remove("Extensions");
+        } else {
+            all.insert("Extensions".into(), Value::Object(section));
+        }
+        let all = (!all.is_empty()).then_some(Value::Object(all));
+        return set_whole_policy(doc, policy, None, all.as_ref());
+    }
+    set_whole_policy(doc, policy, sub, value)
+}
+
+fn set_whole_policy(doc: &mut Value, policy: &str, sub: Option<&str>, value: Option<&Value>) {
     let root = doc.as_object_mut().expect("object");
     let pols = root.entry("policies").or_insert_with(|| Value::Object(Map::new()));
     if !pols.is_object() {
@@ -105,6 +132,10 @@ pub fn prepare(root: &Path, selection: &Selection, has_command: &dyn Fn(&str) ->
                 for (policy, value) in policies {
                     let subs: Vec<(Option<String>, Value)> = match (&*policy, &value) {
                         ("ExtensionSettings", Value::Object(m)) => m.iter().map(|(k, v)| (Some(k.clone()), v.clone())).collect(),
+                        (MANAGED_STORAGE, Value::Object(m)) => {
+                            let ids = m.get("Extensions").and_then(Value::as_object).cloned().unwrap_or_default();
+                            ids.into_iter().map(|(k, v)| (Some(k), v)).collect()
+                        }
                         _ => vec![(None, value.clone())],
                     };
                     for (sub, written) in subs {
@@ -293,6 +324,7 @@ mod tests {
             browsers: browsers.iter().map(|s| s.to_string()).collect(),
             protections: protections.iter().map(|s| s.to_string()).collect(),
             dns: None,
+            password: None,
         }
         .normalized()
         .unwrap()
@@ -460,5 +492,31 @@ mod tests {
         assert_eq!(doc["policies"]["DisableSafeMode"], true);
         undo(&root, &second).unwrap();
         assert_eq!(std::fs::read_to_string(root.join(FF)).unwrap(), original);
+    }
+
+    #[test]
+    fn the_password_goes_beside_other_managed_storage_and_undo_restores_it() {
+        let hash = |c: &str| format!("pbkdf2$210000${}${}", c.repeat(32), c.repeat(64));
+        let root = tmp();
+        let ff = root.join("etc/firefox/policies/policies.json");
+        std::fs::create_dir_all(ff.parent().unwrap()).unwrap();
+        let original = "{\"policies\": {\"3rdparty\": {\"Extensions\": {\"other@example.org\": {\"a\": 1}}}}}\n";
+        std::fs::write(&ff, original).unwrap();
+        let s = Selection { password: Some(hash("a")), ..sel(&["chrome", "firefox"], &[]) };
+        let first = apply(&root, &s, None);
+        let read = |p: &Path| serde_json::from_str::<Value>(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let ext = |v: Value| v["policies"]["3rdparty"]["Extensions"].clone();
+        assert_eq!(ext(read(&ff))["other@example.org"]["a"], 1);
+        assert_eq!(ext(read(&ff))["kairos@rileyeldridge.com"]["passwordHash"], hash("a").as_str());
+        let chrome = read(&root.join("etc/opt/chrome/policies/managed/kairos.json"));
+        assert_eq!(chrome["3rdparty"]["extensions"]["jfgfnaajlfliffbgoonabobnpghkkknp"]["passwordHash"], hash("a").as_str());
+        // A new password replaces it; nothing counts as changed by someone else.
+        let second = apply(&root, &Selection { password: Some(hash("b")), ..s }, Some(&first));
+        assert!(check(&root, &second).unwrap().is_empty());
+        assert_eq!(ext(read(&ff))["kairos@rileyeldridge.com"]["passwordHash"], hash("b").as_str());
+        undo(&root, &second).unwrap();
+        assert_eq!(std::fs::read_to_string(&ff).unwrap(), original);
+        assert!(!root.join("etc/opt/chrome/policies/managed/kairos.json").exists());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

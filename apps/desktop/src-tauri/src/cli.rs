@@ -30,6 +30,9 @@ SELECTION:
                                          (install,private,devtools,profiles,firefoxExtras).
   --dns cloudflare|cleanbrowsing         Also use a family-safe DNS service on the
                                          whole computer. Off unless named.
+  --password-hash HASH                   Kairos's password in these browsers, as
+                                         the hash the window makes. Left out, the
+                                         one already set stays.
 
 apply and remove ask for the administrator password when needed.
 
@@ -43,6 +46,7 @@ struct Args {
     allow: Vec<String>,
     protections: Option<Vec<String>>,
     dns: Option<String>,
+    password_hash: Option<String>,
     os: Option<String>,
     format: Option<String>,
     out: Option<PathBuf>,
@@ -66,6 +70,7 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
         allow: vec![],
         protections: None,
         dns: None,
+        password_hash: None,
         os: None,
         format: None,
         out: None,
@@ -88,6 +93,7 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
             "--allow" => a.allow.extend(list(&value()?)),
             "--protections" => a.protections = Some(list(&value()?)),
             "--dns" => a.dns = Some(value()?),
+            "--password-hash" => a.password_hash = Some(value()?),
             "--os" => a.os = Some(value()?),
             "--format" => a.format = Some(value()?),
             "--out" => a.out = Some(PathBuf::from(value()?)),
@@ -130,7 +136,7 @@ fn selection(a: &Args) -> std::result::Result<Selection, String> {
                 .collect()
         }
     };
-    Selection { browsers, protections, dns: a.dns.clone() }.normalized()
+    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone() }.normalized()
 }
 
 fn print_json(v: &impl serde::Serialize) {

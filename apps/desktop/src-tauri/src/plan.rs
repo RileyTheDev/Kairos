@@ -63,6 +63,23 @@ pub fn windows(selection: &Selection) -> Vec<RegChange> {
         let base = browser.windows.clone();
         for (name, value) in lockin::policies_for(b, selection) {
             match &value {
+                // Managed storage. Chromium reads each extension's from a
+                // "policy" key below its ID; Firefox from the ID's own key.
+                Value::Object(map) if name == "3rdparty" => {
+                    for (section, extensions) in map {
+                        let end = if browser.family == "chromium" { "\\policy" } else { "" };
+                        for (id, settings) in extensions.as_object().into_iter().flatten() {
+                            for (k, v) in settings.as_object().into_iter().flatten() {
+                                out.push(RegChange::Value {
+                                    browser: b.clone(),
+                                    key: format!("{base}\\3rdparty\\{section}\\{id}{end}"),
+                                    name: k.clone(),
+                                    data: RegData::from_json(v),
+                                });
+                            }
+                        }
+                    }
+                }
                 Value::Array(items) => {
                     for item in items {
                         out.push(RegChange::ListEntry {
@@ -295,7 +312,7 @@ mod tests {
     use super::*;
 
     fn all() -> Selection {
-        Selection { browsers: lockin::browser_ids(), protections: lockin::protection_ids(), dns: None }
+        Selection { browsers: lockin::browser_ids(), protections: lockin::protection_ids(), dns: None, password: None }
             .normalized()
             .unwrap()
     }
@@ -335,7 +352,7 @@ mod tests {
 
     #[test]
     fn chromium_folders_only_when_chromium_is_installed() {
-        let sel = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: None }.normalized().unwrap();
+        let sel = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: None, password: None }.normalized().unwrap();
         let without = linux(&sel, &|_| false, None);
         assert_eq!(without.len(), 1);
         assert_eq!(without[0].path(), "/etc/opt/chrome/policies/managed/kairos.json");
@@ -346,7 +363,7 @@ mod tests {
 
     #[test]
     fn firefox_settings_are_a_subkey_on_windows() {
-        let sel = Selection { browsers: vec!["firefox".into()], protections: vec![], dns: None }.normalized().unwrap();
+        let sel = Selection { browsers: vec!["firefox".into()], protections: vec![], dns: None, password: None }.normalized().unwrap();
         let w = windows(&sel);
         assert!(w.iter().all(|c| c.key().ends_with("\\ExtensionSettings\\kairos@rileyeldridge.com")));
         assert!(w.contains(&RegChange::Value {

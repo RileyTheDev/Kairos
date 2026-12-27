@@ -6,6 +6,7 @@
  *   packages/brand/theme.css      → src/shared/theme.css
  *   packages/brand/fonts/         → src/shared/fonts/
  *   packages/brand/icons/icon.svg → src/shared/icon.svg
+ *   the extension's crypto.js     → src/shared/crypto.js (the same password hash)
  *
  * The copies are git-ignored: edit the originals in packages/. npm run dev and
  * build run this first. (The policy data needs no copy: the Rust code reads
@@ -23,6 +24,7 @@ const MAP = [
   ['brand/theme.css', 'src/shared/theme.css'],
   ['brand/fonts', 'src/shared/fonts', true],
   ['brand/icons/icon.svg', 'src/shared/icon.svg'],
+  ['../apps/extension/src/utils/crypto.js', 'src/shared/crypto.js'],
 ];
 
 for (const [from, to, dir] of MAP) {

@@ -65,6 +65,37 @@
     return { state: now >= readyAt ? 'ready' : 'waiting', readyAt };
   }
 
+  // ── A password set by this computer's administrator ───────
+  // Kairos Locker writes it to managed storage, which only an administrator
+  // can change. While it's there it is the password, so erasing Kairos's own
+  // storage, or starting a new browser profile, doesn't bring back the setup page.
+
+  const MANAGED_HASH = /^pbkdf2\$\d{6,7}\$[a-f0-9]{32}\$[a-f0-9]{64}$/;
+
+  /** The administrator's password hash, or null when there's none (or it's malformed). */
+  function managedPassword(managed) {
+    const hash = managed && managed.passwordHash;
+    return typeof hash === 'string' && MANAGED_HASH.test(hash) ? hash : null;
+  }
+
+  /**
+   * Settings with the administrator's password in place. A Kairos that isn't
+   * set up yet starts set up and on. A recovery code would be a second way in
+   * that the administrator didn't give, so it goes.
+   */
+  function withManaged(settings, managed) {
+    const hash = managedPassword(managed);
+    if (!hash) return settings;
+    const fresh = !settings.onboardingComplete;
+    return {
+      ...settings,
+      passwordHash: hash,
+      recoveryHash: null,
+      onboardingComplete: true,
+      enabled: fresh ? true : settings.enabled,
+    };
+  }
+
   // One built-in preset; everything else is the user's own.
   const PRESET_IDS = ['default'];
   const LEGACY_PRESET_IDS = ['off', 'minimal', 'focus-mode', 'strict', 'graceful'];
@@ -1787,6 +1818,8 @@
     UNLOCK_DELAYS,
     RESET_WAIT_MS,
     resetStatus,
+    managedPassword,
+    withManaged,
     MAX_COMMIT_DAYS,
     MAX_INTENT,
     failWaitMs,

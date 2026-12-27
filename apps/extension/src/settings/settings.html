@@ -76,7 +76,7 @@
         <p class="muted">If you made one, it lets you choose a new password.</p>
         <button type="button" id="recover-use-code" class="btn">Enter recovery code</button>
       </div>
-      <h3>Reset Kairos</h3>
+      <h3 id="recover-reset-title">Reset Kairos</h3>
       <p class="muted" id="recover-reset-text">Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.</p>
       <button type="button" id="recover-start-reset" class="btn btn-danger">Start the 24-hour reset</button>
       <p class="muted small" id="recover-lockin-note">Kairos can’t stop anyone from removing it from the browser. To make that harder, see the <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a>.</p>
@@ -258,7 +258,8 @@
               <button type="button" id="commit-btn" class="btn">Commit</button>
             </span>
           </div>
-          <div class="row toggle-row">
+          <p id="password-managed" class="muted" hidden>This computer’s administrator set Kairos’s password with Kairos Locker. To change it, use Kairos Locker.</p>
+          <div class="row toggle-row" id="recovery-row">
             <span><span>Recovery code</span><span class="muted small block" id="recovery-status"></span></span>
             <span class="btn-row">
               <button type="button" id="recovery-create" class="btn"></button>
@@ -291,7 +292,7 @@
 
         <div class="card danger-zone">
           <h2>Reset</h2>
-          <p class="muted">Erase all settings, presets, usage data and your password.</p>
+          <p class="muted" id="reset-note">Erase all settings, presets, usage data and your password.</p>
           <button id="reset-all-btn" class="btn btn-danger">Reset Kairos</button>
         </div>
       </section>

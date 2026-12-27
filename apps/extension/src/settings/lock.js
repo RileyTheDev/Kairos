@@ -4,7 +4,7 @@
  */
 
 import { $, showError, toast } from './dom.js';
-import { state, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset, tryWait, recordTry } from './store.js';
+import { state, passwordManaged, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset, tryWait, recordTry } from './store.js';
 import { showScreen, showSettings } from './main.js';
 import { isLockedIn } from './lockin-dialog.js';
 
@@ -70,7 +70,7 @@ $('lock-form').addEventListener('submit', async (e) => {
       $('lock-password').select();
       return;
     }
-    const fields = C.needsRehash(hash) ? { passwordHash: await C.hashPassword(pw) } : null;
+    const fields = C.needsRehash(hash) && !passwordManaged() ? { passwordHash: await C.hashPassword(pw) } : null;
     const minutes = state.settings.unlockDelayMinutes || 0;
     if (minutes > 0) return startWait(minutes, hash, fields);
     if (!await finishPassword(hash, fields, true)) return location.reload();
@@ -151,8 +151,11 @@ $('forgot-btn').addEventListener('click', async () => {
   $('recover-choose').hidden = false;
   $('recover-code-form').hidden = true;
   $('recover-code-option').hidden = !state.settings.recoveryHash;
-  $('recover-start-reset').hidden = pending;
-  $('recover-reset-text').textContent = pending
+  $('recover-start-reset').hidden = pending || passwordManaged();
+  $('recover-reset-title').textContent = passwordManaged() ? 'Ask this computer’s administrator' : 'Reset Kairos';
+  $('recover-reset-text').textContent = passwordManaged()
+    ? 'They set this password with Kairos Locker, and can change it there.'
+    : pending
     ? 'A reset is already waiting; see the lock screen.'
     : 'Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.';
   if (await isLockedIn()) {
@@ -220,5 +223,6 @@ export async function resetEverything() {
   // Refused during a commitment (the page is redrawn and says why): stay put.
   if (!await commit({ type: 'reset' }, null)) return;
   await load();
+  if (passwordManaged()) return location.reload(); // the password stays
   showSetup();
 }

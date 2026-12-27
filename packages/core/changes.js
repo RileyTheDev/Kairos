@@ -239,5 +239,14 @@
     // the settings page asks it to, the background applies it.
   }
 
-  Object.assign(U, { withSettingsLock, applyChange, changeEffects });
+  /** What Kairos Locker left in managed storage; {} when there's nothing there. */
+  async function readManaged(api = globalThis.browser) {
+    try {
+      return (await api.storage.managed.get('passwordHash')) || {};
+    } catch {
+      return {}; // Firefox rejects when no policy names this extension
+    }
+  }
+
+  Object.assign(U, { withSettingsLock, applyChange, changeEffects, readManaged });
 })(globalThis.Kairos);

@@ -79,7 +79,7 @@ export default {
     check: 'To check, open chrome://policy, edge://policy, brave://policy or about:policies.',
     next: 'Next steps',
     steps: [
-      'Open Kairos in each browser and set its password, if you haven’t yet. Keep the recovery code somewhere safe.',
+      'Open Kairos’s settings in each browser with the password you chose, and set them up the way you want.',
       'Give the administrator password to someone else to keep.',
       'For every device at home, also filter at your router:',
     ],
@@ -117,6 +117,18 @@ export default {
   error: {
     title: 'Something went wrong',
     status: 'Kairos Locker couldn’t read this computer’s current setup.',
+  },
+
+  password: {
+    title: 'Kairos’s password',
+    note: 'One password for Kairos in every browser you lock. It replaces any password already set there, and stays even if someone erases Kairos’s data or starts a new browser profile. Don’t use the computer’s administrator password.',
+    keep: 'A password is set. Leave these empty to keep it, or type a new one.',
+    first: 'Password',
+    again: 'Password again',
+    short: n => `Use at least ${n} characters for Kairos’s password.`,
+    mismatch: 'The two passwords don’t match.',
+    review: 'The new password, in every browser above',
+    reviewKept: 'The password already set, unchanged',
   },
 
   dns: {

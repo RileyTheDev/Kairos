@@ -188,6 +188,7 @@ mod tests {
             browsers: browsers.iter().map(|s| s.to_string()).collect(),
             protections: protections.iter().map(|s| s.to_string()).collect(),
             dns: None,
+            password: None,
         }
         .normalized()
         .unwrap()
@@ -327,5 +328,26 @@ mod tests {
         state.created.push("SOFTWARE\\Policies".into());
         assert!(state.validate().is_err());
         let _ = lockin::data();
+    }
+
+    #[test]
+    fn the_password_is_one_value_per_browser_and_undo_removes_it() {
+        let mut reg = MemRegistry::default();
+        // Always there on Windows, so never Kairos Locker's to remove.
+        reg.keys.insert("software".into(), Default::default());
+        reg.keys.insert("software\\policies".into(), Default::default());
+        let before = reg.clone();
+        let hash = format!("pbkdf2$210000${}${}", "a".repeat(32), "b".repeat(64));
+        let s = Selection { password: Some(hash.clone()), ..sel(&["edge", "firefox"], &[]) };
+        let state = apply(&mut reg, &s, None);
+        for key in [
+            "SOFTWARE\\Policies\\Microsoft\\Edge\\3rdparty\\extensions\\gnejdmmphcmlonfchikkonagphnfhakl\\policy",
+            "SOFTWARE\\Policies\\Mozilla\\Firefox\\3rdparty\\Extensions\\kairos@rileyeldridge.com",
+        ] {
+            assert_eq!(reg.get(key, "passwordHash").unwrap(), Some(RegData::Sz(hash.clone())), "{key}");
+            assert_eq!(reg.values(key).unwrap().len(), 1);
+        }
+        undo(&mut reg, &state).unwrap();
+        assert_eq!(reg, before);
     }
 }

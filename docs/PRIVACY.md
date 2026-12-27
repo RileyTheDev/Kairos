@@ -32,6 +32,8 @@ If you turn on **Family-safe DNS** in Kairos Locker (off by default), this compu
 
 Kairos Locker itself makes one network request, and only if you turn on **Check for Kairos Locker updates** (off by default): each time you open it, and when you turn the option on, it downloads a small public file that names the latest version, from `raw.githubusercontent.com` (GitHub): `https://raw.githubusercontent.com/RileyTheDev/Kairos/main/apps/desktop/latest.json`. It sends nothing about you or your computer, and never downloads or installs a new version itself. GitHub, like any website, can see that a request came from your internet address. The choice is saved in your own settings folder. With the option off, Kairos Locker makes no network requests at all.
 
+If you set Kairos's password in Kairos Locker, a scrambled form of it (a salted hash, not the password) is kept in your browsers' policies and in Kairos Locker's own record on this computer. Everyone who uses the computer can read that scrambled form, so choose a password that's hard to guess. It's sent nowhere.
+
 ## Contact
 
 Questions about privacy: [kairos@rileyeldridge.com](mailto:kairos@rileyeldridge.com). To report a security problem, use [GitHub's private vulnerability reporting](https://github.com/RileyTheDev/Kairos/security/advisories/new) rather than a public issue.

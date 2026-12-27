@@ -27,7 +27,7 @@ function event() {
   };
 }
 
-function fakeBrowser(initial) {
+function fakeBrowser(initial, managed) {
   const store = JSON.parse(JSON.stringify(initial || {}));
   const session = {};
   const onChanged = event();
@@ -52,6 +52,7 @@ function fakeBrowser(initial) {
         async remove(keys) { for (const k of [].concat(keys)) delete store[k]; },
       },
       onChanged,
+      managed: { async get() { if (!managed) throw new Error('No managed storage'); return JSON.parse(JSON.stringify(managed)); } },
       session: {
         async remove(keys) { for (const k of [].concat(keys)) delete session[k]; },
         async get(k) { return { [k]: JSON.parse(JSON.stringify(session[k] === undefined ? null : session[k])) || undefined }; },
@@ -828,4 +829,52 @@ test('what the visit is for is only told to a tab on that site', async () => {
   await bg.msg({ type: 'grantPass', siteId: 'reddit', intent: 'Check one thread' }, { tab: { id: 7, url: 'moz-extension://id/src/pages/blocked.html' } });
   assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, { tab: { id: 8, url: 'https://www.youtube.com/' } }), null);
   assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, { tab: { id: 9, url: 'https://old.reddit.com/' } }), 'Check one thread');
+});
+
+// ── A password set by the administrator (Kairos Locker) ────
+
+const HASH = `pbkdf2$210000$${'ab'.repeat(16)}$${'cd'.repeat(32)}`;
+const S = U.STORAGE_KEYS.SETTINGS;
+
+test('managed password: an erased Kairos comes back set up, locked and on, without the welcome page', async () => {
+  const bg = boot(null, { fake: fakeBrowser({}, { passwordHash: HASH }) });
+  let opened = 0;
+  bg.browser.runtime.openOptionsPage = () => { opened++; };
+  bg.browser.runtime.onInstalled.fire({ reason: 'install' });
+  await flush();
+  assert.equal(bg.store[S].passwordHash, HASH);
+  assert.equal(bg.store[S].onboardingComplete, true);
+  assert.equal(bg.store[S].enabled, true);
+  assert.equal(opened, 0);
+  bg.navigate('https://www.tiktok.com/', 8);
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 8).url, /blocked\.html/);
+});
+
+test('managed password: replaces the password, recovery code and waiting reset, and keeps the settings', async () => {
+  const saved = { ...on({ enabled: false, passwordHash: HASH.replace('ab', 'ff'), recoveryHash: HASH, sessionTimeout: 15 }), [U.STORAGE_KEYS.RESET]: { startedAt: 1 } };
+  const bg = boot(null, { fake: fakeBrowser(saved, { passwordHash: HASH }) });
+  await flush();
+  assert.equal(bg.store[S].passwordHash, HASH);
+  assert.equal(bg.store[S].recoveryHash, null);
+  assert.equal(bg.store[S].enabled, false); // turned off with the password: still the owner's choice
+  assert.equal(bg.store[S].sessionTimeout, 15);
+  assert.equal(bg.store[U.STORAGE_KEYS.RESET], undefined);
+  // Settings erased or the password swapped while running: put back.
+  await bg.browser.storage.local.set({ [S]: U.normalizeSettings({}) });
+  await flush();
+  assert.equal(bg.store[S].passwordHash, HASH);
+  assert.equal(bg.store[S].enabled, true);
+});
+
+test('managed password: without one, or with a malformed one, nothing changes', async () => {
+  for (const managed of [undefined, {}, { passwordHash: 'letmein' }, { passwordHash: 'pbkdf2$1$00$00' }]) {
+    const bg = boot(null, { fake: fakeBrowser({}, managed) });
+    let opened = 0;
+    bg.browser.runtime.openOptionsPage = () => { opened++; };
+    bg.browser.runtime.onInstalled.fire({ reason: 'install' });
+    await flush();
+    assert.equal(bg.store[S], undefined);
+    assert.equal(opened, 1);
+  }
 });

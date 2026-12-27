@@ -212,6 +212,11 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
     let file = state::path(&ctx.root);
     prepare_state_folder(&file)?;
     let old = state::load(&file)?;
+    // Changing a setup without naming a new password keeps the one it has.
+    let mut selection = selection;
+    if selection.password.is_none() {
+        selection.password = old.as_ref().and_then(|o| o.selection.password.clone());
+    }
     // The record is saved before anything changes (with any entries this
     // change drops, until they're undone), so a failure part-way can be undone.
     let pending = |new: &State| {
@@ -383,7 +388,7 @@ mod tests {
         assert!(s.locked.is_none());
         assert_eq!(s.other_policies, ["Chrome"]);
 
-        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None };
+        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None };
         apply(&ctx, &sel).unwrap();
         let s = status(&ctx).unwrap();
         assert!(s.other_policies.is_empty(), "{:?}", s.other_policies);

@@ -112,6 +112,8 @@ impl State {
             browsers: lockin::browser_ids(),
             protections: lockin::protection_ids(),
             dns: lockin::data().dns.keys().next().cloned(),
+            // Only where it's written matters here.
+            password: Some(String::new()),
         };
         let reg_keys: Vec<String> = plan::windows(&all).iter().map(|c| c.key().to_ascii_lowercase()).collect();
         let files: Vec<String> = dns::MANAGERS

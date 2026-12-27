@@ -13,6 +13,8 @@
 - **Recovery code**, if you made one (General → Security → **Create a recovery code**): it sets a new password, once. Kairos shows the code once, to copy, download or print; it keeps only a scrambled form of it. Keep it somewhere you won't see every day, or give it to someone you trust. **Make a new code** replaces the old one.
 - **Reset Kairos**, after a **24-hour wait** (or the wait before settings open, if that's longer). Until then everything stays on, and the lock screen, settings and the toolbar button say a reset is waiting; anyone can cancel it. When the wait is over, a notification says so, and the lock screen offers **Erase everything now**.
 
+If this computer's administrator set the password with Kairos Locker, neither of these is offered: ask them to change it there.
+
 ### Wait before settings open
 
 General → Security → **Wait before settings open** (no wait, or 1 minute to 1 hour) makes you wait after entering the password, with the settings page open and one of your own words, if you have any. Closing the page starts the wait over, and changing the computer's clock doesn't shorten it. Turning the wait off needs the wait too. Adding restrictions from the toolbar button never waits.

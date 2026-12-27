@@ -4,7 +4,7 @@
  */
 
 import { $, el, download, pickJson, toast } from './dom.js';
-import { state, commit, readReset, cancelReset } from './store.js';
+import { state, passwordManaged, commit, readReset, cancelReset } from './store.js';
 import { renderAll } from './main.js';
 import { renderWords } from './words.js';
 import { renderBudget } from './budget.js';
@@ -67,6 +67,11 @@ export function renderGeneral() {
     : 'Optional: a code that can set a new password if you forget it.';
   $('recovery-create').textContent = settings.recoveryHash ? 'Make a new code' : 'Create a recovery code';
   $('recovery-remove').hidden = !settings.recoveryHash;
+  const managed = passwordManaged();
+  $('password-managed').hidden = !managed;
+  $('recovery-row').hidden = managed;
+  $('password-form').hidden = managed;
+  $('reset-note').textContent = `Erase all settings, presets and usage data${managed ? '. The password stays.' : ' and your password.'}`;
   renderLockinStatus();
 
   renderWords();
@@ -253,6 +258,8 @@ $('import-settings-btn').addEventListener('click', async () => {
 });
 
 $('reset-all-btn').addEventListener('click', async () => {
-  if (!confirm('Erase all Kairos settings, presets, usage data and your password?')) return;
+  if (!confirm(passwordManaged()
+    ? 'Erase all Kairos settings, presets and usage data? The password stays.'
+    : 'Erase all Kairos settings, presets, usage data and your password?')) return;
   await resetEverything();
 });

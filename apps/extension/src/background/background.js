@@ -95,6 +95,11 @@ browser.storage.onChanged.addListener((changes, area) => {
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEYS.BLOCKLIST]) syncFilterRules();
+  // Kairos Locker changed the password, or settings were erased: put it (back) in place.
+  const settings = area === 'local' && changes[STORAGE_KEYS.SETTINGS];
+  if (area === 'managed' || (settings && settings.newValue?.passwordHash !== settings.oldValue?.passwordHash)) {
+    ready.then(() => U.withSettingsLock(syncManaged)).catch(e => console.error('[Kairos] Managed password:', e));
+  }
 });
 
 // ── Migration ──────────────────────────────────────────────
@@ -118,11 +123,27 @@ async function migrateIfNeeded() {
   }
 }
 
-const ready = U.withSettingsLock(migrateIfNeeded).catch(e => console.error('[Kairos] Migration failed:', e));
+/** Puts the administrator's password (Kairos Locker's) in place, if there is one. */
+async function syncManaged() {
+  const managed = await U.readManaged(browser);
+  if (!U.managedPassword(managed)) return;
+  const saved = (await browser.storage.local.get(STORAGE_KEYS.SETTINGS))[STORAGE_KEYS.SETTINGS];
+  const settings = U.normalizeSettings(saved);
+  const next = U.withManaged(settings, managed);
+  const same = ['passwordHash', 'recoveryHash', 'onboardingComplete', 'enabled'].every(k => next[k] === settings[k]);
+  if (!saved || !same) await saveSettings(next);
+  // A reset without the password would only bring this password back.
+  await browser.storage.local.remove(STORAGE_KEYS.RESET);
+}
+
+const ready = U.withSettingsLock(async () => { await migrateIfNeeded(); await syncManaged(); })
+  .catch(e => console.error('[Kairos] Migration failed:', e));
 
 browser.runtime.onInstalled.addListener(async (details) => {
   await ready;
-  if (details.reason === 'install') browser.runtime.openOptionsPage();
+  if (details.reason !== 'install') return;
+  // Set up already by Kairos Locker: nothing to ask.
+  if (!U.managedPassword(await U.readManaged(browser))) browser.runtime.openOptionsPage();
 });
 
 // ── Navigation enforcement ─────────────────────────────────

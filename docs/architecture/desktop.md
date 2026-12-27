@@ -52,6 +52,19 @@ Optional and off by default. The services, their addresses and the browser polic
 
 An app or VPN with its own DNS gets around it.
 
+## Kairos's password
+
+The window asks for a password for Kairos in the locked browsers and hashes it with the extension's own `crypto.js` (PBKDF2, copied in by `sync-packages.js`), so only the hash leaves the page. Locker writes it to each browser's **managed storage**, which only an administrator can change:
+
+| Browser | Windows (under the browser's policy key) | Linux |
+|---|---|---|
+| Chrome, Edge, Brave | `3rdparty\extensions\<id>\policy` → `passwordHash` | `3rdparty` → `extensions` → `<id>` in `kairos.json` |
+| Firefox | `3rdparty\Extensions\<id>` → `passwordHash` | `3rdparty` → `Extensions` → `<id>` in `policies.json`, beside other extensions' |
+
+While it's there, the extension uses that password and no other (`withManaged` in `packages/core/core.js`). A Kairos whose data was erased, or one in a new profile, starts set up, locked and on instead of at the welcome page. Changing the password, recovery codes and the 24-hour reset are off; an administrator changes the password in Locker. Other settings aren't kept, so an erased Kairos comes back with Default ones.
+
+Anyone using the computer can read the hash and try guesses against it, so Locker asks for at least 8 characters. After undo, Firefox keeps the password as an ordinary one.
+
 ## State record and undo
 
 `%ProgramData%\Kairos\locker-state.json` on Windows (the folder is reset to Administrators and SYSTEM full, Users read), `/var/lib/kairos-locker/state.json` on Linux (root, 0644).
@@ -67,7 +80,7 @@ An app or VPN with its own DNS gets around it.
 
 The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux (an AppImage passes its own file), `ShellExecuteExW` with `runas` on Windows. Nothing stays running; there is no service and nothing setuid.
 
-The elevated copy is given only browser and protection names on its command line. It checks them against the policy data and works out every change itself, so nothing it is handed can make it write another key or file. The state record is checked against the same allow-list before undo, so an edited record can't either. Its result goes to `last-run.json` beside the state record, tagged with a run id, for the window or CLI that started it (Windows doesn't pass an elevated process's output back). `--root` (a test folder for the Linux file changes) is refused when running as administrator.
+The elevated copy is given only browser and protection names, and the hash of Kairos's password, on its command line. It checks them against the policy data and works out every change itself, so nothing it is handed can make it write another key or file. The state record is checked against the same allow-list before undo, so an edited record can't either. Its result goes to `last-run.json` beside the state record, tagged with a run id, for the window or CLI that started it (Windows doesn't pass an elevated process's output back). `--root` (a test folder for the Linux file changes) is refused when running as administrator.
 
 ## Network
 

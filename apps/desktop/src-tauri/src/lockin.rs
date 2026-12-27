@@ -6,7 +6,7 @@
 //! write anything else.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -127,6 +127,32 @@ pub struct Selection {
     /// The family-safe DNS service, if chosen (off by default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dns: Option<String>,
+    /// Kairos's password for the locked browsers, as the hash the extension
+    /// checks. It goes to managed storage, so erasing Kairos's own data or
+    /// starting a new profile doesn't get rid of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+}
+
+/// `pbkdf2$<iterations>$<16-byte salt>$<32-byte hash>`, as the extension's
+/// crypto.js writes it.
+pub fn is_password_hash(s: &str) -> bool {
+    let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    match s.split('$').collect::<Vec<_>>()[..] {
+        ["pbkdf2", n, salt, hash] => {
+            matches!(n.len(), 6 | 7) && n.bytes().all(|b| b.is_ascii_digit()) && hex(salt, 32) && hex(hash, 64)
+        }
+        _ => false,
+    }
+}
+
+/// Kairos's ID in a browser: the extension's, from its install policy.
+fn extension_id(browser: &str) -> Option<String> {
+    let install = &data().policies.get(browser)?["install"];
+    match install.get("ExtensionInstallForcelist") {
+        Some(list) => Some(list[0].as_str()?.split(';').next()?.to_string()),
+        None => install["ExtensionSettings"].as_object()?.keys().next().cloned(),
+    }
 }
 
 impl Selection {
@@ -135,6 +161,9 @@ impl Selection {
         let mut v = vec!["--browsers".into(), self.browsers.join(","), "--protections".into(), self.protections.join(",")];
         if let Some(d) = &self.dns {
             v.extend(["--dns".into(), d.clone()]);
+        }
+        if let Some(p) = &self.password {
+            v.extend(["--password-hash".into(), p.clone()]);
         }
         v
     }
@@ -158,6 +187,9 @@ impl Selection {
                 return Err(format!("Unknown DNS service: {d}"));
             }
         }
+        if self.password.as_deref().is_some_and(|p| !is_password_hash(p)) {
+            return Err("That isn't a Kairos password hash.".into());
+        }
         if self.browsers.is_empty() {
             return Err("Choose at least one browser.".into());
         }
@@ -168,6 +200,7 @@ impl Selection {
                 .filter(|p| p == "install" || self.protections.contains(p))
                 .collect(),
             dns: self.dns.clone(),
+            password: self.password.clone(),
         })
     }
 }
@@ -191,6 +224,11 @@ pub fn policies_for(browser: &str, selection: &Selection) -> Map<String, Value> 
     if let Some(Value::Object(policies)) = selection.dns.as_ref().and_then(|d| data().dns_policies.get(d)?.get(browser)) {
         out.extend(policies.clone());
     }
+    // Managed storage: Chromium's name for the section is "extensions", Firefox's "Extensions".
+    if let (Some(hash), Some(id)) = (&selection.password, extension_id(browser)) {
+        let section = if out.contains_key("ExtensionInstallForcelist") { "extensions" } else { "Extensions" };
+        out.insert("3rdparty".into(), json!({ section: { id: { "passwordHash": hash } } }));
+    }
     out
 }
 
@@ -200,13 +238,13 @@ mod tests {
 
     #[test]
     fn selection_refuses_unknown_names() {
-        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None };
+        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None, password: None };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None, password: None };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec![], protections: vec![], dns: None };
+        let s = Selection { browsers: vec![], protections: vec![], dns: None, password: None };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()) };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()), password: None };
         assert!(s.normalized().is_err());
     }
 
@@ -216,6 +254,7 @@ mod tests {
             browsers: vec!["firefox".into(), "chrome".into(), "chrome".into()],
             protections: vec!["devtools".into(), "private".into()],
             dns: None,
+            password: None,
         };
         let n = s.normalized().unwrap();
         assert_eq!(n.browsers, ["chrome", "firefox"]);
@@ -224,9 +263,25 @@ mod tests {
 
     #[test]
     fn brave_uses_the_chrome_web_store_and_disables_tor() {
-        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None };
+        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None, password: None };
         let p = policies_for("brave", &all);
         assert!(p["ExtensionInstallForcelist"][0].as_str().unwrap().starts_with("jfgfnaajlfliffbgoonabobnpghkkknp;"));
         assert_eq!(p["TorDisabled"], Value::Bool(true));
+    }
+
+    #[test]
+    fn only_a_kairos_password_hash_is_accepted() {
+        let good = format!("pbkdf2$210000${}${}", "ab".repeat(16), "cd".repeat(32));
+        assert!(is_password_hash(&good));
+        for bad in ["", "letmein", "pbkdf2$1$00$00", &good.to_uppercase(), &format!("{good}\" /x"), &good.replace("210000", "-10000")] {
+            assert!(!is_password_hash(bad), "{bad}");
+        }
+        let s = Selection { browsers: vec!["edge".into()], password: Some(good.clone()), ..Default::default() }.normalized().unwrap();
+        assert!(s.args().ends_with(&["--password-hash".to_string(), good.clone()]));
+        assert_eq!(
+            policies_for("edge", &s)["3rdparty"],
+            json!({ "extensions": { "gnejdmmphcmlonfchikkonagphnfhakl": { "passwordHash": good } } })
+        );
+        assert_eq!(policies_for("firefox", &s)["3rdparty"]["Extensions"]["kairos@rileyeldridge.com"]["passwordHash"], good.as_str());
     }
 }

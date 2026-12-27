@@ -13,6 +13,7 @@ const { STORAGE_KEYS } = U;
 
 export const state = {
   settings: null,
+  managed: {}, // what Kairos Locker set: see withManaged in packages/core/core.js
   activeTab: 'general',
 };
 
@@ -20,11 +21,15 @@ export async function load() {
   const r = await browser.storage.local.get(STORAGE_KEYS.SETTINGS);
   const saved = r[STORAGE_KEYS.SETTINGS];
   // The background migrates on startup, but don't depend on its timing.
-  state.settings = saved && saved.schemaVersion !== U.SCHEMA_VERSION
+  state.managed = await U.readManaged();
+  state.settings = U.withManaged(saved && saved.schemaVersion !== U.SCHEMA_VERSION
     ? U.migrateSettings(saved).settings
-    : U.normalizeSettings(saved);
+    : U.normalizeSettings(saved), state.managed);
   return state.settings;
 }
+
+/** This computer's administrator set the password, with Kairos Locker. */
+export const passwordManaged = () => !!U.managedPassword(state.managed);
 
 /** Write settings as they are (setup, password). Everything else uses commit(). */
 async function save(next, message = 'Saved') {
@@ -80,6 +85,7 @@ export async function finishPassword(expectedHash, fields, unlock) {
     const current = await load();
     if (current.passwordHash !== expectedHash) return false;
     if (!unlock && !(await sessionValid())) return false;
+    if (fields?.passwordHash && passwordManaged()) return false;
     if (fields) await save({ ...current, ...fields }, null);
     if (unlock) await writeSession(true);
     return true;
@@ -120,11 +126,12 @@ export async function recordTry(ok) {
 // are, so they need no password; finishing waits 24 hours (see commit).
 
 export async function readReset() {
+  if (passwordManaged()) return null; // only the administrator's password erases Kairos
   return (await browser.storage.local.get(STORAGE_KEYS.RESET))[STORAGE_KEYS.RESET] || null;
 }
 
 export async function startReset() {
-  if (await readReset()) return;
+  if (passwordManaged() || await readReset()) return;
   await browser.storage.local.set({ [STORAGE_KEYS.RESET]: { startedAt: Date.now() } });
 }
 
