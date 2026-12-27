@@ -79,8 +79,9 @@ pub struct Browser {
 #[derive(Debug, Clone)]
 pub struct LinuxDir {
     pub dir: String,
-    /// Written only when this command exists (Chromium builds).
-    pub if_command: Option<String>,
+    /// Written only when one of these commands exists (Chromium builds);
+    /// empty: always.
+    pub if_command: Vec<String>,
 }
 
 pub fn data() -> &'static Data {
@@ -106,7 +107,7 @@ pub fn browser(id: &str) -> Option<Browser> {
                 dirs.iter()
                     .map(|d| LinuxDir {
                         dir: d["dir"].as_str().unwrap_or_default().to_string(),
-                        if_command: d["ifCommand"].as_str().map(str::to_string),
+                        if_command: d["ifCommand"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).map(str::to_string).collect(),
                     })
                     .collect()
             })
@@ -132,7 +133,7 @@ pub struct Selection {
     /// starting a new profile doesn't get rid of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
-    /// The guard service (guard.rs). Windows only for now.
+    /// The guard service (guard.rs).
     #[serde(default)]
     pub guard: bool,
 }

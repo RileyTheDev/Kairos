@@ -40,11 +40,13 @@
       name: 'Chrome', family: 'chromium', store: 'chrome',
       windows: 'SOFTWARE\\Policies\\Google\\Chrome', mac: 'com.google.Chrome',
       // Chromium builds read their own folders and install from the Chrome Web Store too;
-      // the Linux script writes those only when Chromium is installed (`ifCommand`).
+      // the Linux script writes those only when Chromium is installed (any `ifCommand`).
+      // The command's name doesn't say which folder: Fedora's is chromium-browser, but
+      // it reads /etc/chromium.
       linux: [
         { dir: '/etc/opt/chrome/policies/managed' },
-        { dir: '/etc/chromium/policies/managed', ifCommand: 'chromium' },
-        { dir: '/etc/chromium-browser/policies/managed', ifCommand: 'chromium-browser' },
+        { dir: '/etc/chromium/policies/managed', ifCommand: ['chromium', 'chromium-browser'] },
+        { dir: '/etc/chromium-browser/policies/managed', ifCommand: ['chromium', 'chromium-browser'] },
       ],
     },
     edge: {
@@ -266,7 +268,7 @@
       lines.push(`# ${BROWSERS[b].name}`);
       for (const { dir, ifCommand } of BROWSERS[b].linux) {
         const file = q(`${dir}/kairos.json`);
-        const cond = ifCommand ? `elif command -v ${ifCommand} >/dev/null 2>&1; then` : 'else';
+        const cond = ifCommand ? `elif ${ifCommand.map(c => `command -v ${c} >/dev/null 2>&1`).join(' || ')}; then` : 'else';
         lines.push(
           `if [ "$undo" = 1 ]; then rm -f ${file}`,
           `${cond} mkdir -p ${q(dir)} && cat > ${file} <<'KAIROS_JSON'`,

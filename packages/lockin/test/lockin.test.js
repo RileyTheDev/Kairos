@@ -167,14 +167,18 @@ test('Linux script: an empty existing policies.json, and none at all', { skip: !
   assert.ok(!fs.existsSync(f2));
 });
 
-test('Linux script: Chromium folders only when Chromium is installed', { skip: !has('sh') && 'needs sh' }, () => {
+test('Linux script: both Chromium folders, only when Chromium is installed', { skip: !has('sh') && 'needs sh' }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lockin-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lockin-bin-'));
-  fs.writeFileSync(path.join(bin, 'chromium'), '#!/bin/sh\n', { mode: 0o755 });
-  // A PATH with sh's own folders plus a fake chromium, but no chromium-browser.
+  const folders = ['etc/chromium', 'etc/chromium-browser'].map(d => path.join(root, d, 'policies/managed/kairos.json'));
+  if (!has('chromium') && !has('chromium-browser')) {
+    runScript(root);
+    assert.ok(!folders.some(f => fs.existsSync(f)));
+  }
+  // Fedora's name for it, though it reads /etc/chromium.
+  fs.writeFileSync(path.join(bin, 'chromium-browser'), '#!/bin/sh\n', { mode: 0o755 });
   runScript(root, [], { PATH: `${bin}:/usr/bin:/bin` });
-  assert.ok(fs.existsSync(path.join(root, 'etc/chromium/policies/managed/kairos.json')));
-  assert.equal(fs.existsSync(path.join(root, 'etc/chromium-browser/policies/managed/kairos.json')), has('chromium-browser'));
+  assert.ok(folders.every(f => fs.existsSync(f)));
 });
 
 test('docs/LOCK_IN.md examples match the generated files', () => {

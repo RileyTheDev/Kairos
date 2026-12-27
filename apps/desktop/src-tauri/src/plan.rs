@@ -273,7 +273,7 @@ pub fn linux(selection: &Selection, has_command: &dyn Fn(&str) -> bool, manager:
         }
         let contents = chromium_json(&policies);
         for d in &browser.linux {
-            if d.if_command.as_deref().is_none_or(has_command) {
+            if d.if_command.is_empty() || d.if_command.iter().any(|c| has_command(c)) {
                 out.push(FileChange::Own {
                     browser: b.clone(),
                     path: format!("{}/kairos.json", d.dir),
@@ -356,9 +356,13 @@ mod tests {
         let without = linux(&sel, &|_| false, None);
         assert_eq!(without.len(), 1);
         assert_eq!(without[0].path(), "/etc/opt/chrome/policies/managed/kairos.json");
-        let with = linux(&sel, &|c| c == "chromium", None);
-        assert_eq!(with.len(), 2);
-        assert_eq!(with[1].path(), "/etc/chromium/policies/managed/kairos.json");
+        // Fedora calls it chromium-browser and reads /etc/chromium, so either
+        // name means both folders.
+        for name in ["chromium", "chromium-browser"] {
+            let with = linux(&sel, &|c| c == name, None);
+            let paths: Vec<&str> = with.iter().map(|c| c.path()).collect();
+            assert_eq!(paths[1..], ["/etc/chromium/policies/managed/kairos.json", "/etc/chromium-browser/policies/managed/kairos.json"]);
+        }
     }
 
     #[test]

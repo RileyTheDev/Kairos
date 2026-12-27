@@ -27,11 +27,17 @@
         },
         {
           "dir": "/etc/chromium/policies/managed",
-          "ifCommand": "chromium"
+          "ifCommand": [
+            "chromium",
+            "chromium-browser"
+          ]
         },
         {
           "dir": "/etc/chromium-browser/policies/managed",
-          "ifCommand": "chromium-browser"
+          "ifCommand": [
+            "chromium",
+            "chromium-browser"
+          ]
         }
       ]
     },
