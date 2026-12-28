@@ -208,9 +208,9 @@
 
         <div class="card">
           <h2>Insights</h2>
-          <p class="muted">A record of daily time on managed sites, shown on the Insights page. Stored only in this browser. Off by default.</p>
+          <p class="muted">A record of daily time in the browser and on managed sites, shown on the Insights page. Stored only in this browser. Off by default.</p>
           <div class="row toggle-row">
-            <label for="analytics-enabled"><span>Keep usage history</span><span class="muted small block">Daily minutes per site, kept for 180 days.</span></label>
+            <label for="analytics-enabled"><span>Keep usage history</span><span class="muted small block">Daily minutes in the browser and on each site Kairos manages, kept for 180 days.</span></label>
             <label class="switch"><input type="checkbox" id="analytics-enabled"><span></span></label>
           </div>
           <div id="analytics-options">
@@ -222,6 +222,15 @@
               <label for="weekly-goal"><span>Weekly goal</span><span class="muted small block">Minutes per week on managed sites. 0 for none.</span></label>
               <input type="number" id="weekly-goal" class="num" min="0" max="10080" step="10">
             </div>
+            <div class="row toggle-row">
+              <label for="track-websites"><span>Time on other websites</span><span class="muted small block">Also record minutes on websites Kairos doesn’t manage, by name. Names only, never pages, and never in private windows.</span></label>
+              <select id="track-websites" class="select">
+                <option value="off">Off</option>
+                <option value="listed">Only websites I choose</option>
+                <option value="all">Every website</option>
+              </select>
+            </div>
+            <div id="track-list"></div>
           </div>
         </div>
 
@@ -455,7 +464,7 @@
     </div>
     <div class="tour-step" data-step="2" hidden>
       <h2>Usage history</h2>
-      <p>Optional: record daily time per site, for the Insights page and a weekly summary notification on Sunday evening.</p>
+      <p>Optional: record daily time in the browser and on each managed site, for the Insights page and a weekly summary notification on Sunday evening.</p>
       <p class="muted small">Stored only in this browser. Never sent anywhere. Can be turned off or deleted at any time.</p>
       <label class="check"><input type="checkbox" id="tour-analytics"><span>Keep usage history</span></label>
     </div>

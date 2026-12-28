@@ -204,6 +204,29 @@ async function urlOf(context) {
     const input = row.querySelector('input[type=checkbox]'); input.checked = true; input.dispatchEvent(new Event('change')); return true; })()`);
   check('unlocked edits apply immediately', !!await waitFor(ext, `${getS}.then(s => s.siteOverrides.youtube?.toggles.hideComments === true)`));
 
+  // Time in the browser, and on other websites: off until chosen.
+  check('time on other websites is off', await evaluate(ext, `${getS}.then(s => s.analytics.websites === 'off') && document.getElementById('track-list').childElementCount === 0`));
+  await evaluate(ext, `(() => { document.getElementById('tab-general').click(); const s = document.getElementById('track-websites'); s.value = 'listed'; s.dispatchEvent(new Event('change')); return true; })()`);
+  await waitFor(ext, `!!document.querySelector('#track-list form')`);
+  await evaluate(ext, `(() => { document.querySelector('#track-list input').value = 'https://www.example.org/page'; document.querySelector('#track-list form').requestSubmit(); return true; })()`);
+  check('a chosen website is listed', !!await waitFor(ext, `${getS}.then(s => s.analytics.websites === 'listed' && s.analytics.websiteList.join() === 'example.org') && /example\.org/.test(document.querySelector('#track-list li')?.textContent || '')`));
+  const recorded = await evaluate(ext, `(async () => {
+    const before = await browser.storage.local.get('kairos_history');
+    const h = structuredClone(before.kairos_history || { days: {} });
+    const U = globalThis.Kairos;
+    U.recordHistory(h, 'youtube', 60, Date.now());
+    U.recordBrowserTime(h, 7200, Date.now(), 'example.org', 1800);
+    await browser.storage.local.set({ kairos_history: h });
+    document.getElementById('tab-insights').click();
+    for (let i = 0; i < 50 && !/2h/.test(document.getElementById('panel-insights').textContent); i++) await new Promise(r => setTimeout(r, 100));
+    const text = document.getElementById('panel-insights').textContent;
+    [...document.querySelectorAll('#panel-insights .seg-btn')][1].click();
+    const month = document.getElementById('panel-insights').textContent;
+    [...document.querySelectorAll('#panel-insights .seg-btn')][0].click();
+    return /2h( 0m)? this week/.test(text) && /example\.org/.test(text) && /Of 2h( 0m)? in the browser/.test(month) ? 'yes' : text.slice(0, 900) + ' | ' + month.slice(0, 200);
+  })()`);
+  check('Insights shows time in the browser and the website', recorded === 'yes', recorded);
+
   // Concurrent page edits share a storage lock with the background picker.
   const other = (await send('browsingContext.create', { type: 'tab' })).context;
   await send('browsingContext.navigate', { context: other, url: BASE + 'src/settings/settings.html', wait: 'complete' });
@@ -354,11 +377,11 @@ async function urlOf(context) {
   await evaluate(ext, `document.querySelector('#panel-insights .hour-grid').scrollIntoView(); true`);
   await shot(ext, 'insights-hours');
   await evaluate(ext, `[...document.querySelectorAll('#panel-insights .seg-btn')].find(b => b.textContent === 'Month').click(); true`);
-  const todayRow = await waitFor(ext, `(() => { const cal = document.querySelector('#panel-insights .calendar'); const rows = cal ? [...cal.closest('.card').querySelectorAll('tbody tr')] : []; return rows.length && rows.at(-1).textContent; })()`);
+  const todayRow = await waitFor(ext, `(() => { const cal = document.querySelector('#panel-insights .calendar'); const rows = cal ? [...cal.closest('.card').querySelectorAll('tbody tr')] : []; return rows.length && rows.at(-1).cells[1].textContent; })()`);
   const calCells = await evaluate(ext, `document.querySelectorAll('#panel-insights .cal-day:not(.blank)').length`);
   const daysInMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
   check('insights: the month view has a square for every day', calCells === daysInMonth, calCells);
-  check('insights: today in the month table matches the history (10 min)', /10$/.test((todayRow || '').trim()), todayRow);
+  check('insights: today in the month table matches the history (10 min)', todayRow === '10', todayRow);
   await evaluate(ext, `window.scrollTo(0, 0); true`);
   await shot(ext, 'insights-month');
 

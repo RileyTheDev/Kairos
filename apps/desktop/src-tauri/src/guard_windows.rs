@@ -1,7 +1,7 @@
 //! The guard on Windows, as a service. Windows reports program starts through
 //! event tracing. See guard.rs and guard_loop.rs.
 
-use crate::guard::{self, Opened, Proc, Running};
+use crate::guard::{self, Opened, Proc, Processor, Running};
 use crate::guard_loop::{self, seen_path, send, Event, Processes, System};
 use crate::winsys::{admin_owned, system_tool};
 use crate::Result;
@@ -116,7 +116,8 @@ fn processes_of(browsers: &[(String, &'static str)]) -> Processes {
 fn details(pid: u32, browser: &str) -> Option<Running> {
     let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     let line = command_line(&h).unwrap_or_default();
-    let extensions_off = browser != "firefox" && (guard::turns_extensions_off(&line) || profiles_off(&h, browser, &line));
+    let dir = if browser == "firefox" { None } else { data_dir(&h, browser, &line) };
+    let extensions_off = browser != "firefox" && (guard::turns_extensions_off(&line) || dir.as_deref().is_some_and(profiles_off));
     let mut session = 0;
     // SAFETY: a valid place for the answer.
     unsafe { ProcessIdToSessionId(pid, &mut session) };
@@ -125,6 +126,7 @@ fn details(pid: u32, browser: &str) -> Option<Running> {
         browser: browser.into(),
         extensions_off,
         preloaded: guard::is_preloaded(&line),
+        first_run: !guard::skips_first_run(&line) && dir.is_some_and(|d| first_run(&d, browser)),
         session,
     })
 }
@@ -147,8 +149,8 @@ fn running(all: &Processes) -> Vec<Running> {
     mains.into_iter().filter_map(|pid| details(pid, &all[&pid].1)).collect()
 }
 
-/// Is any profile set to run without extensions?
-fn profiles_off(h: &Handle, browser: &str, line: &str) -> bool {
+/// Where this Chromium browser keeps its profiles.
+fn data_dir(h: &Handle, browser: &str, line: &str) -> Option<PathBuf> {
     let dir = guard::user_data_dir(line).map(PathBuf::from).or_else(|| {
         let local = home_of(h)?.join(r"AppData\Local");
         Some(local.join(match browser {
@@ -159,12 +161,27 @@ fn profiles_off(h: &Handle, browser: &str, line: &str) -> bool {
     });
     // A drive on this computer only: the system must not sign in to a share
     // someone else names.
-    let Some(dir) = dir.filter(|d| on_a_drive(d)) else { return false };
-    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|p| {
-        let f = p.path().join("Preferences");
-        let small = std::fs::metadata(&f).is_ok_and(|m| m.is_file() && m.len() < 64 << 20);
-        small && std::fs::read(&f).is_ok_and(|b| guard::prefs_turn_extensions_off(&b))
-    })
+    dir.filter(|d| on_a_drive(d))
+}
+
+fn read_plain(f: &Path) -> Option<Vec<u8>> {
+    std::fs::metadata(f).ok().filter(|m| m.is_file() && m.len() < 64 << 20)?;
+    std::fs::read(f).ok()
+}
+
+/// Is any profile set to run without extensions?
+fn profiles_off(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|p| read_plain(&p.path().join("Preferences")).is_some_and(|b| guard::prefs_turn_extensions_off(&b)))
+}
+
+/// May this browser still be showing its first-run pages?
+fn first_run(dir: &Path, browser: &str) -> bool {
+    guard::is_new(dir).unwrap_or(true)
+        || (browser == "chrome" && read_plain(&dir.join("Local State")).is_some_and(|b| guard::first_run_unfinished(&b)))
 }
 
 fn on_a_drive(p: &Path) -> bool {
@@ -414,6 +431,16 @@ impl System for Windows {
     fn watch(&self) -> bool {
         start_trace()
     }
+    fn processor(&self) -> Option<Processor> {
+        let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 3];
+        let p = t.as_mut_ptr();
+        // SAFETY: three valid FILETIMEs.
+        let ok = unsafe { GetSystemTimes(p, p.add(1), p.add(2)) };
+        let [idle, kernel, user] = t.map(|t| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64);
+        // The kernel's time includes the idle time.
+        (ok != 0).then_some(Processor { idle, total: kernel + user })
+    }
+
     fn warn(&self, proc: Proc, text: &str, closes_in: Duration) {
         warn(proc, text, closes_in);
     }

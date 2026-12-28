@@ -3,11 +3,12 @@
  * security, import/export and reset — plus the notice bar and About.
  */
 
-import { $, el, download, pickJson, toast, setSelect } from './dom.js';
+import { $, el, download, pickJson, toast, setSelect, keepDrafts } from './dom.js';
 import { state, passwordManaged, commit, readReset, cancelReset } from './store.js';
 import { renderAll } from './main.js';
 import { renderWords } from './words.js';
 import { renderBudget } from './budget.js';
+import { listEditor } from './filter.js';
 import { resetEverything } from './lock.js';
 import { startTour } from './tour.js';
 import { renderLockinStatus } from './lockin-dialog.js';
@@ -85,6 +86,30 @@ export function renderGeneral() {
   $('analytics-options').hidden = !settings.analytics.enabled;
   $('weekly-report').checked = settings.analytics.weeklyReport;
   $('weekly-goal').value = String(settings.analytics.weeklyGoalMinutes || 0);
+  $('track-websites').value = settings.analytics.websites;
+  renderTrackList();
+}
+
+/** The websites to record time on, while only chosen ones are. */
+function renderTrackList() {
+  const box = $('track-list');
+  const { websites, websiteList: values } = state.settings.analytics;
+  const restore = keepDrafts(box);
+  box.textContent = '';
+  if (websites !== 'listed') return;
+  box.append(listEditor({
+    list: 'websiteList', values, placeholder: 'example.com', label: 'Website to record time on',
+    empty: 'None yet, so nothing is recorded. Add a website; its subdomains count too.',
+    redraw: renderTrackList,
+    change: (type, value, message) => {
+      const host = U.normalizeHost(value);
+      if (!host) throw new Error('That doesn’t look like a website address.');
+      const next = values.filter(v => v !== host);
+      if (type === 'filterAdd') next.push(host);
+      return commit({ type: 'set', values: { 'analytics.websiteList': next } }, message);
+    },
+  }));
+  restore();
 }
 
 export function renderAbout() {
@@ -101,6 +126,12 @@ $('analytics-enabled').addEventListener('change', async (e) => {
     if (del) await browser.storage.local.remove(STORAGE_KEYS.HISTORY);
   }
   setAnalytics('enabled', e.target.checked, e.target.checked ? 'Usage history on — only in this browser' : 'Usage history off');
+});
+$('track-websites').addEventListener('change', async (e) => {
+  const { value } = e.target;
+  const forget = value === 'off' && confirm('Stop recording time on other websites.\n\nAlso delete the websites recorded so far? (Cancel keeps them.)');
+  await setAnalytics('websites', value, { off: 'Other websites aren’t recorded', listed: 'Only websites you choose are recorded', all: 'Every website is recorded — only in this browser' }[value]);
+  if (forget) await browser.runtime.sendMessage({ type: 'forgetWebsites' });
 });
 $('weekly-report').addEventListener('change', e => setAnalytics('weeklyReport', e.target.checked));
 $('weekly-goal').addEventListener('change', (e) => {

@@ -28,8 +28,14 @@ function privateWindowSteps() {
   return 'In Chrome: open chrome://extensions → Kairos → Details, and turn on “Allow in Incognito”.';
 }
 
-/** A list of entries with an Add box and a Remove button on each. */
-function listEditor({ list, site, values, placeholder, label, empty }) {
+/**
+ * A list of entries with an Add box and a Remove button on each. `change`
+ * saves one ('filterAdd' or 'filterRemove', value), then `redraw` shows it.
+ */
+export function listEditor({
+  list, site, values, placeholder, label, empty, redraw = renderFilter,
+  change = (type, value, message) => commit({ type, list, site, value }, message),
+}) {
   const input = el('input', { type: 'text', 'data-draft': `${list}-${site || ''}`, placeholder, 'aria-label': label, maxlength: '200' });
   const form = el('form', { class: 'row filter-add' }, [
     input,
@@ -39,7 +45,7 @@ function listEditor({ list, site, values, placeholder, label, empty }) {
     e.preventDefault();
     if (!input.value.trim()) return;
     try {
-      await commit({ type: 'filterAdd', list, site, value: input.value }, 'Added');
+      await change('filterAdd', input.value, 'Added');
     } catch (error) {
       toast(error.message);
       return;
@@ -47,7 +53,7 @@ function listEditor({ list, site, values, placeholder, label, empty }) {
     // Ready for the next one (the redraw keeps the cursor in the box).
     input.value = '';
     input.focus({ preventScroll: true });
-    renderFilter();
+    redraw();
   });
   return el('div', { class: 'filter-list', 'data-list': list }, [
     values.length
@@ -56,8 +62,8 @@ function listEditor({ list, site, values, placeholder, label, empty }) {
         el('button', {
           class: 'btn', text: 'Remove', 'aria-label': `Remove ${v}`,
           onclick: async () => {
-            await commit({ type: 'filterRemove', list, site, value: v }, 'Removed');
-            renderFilter();
+            await change('filterRemove', v, 'Removed');
+            redraw();
           },
         }),
       ])))

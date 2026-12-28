@@ -298,7 +298,7 @@ test('lastSevenDays: the week ending today vs the week before', () => {
   h = U.recordHistory(h, 'youtube', 60, new Date(2026, 5, 8, 12).getTime()); // Monday, 6 days ago
   h = U.recordHistory(h, 'reddit', 60, new Date(2026, 5, 7, 12).getTime()); // last Sunday: the week before
   h = U.recordHistory(h, 'reddit', 30, new Date(2026, 5, 7, 13).getTime());
-  assert.deepEqual(U.lastSevenDays(h, now), { total: 120, previousTotal: 90 });
+  assert.deepEqual(U.lastSevenDays(h, now), { total: 120, previousTotal: 90, browserTotal: 0 });
 });
 
 test('removing a custom site removes its exception and its presets', () => {

@@ -159,9 +159,12 @@ Turn on **Keep usage history** (General → Insights, or during the introduction
 - time this week, compared with the same days last week,
 - progress toward a **weekly goal**, if one is set,
 - the last 7 days by site (with a table view),
+- **Time in the browser**: all your browsing, on any website, this week and each of the last 7 days. It counts while a browser window is in use, and stops when you switch to another program, lock the computer or leave it for 5 minutes (unless a video or music is playing in the open tab),
 - how often time was borrowed and how often a block applied,
 - **Month** (switch at the top): a calendar of the month, one square per day — brighter is more time — with the month's total compared with the same days of the month before, and where the time went; ‹ › go back up to 180 days,
 - **When the time goes**: the average minutes per hour of each weekday over the last 4 weeks, laid out like the Blocked hours grid, with a button to open Blocked hours. Time by hour is recorded from 0.3 on.
+
+**Time on other websites** (General → Insights, off by default) also records minutes on websites Kairos doesn't manage: **Every website**, or **Only websites I choose**. They then appear in "Where the time went". Kairos keeps the website's name, like `example.org`, never the page, and never one opened in a private window. Turning it off offers to delete the websites recorded so far.
 
 Every chart has a table view, and its squares can be explored with the arrow keys.
 
@@ -169,7 +172,7 @@ A **weekly summary** notification arrives on Sunday evening (can be turned off).
 
 ## The toolbar popup
 
-Shows the current site (preset, time left today), the quick actions above (and **Block this site** on a site Kairos doesn't manage), and today's time per site — for sites with a time limit, and for every site when usage history is on. **Turn on** and **Block Explicit Content → Turn it on** work from the popup; turning anything *off* needs the settings password.
+Shows the current site (preset, time left today), the quick actions above (and **Block this site** on a site Kairos doesn't manage), and today's time per site — for sites with a time limit, and for every site when usage history is on, with your time in the browser below. **Turn on** and **Block Explicit Content → Turn it on** work from the popup; turning anything *off* needs the settings password.
 
 ## Privacy
 

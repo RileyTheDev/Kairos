@@ -33,7 +33,8 @@
 | `webNavigation` | block/redirect feeds and hard-locked sites before they load |
 | `declarativeNetRequest` | Content filtering: the bundled explicit-content blocklist (a static ruleset), the user's own blocked and allowed sites, and the YouTube Restricted Mode header (only on YouTube, which Kairos already has access to) |
 | `notifications` | low-time warning, weekly summary |
-| `alarms` | hourly check for the Sunday weekly report |
+| `alarms` | hourly check for the Sunday weekly report; once a minute, blocked hours and time in the browser |
+| `idle` | not counting time in the browser while the computer is idle or locked (no install warning) |
 | `scripting`, `activeTab` | inject the element picker on user action; register scripts for custom sites |
 
 ## Content-script safety

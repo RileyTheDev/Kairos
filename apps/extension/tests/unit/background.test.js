@@ -31,7 +31,9 @@ function fakeBrowser(initial, managed) {
   const store = JSON.parse(JSON.stringify(initial || {}));
   const session = {};
   const onChanged = event();
-  const calls = { updates: [], notifications: [], registered: null, created: [], alarms: {}, alarmCreates: [], tabUrls: {}, rulesets: [], dynamicRules: [] };
+  // What the person is doing: the focused window and tab, and whether they've left.
+  const use = { focused: true, tab: { id: 1, audible: false, incognito: false }, idle: 'active' };
+  const calls = { use, updates: [], notifications: [], registered: null, created: [], alarms: {}, alarmCreates: [], tabUrls: {}, rulesets: [], dynamicRules: [] };
   const browser = {
     storage: {
       local: {
@@ -87,9 +89,12 @@ function fakeBrowser(initial, managed) {
       create: (props) => { calls.created.push(props); return Promise.resolve(); },
       // What each tab shows before a navigation commits; unknown tabs are blank.
       get: async id => ({ id, url: calls.tabUrls[id] }),
-      query: async () => Object.keys(calls.tabUrls).map(id => ({ id: Number(id), url: calls.tabUrls[id] })),
+      onActivated: event(),
+      query: async q => q.active ? [use.tab] : Object.keys(calls.tabUrls).map(id => ({ id: Number(id), url: calls.tabUrls[id] })),
       onRemoved: event(),
     },
+    windows: { getLastFocused: async () => ({ id: 1, focused: use.focused }), onFocusChanged: event() },
+    idle: { queryState: async () => use.idle, setDetectionInterval() {}, onStateChanged: event() },
     notifications: {
       create: (id, opts) => { calls.notifications.push({ id, ...opts }); return Promise.resolve(id); },
       onClicked: event(),
@@ -238,6 +243,122 @@ test('usage history is recorded only when the user opted in', async () => {
   const day = bg2.store[U.STORAGE_KEYS.HISTORY].days[U.localDateKey(Date.now())];
   assert.equal(day.sites.youtube, 40);
   assert.equal(day.blocks, 1);
+});
+
+/** A background with usage history on, a clock, and `minute()`: the once-a-minute look. */
+async function browsing(analytics = {}) {
+  const clock = noonClock();
+  const bg = boot(on({ analytics: { enabled: true, ...analytics } }), { clock });
+  await flush();
+  const today = () => (bg.store[U.STORAGE_KEYS.HISTORY] || { days: {} }).days[U.localDateKey(clock.now)] || {};
+  const pass = async (seconds, look = () => bg.browser.alarms.onAlarm.fire({ name: 'kairos-schedule' })) => { clock.advance(seconds * 1000); look(); await flush(); };
+  return { bg, clock, today, pass, use: bg.calls.use };
+}
+
+test('time in the browser counts while it is in use, and only then', async () => {
+  const { bg, today, pass, use } = await browsing();
+  await pass(60);
+  await pass(60);
+  assert.equal(today().browser, 120);
+  assert.equal(today().web, undefined, 'websites are opt-in');
+  // Switched to another program 20 seconds later, and back after 5 minutes.
+  use.focused = false;
+  await pass(20, () => bg.browser.windows.onFocusChanged.fire(-1));
+  assert.equal(today().browser, 140);
+  for (let i = 0; i < 4; i++) await pass(60);
+  use.focused = true;
+  await pass(60, () => bg.browser.windows.onFocusChanged.fire(1));
+  assert.equal(today().browser, 140);
+  // Left the computer: the wait up to here counts, the rest doesn't, except with a video playing.
+  use.idle = 'idle';
+  await pass(60, () => bg.browser.idle.onStateChanged.fire('idle'));
+  await pass(60);
+  assert.equal(today().browser, 200);
+  use.tab.audible = true;
+  await pass(60);
+  await pass(60);
+  assert.equal(today().browser, 260);
+  use.idle = 'locked';
+  await pass(1, () => bg.browser.idle.onStateChanged.fire('locked'));
+  await pass(60);
+  assert.equal(today().browser, 261);
+});
+
+test('time in the browser: leaving it without being told counts half of the wait', async () => {
+  const { bg, today, pass, use } = await browsing(); // Chrome on Linux
+  use.focused = false;
+  await pass(60);
+  assert.equal(today().browser, 30);
+  use.focused = true;
+  await pass(20, () => bg.browser.windows.onFocusChanged.fire(1));
+  await pass(60);
+  assert.equal(today().browser, 90);
+  // Away and back between two looks: the same window gets focus again.
+  await pass(40, () => bg.browser.windows.onFocusChanged.fire(1));
+  assert.equal(today().browser, 110);
+  // Another of the browser's windows: never left.
+  await pass(40, () => bg.browser.windows.onFocusChanged.fire(2));
+  assert.equal(today().browser, 150);
+});
+
+test('time in the browser: sleep is not counted, nor is a minute twice', async () => {
+  const { bg, clock, today, pass } = await browsing();
+  await pass(8 * 3600 / 4); // 2 hours asleep
+  assert.equal(today().browser, 90);
+  // A managed site reports the same minute too.
+  const beat = () => bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, { tab: { id: 1, url: 'https://www.youtube.com/' } });
+  for (let i = 0; i < 4; i++) { clock.advance(15000); await beat(); }
+  await pass(0);
+  assert.equal(today().browser, 150);
+  assert.equal(today().sites.youtube, 60);
+  // Music in a background tab: another program is in front, but the site's time counts.
+  bg.calls.use.focused = false;
+  await pass(0);
+  clock.advance(15000);
+  await beat();
+  await flush();
+  assert.equal(today().browser, 165);
+});
+
+test('time in the browser is not kept with history off', async () => {
+  const { bg, today, pass } = await browsing({ enabled: false });
+  await pass(60);
+  assert.deepEqual(today(), {});
+  assert.equal(bg.store[U.STORAGE_KEYS.HISTORY], undefined);
+});
+
+test('time on other websites, by name, only when chosen', async () => {
+  const { bg, today, pass, use } = await browsing({ websites: 'all' });
+  const go = async (url, seconds) => {
+    bg.calls.tabUrls[1] = url;
+    await pass(0, () => bg.browser.webNavigation.onCommitted.fire({ tabId: 1, frameId: 0, url }));
+    if (seconds) await pass(seconds);
+  };
+  await go('https://www.example.com/a?secret=1', 60);
+  await go('https://docs.example.org/x', 30);
+  await go('https://www.youtube.com/', 60); // managed: its own page reports it
+  await go('about:blank', 30);
+  use.tab.incognito = true;
+  await go('https://private.example/', 60);
+  assert.deepEqual(plain(today().web), { 'example.com': 60, 'docs.example.org': 30 });
+  assert.equal(today().browser, 240);
+  use.tab.incognito = false;
+  await pass(0);
+
+  const only = await browsing({ websites: 'listed', websiteList: ['example.org'] });
+  for (const url of ['https://www.example.com/', 'https://docs.example.org/x']) {
+    only.bg.calls.tabUrls[1] = url;
+    await only.pass(0, () => only.bg.browser.tabs.onActivated.fire({ tabId: 1 }));
+    await only.pass(60);
+  }
+  assert.deepEqual(plain(only.today().web), { 'example.org': 60 });
+
+  // Forgetting them needs an unlocked settings page, and keeps the totals.
+  assert.equal((await bg.msg({ type: 'forgetWebsites' })).ok, false);
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now() + 86400000, tabs: [7] };
+  assert.equal((await bg.msg({ type: 'forgetWebsites' })).ok, true);
+  assert.equal(today().web, undefined);
+  assert.equal(today().browser, 240);
 });
 
 test('element picker rules are saved without a password, and only for managed sites', async () => {

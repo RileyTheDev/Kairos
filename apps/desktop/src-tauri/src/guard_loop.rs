@@ -2,7 +2,7 @@
 //! starts, Kairos checks in, or a wait runs out. guard_windows.rs and
 //! guard_linux.rs supply what only the system knows.
 
-use crate::guard::{self, Action, Guard, Opened, Proc, Running, Seen};
+use crate::guard::{self, Action, Guard, Opened, Proc, Processor, Running, Seen};
 use crate::lockin;
 use crate::{state, Result};
 use std::collections::HashMap;
@@ -13,8 +13,9 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-/// A browser's own processes follow it within moments; look once they're there.
-const SETTLE: Duration = Duration::from_secs(3);
+/// A browser's own processes follow it within moments; look once they're
+/// there. Each later one brings another look, until Kairos checks in.
+const SETTLE: Duration = Duration::from_secs(1);
 /// Only if the system won't report program starts.
 const FALLBACK: Duration = Duration::from_secs(15);
 
@@ -37,6 +38,7 @@ pub trait System: Send + Sync + 'static {
     fn owner(&self, peer: SocketAddr, all: &Processes) -> Option<u32>;
     /// Not one of a browser's helper processes.
     fn is_main(&self, pid: u32) -> bool;
+    fn processor(&self) -> Option<Processor>;
     /// Starts reporting program starts through `send`. False if it can't.
     fn watch(&self) -> bool;
     fn warn(&self, proc: Proc, text: &str, closes_in: Duration);
@@ -168,20 +170,22 @@ pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
             Err(RecvTimeoutError::Timeout) => {}
         }
         let now = Instant::now();
+        let due = look.into_iter().chain(g.next()).any(|t| t <= now);
+        let processor = if due { sys.processor() } else { None };
         if look.is_some_and(|t| t <= now) || g.next().is_some_and(|t| t <= now) {
             look = None;
             let all = sys.processes();
-            for r in g.update(now, sys.running(&all)) {
+            for r in g.update(now, sys.running(&all), processor) {
                 sys.gone(r.proc, r.session);
             }
             for (parent, it) in starts.drain(..) {
                 // Started by a browser: one of its own helpers.
                 if !all.contains_key(&parent) {
-                    g.opened(now, &it);
+                    g.opened(now, &it, processor);
                 }
             }
         }
-        for a in g.act(now) {
+        for a in g.act(now, processor) {
             match a {
                 Action::Warn { proc, browser, certain, closes_in } => {
                     let name = lockin::browser(&browser).map(|b| b.name).unwrap_or(browser);

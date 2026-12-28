@@ -1,7 +1,7 @@
 //! The guard on Linux, as a systemd service. The kernel reports program starts
 //! through its process connector. See guard.rs and guard_loop.rs.
 
-use crate::guard::{self, Opened, Proc, Running};
+use crate::guard::{self, Opened, Proc, Processor, Running};
 use crate::guard_loop::{self, seen_path, send, Event, Processes, System};
 use crate::Result;
 use std::collections::HashMap;
@@ -85,6 +85,12 @@ fn parse_stat(text: &str) -> Option<(u32, u64)> {
     Some((rest.get(1)?.parse().ok()?, rest.get(19)?.parse().ok()?))
 }
 
+/// The first line of /proc/stat. Waiting for the disk counts as busy.
+fn parse_processor(text: &str) -> Option<Processor> {
+    let n: Vec<u64> = text.lines().next()?.strip_prefix("cpu ")?.split_whitespace().take(8).filter_map(|x| x.parse().ok()).collect();
+    Some(Processor { idle: *n.get(3)?, total: n.iter().sum() })
+}
+
 fn stat(pid: u32) -> Option<(u32, u64)> {
     parse_stat(&String::from_utf8_lossy(&std::fs::read(proc_file(pid, "stat")).ok()?))
 }
@@ -120,12 +126,12 @@ fn read_plain(path: &Path) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Is any profile set to run without extensions?
-fn profiles_off(pid: u32, uid: u32, browser: &str, line: &str) -> bool {
+/// Where this Chromium browser may keep its profiles.
+fn data_dirs(pid: u32, uid: u32, browser: &str, line: &str) -> Vec<PathBuf> {
     let dirs: Vec<PathBuf> = match guard::user_data_dir(line) {
         Some(d) => vec![PathBuf::from(d)],
         None => {
-            let Some(home) = home_of(uid) else { return false };
+            let Some(home) = home_of(uid) else { return vec![] };
             let chromium = std::fs::read_link(proc_file(pid, "exe")).is_ok_and(|e| e.to_string_lossy().contains("chromium"));
             match browser {
                 "chrome" if chromium => vec![home.join(".config/chromium"), home.join("snap/chromium/common/chromium")],
@@ -135,7 +141,12 @@ fn profiles_off(pid: u32, uid: u32, browser: &str, line: &str) -> bool {
             }
         }
     };
-    dirs.into_iter().filter(|d| d.is_absolute()).any(|dir| {
+    dirs.into_iter().filter(|d| d.is_absolute()).collect()
+}
+
+/// Is any profile set to run without extensions?
+fn profiles_off(dirs: &[PathBuf]) -> bool {
+    dirs.iter().any(|dir| {
         std::fs::read_dir(dir)
             .into_iter()
             .flatten()
@@ -238,11 +249,13 @@ impl System for Linux {
         let line = command_line(pid)?;
         let (_, started) = stat(pid)?;
         let (uid, _) = user_of(pid)?;
+        let dirs = if browser == "firefox" { vec![] } else { data_dirs(pid, uid, browser, &line) };
         Some(Running {
             proc: Proc { pid, started },
             browser: browser.into(),
-            extensions_off: browser != "firefox" && (guard::turns_extensions_off(&line) || profiles_off(pid, uid, browser, &line)),
+            extensions_off: browser != "firefox" && (guard::turns_extensions_off(&line) || profiles_off(&dirs)),
             preloaded: guard::is_preloaded(&line),
+            first_run: browser != "firefox" && !guard::skips_first_run(&line) && dirs.iter().filter_map(|d| guard::is_new(d)).all(|new| new),
             session: uid,
         })
     }
@@ -255,6 +268,10 @@ impl System for Linux {
 
     fn is_main(&self, pid: u32) -> bool {
         command_line(pid).is_some_and(|c| !c.is_empty() && !is_helper(&c))
+    }
+
+    fn processor(&self) -> Option<Processor> {
+        parse_processor(&std::fs::read_to_string("/proc/stat").ok()?)
     }
 
     fn watch(&self) -> bool {
@@ -451,6 +468,7 @@ mod tests {
     fn it_reads_the_kernels_tables() {
         let stat = "1234 (chrome) S) R 77 1 1 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 30 0 987654 1 2 3";
         assert_eq!(parse_stat(stat), Some((77, 987654)));
+        assert_eq!(parse_processor("cpu  10 20 30 400 50 6 7 8 90 0\ncpu0 1\n"), Some(Processor { idle: 400, total: 531 }));
         let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
             0: 0100007F:BA0F 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 111 1\n\
             1: 0100007F:BA0F 0100007F:9C40 01 00000000:00000000 00:00000000 00000000     0        0 222 1\n\

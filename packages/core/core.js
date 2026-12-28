@@ -38,6 +38,8 @@
     PENDING_SITE: 'kairos_pending_site',
     // siteId or the budget -> when it was last credited time (counted once across tabs).
     CREDITED: 'kairos_credited',
+    // { at, on, host, win }: the last look at whether the browser is being used (time in the browser).
+    BROWSER: 'kairos_browser',
     // Wrong passwords or recovery codes in a row: { count, until }.
     FAILS: 'kairos_fails',
   };
@@ -259,6 +261,9 @@
       enabled: false, // opt-in only (spec §7.2)
       weeklyReport: true,
       weeklyGoalMinutes: 0, // 0 = no goal
+      // Time on websites Kairos doesn't manage, by name: 'off', 'all' or 'listed' (opt-in).
+      websites: 'off',
+      websiteList: [], // the only ones recorded with 'listed'
     },
     showMigrationNotice: false,
     // Content filtering (Settings → Content filtering). Applies whenever
@@ -1183,6 +1188,8 @@
     delete merged.schedule;
     merged.customRules = normalizeRules(merged.customRules);
     merged.contentFilter = normalizeContentFilter(merged.contentFilter);
+    if (!['off', 'all', 'listed'].includes(merged.analytics.websites)) merged.analytics.websites = 'off';
+    merged.analytics.websiteList = uniqueList(merged.analytics.websiteList, normalizeHost);
     if (!UNLOCK_DELAYS.includes(merged.unlockDelayMinutes)) merged.unlockDelayMinutes = 0;
     // Minutes of inactivity before settings lock. A missing or zero value
     // (a hand-edited file) would lock settings the moment they open.
@@ -1729,11 +1736,20 @@
   /**
    * history: { days: { 'YYYY-MM-DD': { sites: {siteId: seconds}, hours: [24 × seconds], graces: n, blocks: n } } }
    * `hours` (all sites, by hour of the day) exists from 0.3 on; older days lack it.
+   * From 0.7 a day can also have `browser` (seconds using the browser at all)
+   * and `web` ({host: seconds}, websites Kairos doesn't manage; opt-in).
    */
+  function historyDay(h, now) {
+    // Prune old days
+    const cutoff = localDateKey(now - HISTORY_DAYS * DAY_MS);
+    for (const k of Object.keys(h.days)) if (k < cutoff) delete h.days[k];
+    const key = localDateKey(now);
+    return h.days[key] = h.days[key] || { sites: {}, hours: new Array(24).fill(0), graces: 0, blocks: 0 };
+  }
+
   function recordHistory(history, siteId, seconds, now, extra) {
     const h = history && history.days ? history : { days: {} };
-    const key = localDateKey(now);
-    const day = h.days[key] = h.days[key] || { sites: {}, hours: new Array(24).fill(0), graces: 0, blocks: 0 };
+    const day = historyDay(h, now);
     if (seconds > 0) {
       const s = Math.min(seconds, 60);
       day.sites[siteId] = (day.sites[siteId] || 0) + s;
@@ -1742,10 +1758,56 @@
     }
     if (extra && extra.grace) day.graces = (day.graces || 0) + 1;
     if (extra && extra.block) day.blocks = (day.blocks || 0) + 1;
-    // Prune old days
-    const cutoff = localDateKey(now - HISTORY_DAYS * DAY_MS);
-    for (const k of Object.keys(h.days)) if (k < cutoff) delete h.days[k];
     return h;
+  }
+
+  // Websites named per day: far more than anyone reads, so the history can't grow without end.
+  const MAX_WEBSITES_PER_DAY = 200;
+
+  /** Time in the browser, and on `host` if there is one (seconds may differ: see the background). */
+  function recordBrowserTime(history, seconds, now, host, hostSeconds) {
+    const h = history && history.days ? history : { days: {} };
+    const day = historyDay(h, now);
+    if (seconds > 0) day.browser = (day.browser || 0) + seconds;
+    if (host && hostSeconds > 0) {
+      const web = day.web = day.web || {};
+      if (host in web || Object.keys(web).length < MAX_WEBSITES_PER_DAY) web[host] = (web[host] || 0) + hostSeconds;
+    }
+    return h;
+  }
+
+  /** Forget which websites were visited; the totals stay. */
+  function forgetWebsites(history) {
+    for (const day of Object.values((history && history.days) || {})) delete day.web;
+    return history;
+  }
+
+  /** The name to record time on `url` under, or null: only what the user opted in to, and not what's counted already. */
+  function websiteToRecord(settings, url) {
+    const { enabled, websites, websiteList } = settings.analytics;
+    if (!enabled || websites === 'off' || !/^https?:/.test(url || '')) return null;
+    const host = normalizeHost(url);
+    if (!host) return null;
+    // A managed site's own time is recorded by its page, while Kairos works on it.
+    const profile = findProfileForUrl(url, settings);
+    if (profile && getEffectiveConfig(settings, profile.id).active) return null;
+    if (websites === 'all') return host;
+    // Subdomains count toward the listed website; the closest one, if several match.
+    return websiteList.filter(d => hostMatches(host, [d])).sort((a, b) => b.length - a.length)[0] || null;
+  }
+
+  /** What the browser's own time adds to a day. */
+  const browserPart = day => ({ browser: (day && Number(day.browser)) || 0, web: { ...((day && day.web) || {}) } });
+
+  /** Totals over some days: the browser's time, and every site and website by time. */
+  function sumBrowser(days) {
+    const all = {};
+    for (const d of days) for (const [s, v] of [...Object.entries(d.sites), ...Object.entries(d.web)]) all[s] = (all[s] || 0) + v;
+    return {
+      browserTotal: days.reduce((a, d) => a + d.browser, 0),
+      hasWeb: days.some(d => Object.keys(d.web).length > 0),
+      allSites: Object.entries(all).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
+    };
   }
 
   /** Midnight (local) of the day containing ts. */
@@ -1766,7 +1828,7 @@
       const key = localDateKey(d.getTime());
       const day = (history && history.days && history.days[key]) || { sites: {}, graces: 0, blocks: 0 };
       const total = Object.values(day.sites || {}).reduce((a, b) => a + b, 0);
-      out.push({ key, date: d.getTime(), total, sites: { ...day.sites }, graces: day.graces || 0, blocks: day.blocks || 0 });
+      out.push({ key, date: d.getTime(), total, sites: { ...day.sites }, graces: day.graces || 0, blocks: day.blocks || 0, ...browserPart(day) });
     }
     return out;
   }
@@ -1782,6 +1844,7 @@
       sites: { ...sites },
       hasData: !!day,
       hours: day && Array.isArray(day.hours) && day.hours.length === 24 ? day.hours.slice() : null,
+      ...browserPart(day),
     };
   }
 
@@ -1818,6 +1881,7 @@
       total: days.reduce((a, d) => a + d.total, 0),
       previousTotal,
       previousHasData,
+      ...sumBrowser(days),
       topSites: Object.entries(sites).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
     };
   }
@@ -1857,7 +1921,7 @@
   function lastSevenDays(history, now) {
     const days = historyDays(history, 14, now);
     const sum = list => list.reduce((a, d) => a + d.total, 0);
-    return { total: sum(days.slice(7)), previousTotal: sum(days.slice(0, 7)) };
+    return { total: sum(days.slice(7)), previousTotal: sum(days.slice(0, 7)), browserTotal: sumBrowser(days.slice(7)).browserTotal };
   }
 
   /** This week (Mon→today) vs the same span of last week, plus totals by site. */
@@ -1876,6 +1940,8 @@
       total: sum(thisWeek),
       lastWeekSameSpan: sum(lastWeekSameSpan),
       lastWeekTotal: sum(lastWeekFull),
+      ...sumBrowser(thisWeek),
+      browserLastWeekSameSpan: sumBrowser(lastWeekSameSpan).browserTotal,
       graces: thisWeek.reduce((a, d) => a + d.graces, 0),
       topSites: Object.entries(bySite).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
     };
@@ -1989,6 +2055,9 @@
     addUsage,
     takeGrace,
     recordHistory,
+    recordBrowserTime,
+    forgetWebsites,
+    websiteToRecord,
     historyDays,
     monthSummary,
     hourGrid,

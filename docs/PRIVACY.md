@@ -18,7 +18,7 @@ Kairos makes one kind of network request, and only if you turn on **Keep the lis
 
 Kairos stores your settings, saved presets, personal reminder text, content filtering lists, and salted password hash in extension storage. With list updates on, it also stores the differences between the downloaded lists and the built-in one. Time and visit counters support the limits you choose. The browser session also holds temporary accounting and pause information.
 
-If you enable Insights, Kairos records daily totals by managed site, hourly totals, blocks and use of borrowed time. When recording activity it prunes older daily records. In General you can turn history off and choose whether to delete earlier records. You can also delete history in Insights or reset Kairos to clear its settings and usage data.
+If you enable Insights, Kairos records daily totals by managed site, the total time the browser was in use each day, hourly totals, blocks and use of borrowed time. To count time in the browser, it checks whether a browser window has focus and whether the computer is idle or locked. Only if you also turn on **Time on other websites** (off by default) does it record daily minutes for websites it doesn't manage, either every website or only ones you list. It keeps their names (such as `example.org`), never page addresses, and never records them in private windows. All of this stays in your browser. When recording activity it prunes older daily records. In General you can turn history off and choose whether to delete earlier records. You can also delete history in Insights or reset Kairos to clear its settings and usage data.
 
 ## Exports
 

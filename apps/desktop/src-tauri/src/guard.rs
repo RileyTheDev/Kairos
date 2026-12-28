@@ -10,17 +10,27 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Where Kairos checks in, on this computer only.
 pub const PORT: u16 = 47631;
 
-/// Kairos usually checks in within seconds. Before the first message:
-const QUIET: Duration = Duration::from_secs(120);
-/// From the message to closing: enough for the browser to reinstall Kairos.
-const REINSTALL: Duration = Duration::from_secs(300);
-/// When extensions are certainly off, waiting won't bring Kairos back.
-const CERTAIN: Duration = Duration::from_secs(20);
+/// Kairos usually checks in within seconds of its browser starting. Until
+/// this long has passed, a missing one can't be told from one still starting.
+const STARTING: Duration = Duration::from_secs(15);
+/// On an overloaded computer (just signed in, Windows updating) Kairos can take
+/// a minute to start: the wait goes on while the processor is busy, up to this.
+const OVERLOADED: Duration = Duration::from_secs(120);
+/// A browser holds Kairos back while it shows its first-run pages, and nobody
+/// can browse until those are done: time to choose, and to sign in.
+const FIRST_RUN: Duration = Duration::from_secs(300);
+/// How long after its folder was made a browser may still be on those pages.
+const NEW: Duration = Duration::from_secs(600);
+/// From the message to closing.
+const NOTICE: Duration = Duration::from_secs(30);
+/// Closing can fail: before the next try.
+const AGAIN: Duration = Duration::from_secs(20);
 
 /// Windows always; Linux where systemd can run it.
 pub fn available() -> bool {
@@ -44,6 +54,8 @@ pub struct Running {
     /// Started with no window (Edge and Chrome do this at sign-in to open
     /// faster). It loads no extensions until someone opens it.
     pub preloaded: bool,
+    /// Perhaps still showing its first-run pages.
+    pub first_run: bool,
     /// Whose desktop it's on.
     pub session: u32,
 }
@@ -78,6 +90,37 @@ struct Watch {
     /// When to warn, then when to close. None: nothing is due.
     due: Option<Instant>,
     warned: bool,
+    /// When a busy processor is no longer a reason to wait.
+    latest: Instant,
+    /// The processor's time when this wait began.
+    since: Option<Processor>,
+}
+
+/// Processor time since the computer started, in any unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Processor {
+    pub idle: u64,
+    pub total: u64,
+}
+
+impl Processor {
+    /// Was there hardly any to spare between then and now?
+    fn was_busy(then: Option<Processor>, now: Option<Processor>) -> bool {
+        let (Some(a), Some(b)) = (then, now) else { return false };
+        let total = b.total.saturating_sub(a.total);
+        total > 0 && b.idle.saturating_sub(a.idle) * 5 < total
+    }
+}
+
+impl Running {
+    /// How long Kairos may take to check in before the message.
+    fn patience(&self) -> Duration {
+        if self.first_run {
+            FIRST_RUN
+        } else {
+            STARTING
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -90,13 +133,13 @@ impl Guard {
     /// `already`: browsers running before the guard. They're left alone until
     /// they restart: Kairos may have checked in with nobody listening.
     pub fn new(seen: Seen, already: Vec<Running>) -> Guard {
-        let watches = already.into_iter().map(|running| Watch { running, ok: true, due: None, warned: false }).collect();
+        let watches = already.into_iter().map(|running| Watch { running, ok: true, due: None, warned: false, latest: Instant::now(), since: None }).collect();
         Guard { seen, watches }
     }
 
     /// The browsers running now, after one started. Returns those it had
     /// warned about that have closed.
-    pub fn update(&mut self, now: Instant, running: Vec<Running>) -> Vec<Running> {
+    pub fn update(&mut self, now: Instant, running: Vec<Running>, processor: Option<Processor>) -> Vec<Running> {
         let (still, closed): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.watches).into_iter().partition(|w| running.iter().any(|r| r.proc == w.running.proc));
         self.watches = still;
@@ -109,23 +152,24 @@ impl Guard {
             } else if r.preloaded {
                 None
             } else {
-                self.seen.browsers.contains(&r.browser).then(|| now + QUIET)
+                self.seen.browsers.contains(&r.browser).then(|| now + r.patience())
             };
-            self.watches.push(Watch { running: r, ok: false, due, warned: false });
+            self.watches.push(Watch { running: r, ok: false, due, warned: false, latest: now + OVERLOADED, since: processor });
         }
         closed.into_iter().filter(|w| w.warned).map(|w| w.running).collect()
     }
 
     /// Someone opened a browser. If it was preloaded, the new program hands
     /// over to that one and ends, and Kairos should start in it now.
-    pub fn opened(&mut self, now: Instant, o: &Opened) {
+    pub fn opened(&mut self, now: Instant, o: &Opened, processor: Option<Processor>) {
         if !self.seen.browsers.contains(&o.browser) {
             return;
         }
         for w in &mut self.watches {
             let r = &w.running;
             if r.preloaded && !w.ok && w.due.is_none() && r.browser == o.browser && r.session == o.session && r.proc.pid != o.pid {
-                w.due = Some(now + QUIET);
+                w.due = Some(now + r.patience());
+                (w.latest, w.since) = (now + OVERLOADED, processor);
             }
         }
     }
@@ -139,7 +183,7 @@ impl Guard {
             Some(w) if w.running.extensions_off => {}
             Some(w) => (w.ok, w.due) = (true, None),
             None if running.extensions_off => {}
-            None => self.watches.push(Watch { running, ok: true, due: None, warned: false }),
+            None => self.watches.push(Watch { running, ok: true, due: None, warned: false, latest: Instant::now(), since: None }),
         }
         first
     }
@@ -157,7 +201,7 @@ impl Guard {
         self.watches.iter().filter_map(|w| w.due).min()
     }
 
-    pub fn act(&mut self, now: Instant) -> Vec<Action> {
+    pub fn act(&mut self, now: Instant, processor: Option<Processor>) -> Vec<Action> {
         let mut out = vec![];
         for w in &mut self.watches {
             if !w.due.is_some_and(|d| d <= now) {
@@ -166,13 +210,14 @@ impl Guard {
             let Running { proc, browser, extensions_off: certain, .. } = w.running.clone();
             if w.warned {
                 out.push(Action::Close { proc });
-                // Closing can fail; try again rather than give up.
-                w.due = Some(now + CERTAIN);
+                w.due = Some(now + AGAIN);
+            } else if !certain && now < w.latest && Processor::was_busy(w.since, processor) {
+                w.due = Some(now + STARTING);
+                w.since = processor;
             } else {
-                let closes_in = if certain { CERTAIN } else { REINSTALL };
-                out.push(Action::Warn { proc, browser, certain, closes_in });
+                out.push(Action::Warn { proc, browser, certain, closes_in: NOTICE });
                 w.warned = true;
-                w.due = Some(now + closes_in);
+                w.due = Some(now + NOTICE);
             }
         }
         out
@@ -217,6 +262,36 @@ pub fn prefs_turn_extensions_off(preferences: &[u8]) -> bool {
         .is_some_and(|v| v == serde_json::Value::Bool(true))
 }
 
+/// Started with a switch that skips the first-run pages.
+pub fn skips_first_run(command_line: &str) -> bool {
+    command_line.to_ascii_lowercase().contains("-no-first-run")
+}
+
+/// Was this Chromium browser's folder made just now, so that it may still show
+/// its first-run pages? `None`: there's no folder yet.
+pub fn is_new(data_dir: &Path) -> Option<bool> {
+    // Made when the browser first starts there.
+    let made = std::fs::metadata(data_dir.join("First Run")).or_else(|_| std::fs::metadata(data_dir)).ok()?;
+    let at = made.created().or_else(|_| made.modified()).ok()?;
+    // A time in the future is a clock that was moved, not a new folder.
+    Some(at.elapsed().is_ok_and(|age| age < NEW))
+}
+
+/// Chrome on Windows notes when someone has finished its first-run pages;
+/// until then it shows them at every start.
+pub fn first_run_unfinished(local_state: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct State {
+        browser: Option<Browser>,
+    }
+    #[derive(Deserialize)]
+    struct Browser {
+        first_run_finished: Option<bool>,
+    }
+    serde_json::from_slice::<State>(local_state)
+        .is_ok_and(|s| s.browser.and_then(|b| b.first_run_finished) != Some(true))
+}
+
 /// The value of `--user-data-dir`, if the command line has one.
 pub fn user_data_dir(command_line: &str) -> Option<String> {
     let at = command_line.to_ascii_lowercase().find("-user-data-dir=")? + "-user-data-dir=".len();
@@ -257,8 +332,7 @@ pub fn is_kairos(origin: &str, browser: &str) -> bool {
 
 /// The message, in plain words.
 pub fn message(browser: &str, certain: bool, closes_in: Duration) -> String {
-    let s = closes_in.as_secs();
-    let time = if s >= 120 { format!("{} minutes", s / 60) } else { format!("{s} seconds") };
+    let time = format!("{} seconds", closes_in.as_secs());
     if certain {
         format!(
             "{browser} was started with extensions turned off, so Kairos can't run. It will close in {time}.\n\n\
@@ -266,8 +340,8 @@ pub fn message(browser: &str, certain: bool, closes_in: Duration) -> String {
         )
     } else {
         format!(
-            "Kairos isn't running in {browser}. {browser} may still be installing it, or waiting for you to finish its setup pages. If Kairos hasn't started in {time}, {browser} will close.\n\n\
-             Save anything you're working on. Opening {browser} again usually fixes this; if not, ask the person who manages this computer."
+            "Kairos isn't running in {browser}. If it hasn't started in {time}, {browser} will close.\n\n\
+             Save anything you're working on, and finish {browser}'s setup pages if it shows them: Kairos starts after those. Opening {browser} again usually fixes this; if not, ask the person who manages this computer."
         )
     }
 }
@@ -277,7 +351,7 @@ mod tests {
     use super::*;
 
     fn run(pid: u32, off: bool) -> Running {
-        Running { proc: Proc { pid, started: 1 }, browser: "chrome".into(), extensions_off: off, preloaded: false, session: 1 }
+        Running { proc: Proc { pid, started: 1 }, browser: "chrome".into(), extensions_off: off, preloaded: false, first_run: false, session: 1 }
     }
     fn seen() -> Seen {
         Seen { browsers: ["chrome".to_string()].into() }
@@ -287,13 +361,13 @@ mod tests {
     fn a_browser_with_kairos_needs_nothing_more() {
         let t = Instant::now();
         let mut g = Guard::new(seen(), vec![]);
-        g.update(t, vec![run(1, false)]);
+        g.update(t, vec![run(1, false)], None);
         assert!(g.next().is_some());
         assert!(!g.check_in(run(1, false)));
         assert_eq!(g.next(), None);
         // Checking in before the guard noticed the start counts too.
         g.check_in(run(2, false));
-        g.update(t, vec![run(1, false), run(2, false)]);
+        g.update(t, vec![run(1, false), run(2, false)], None);
         assert_eq!(g.next(), None);
         assert!(g.is_ok(2));
     }
@@ -302,37 +376,38 @@ mod tests {
     fn without_kairos_it_warns_then_closes_and_a_late_check_in_stops_that() {
         let t = Instant::now();
         let mut g = Guard::new(seen(), vec![]);
-        g.update(t, vec![run(1, false), run(2, false)]);
-        assert!(g.act(t + QUIET / 2).is_empty());
-        let t = t + QUIET;
-        assert_eq!(g.act(t).len(), 2);
+        g.update(t, vec![run(1, false), run(2, false)], None);
+        assert!(g.act(t + STARTING / 2, None).is_empty());
+        let t = t + STARTING;
+        assert_eq!(g.act(t, None).len(), 2);
         g.check_in(run(2, false));
-        assert!(g.act(t + REINSTALL / 2).is_empty());
-        assert_eq!(g.act(t + REINSTALL), [Action::Close { proc: run(1, false).proc }]);
+        assert!(g.act(t + NOTICE / 2, None).is_empty());
+        assert_eq!(g.act(t + NOTICE, None), [Action::Close { proc: run(1, false).proc }]);
         // Gone: nothing left to wait for, and its message can go.
-        assert_eq!(g.update(t, vec![run(2, false)]), [run(1, false)]);
+        assert_eq!(g.update(t, vec![run(2, false)], None), [run(1, false)]);
         assert_eq!(g.next(), None);
     }
 
     #[test]
-    fn extensions_off_is_quick_and_another_profile_cannot_vouch() {
+    fn extensions_off_is_warned_at_once_and_another_profile_cannot_vouch() {
         let t = Instant::now();
         let mut g = Guard::default();
-        g.update(t, vec![run(1, true)]);
-        assert!(matches!(g.act(t)[..], [Action::Warn { certain: true, .. }]));
+        g.update(t, vec![run(1, true)], None);
+        assert!(matches!(g.act(t, None)[..], [Action::Warn { certain: true, .. }]));
         g.check_in(run(1, true));
-        assert_eq!(g.act(t + CERTAIN), [Action::Close { proc: run(1, true).proc }]);
+        assert!(g.act(t + NOTICE / 2, None).is_empty());
+        assert_eq!(g.act(t + NOTICE, None), [Action::Close { proc: run(1, true).proc }]);
     }
 
     #[test]
     fn it_does_not_insist_before_kairos_has_ever_checked_in() {
         let t = Instant::now();
         let mut g = Guard::new(Seen::default(), vec![run(9, false)]);
-        g.update(t, vec![run(9, false), run(1, false)]);
+        g.update(t, vec![run(9, false), run(1, false)], None);
         assert_eq!(g.next(), None);
         assert!(g.check_in(run(1, false)), "the first one is saved");
-        g.update(t, vec![run(9, false), run(1, false), run(2, false)]);
-        assert_eq!(g.next(), Some(t + QUIET), "from then on it does; browsers from before stay exempt");
+        g.update(t, vec![run(9, false), run(1, false), run(2, false)], None);
+        assert_eq!(g.next(), Some(t + STARTING), "from then on it does; browsers from before stay exempt");
     }
 
     #[test]
@@ -341,20 +416,70 @@ mod tests {
         let pre = Running { preloaded: true, ..run(1, false) };
         let open = |pid, session| Opened { pid, browser: "chrome".into(), session };
         let mut g = Guard::new(seen(), vec![]);
-        g.update(t, vec![pre.clone()]);
-        g.opened(t, &open(1, 1)); // its own start
-        g.opened(t, &open(5, 2)); // on someone else's desktop
+        g.update(t, vec![pre.clone()], None);
+        g.opened(t, &open(1, 1), None); // its own start
+        g.opened(t, &open(5, 2), None); // on someone else's desktop
         assert_eq!(g.next(), None);
-        g.opened(t, &open(5, 1));
-        assert_eq!(g.next(), Some(t + QUIET));
-        g.opened(t + QUIET / 2, &open(6, 1));
-        assert_eq!(g.next(), Some(t + QUIET), "opening it again doesn't start the wait over");
+        g.opened(t, &open(5, 1), None);
+        assert_eq!(g.next(), Some(t + STARTING));
+        g.opened(t + STARTING / 2, &open(6, 1), None);
+        assert_eq!(g.next(), Some(t + STARTING), "opening it again doesn't start the wait over");
         g.check_in(pre.clone());
-        g.opened(t + QUIET, &open(7, 1));
+        g.opened(t + STARTING, &open(7, 1), None);
         assert_eq!(g.next(), None);
         // Extensions off is still caught at once.
-        g.update(t, vec![pre, Running { preloaded: true, ..run(2, true) }]);
+        g.update(t, vec![pre, Running { preloaded: true, ..run(2, true) }], None);
         assert_eq!(g.next(), Some(t));
+    }
+
+    #[test]
+    fn first_run_pages_get_time_but_not_with_extensions_off() {
+        let t = Instant::now();
+        let mut g = Guard::new(seen(), vec![]);
+        g.update(t, vec![Running { first_run: true, ..run(1, false) }], None);
+        assert!(g.act(t + STARTING + NOTICE, None).is_empty());
+        assert_eq!(g.act(t + FIRST_RUN, None).len(), 1);
+        assert_eq!(g.act(t + FIRST_RUN + NOTICE, None), [Action::Close { proc: run(1, false).proc }]);
+        g.update(t, vec![Running { first_run: true, ..run(2, true) }], None);
+        assert_eq!(g.act(t, None).len(), 1);
+    }
+
+    #[test]
+    fn an_overloaded_computer_gets_more_time_but_not_for_ever() {
+        let t = Instant::now();
+        // 100 units a second, `spare` percent of them idle.
+        let at = |s: u64, spare: u64| Some(Processor { idle: s * spare, total: s * 100 });
+        let mut g = Guard::new(seen(), vec![]);
+        g.update(t, vec![run(1, false)], at(0, 0));
+        let mut s = 0;
+        while g.act(t + Duration::from_secs(s), at(s, 5)).is_empty() {
+            s += 1;
+        }
+        assert_eq!(s, OVERLOADED.as_secs());
+        // An ordinary one doesn't, nor does a browser with extensions off.
+        let mut g = Guard::new(seen(), vec![]);
+        g.update(t, vec![run(1, false), run(2, true)], at(0, 0));
+        assert_eq!(g.act(t, at(0, 0)).len(), 1);
+        assert_eq!(g.act(t + STARTING, at(15, 60)).len(), 1);
+        // It calms down: warned at the end of that wait.
+        let mut g = Guard::new(seen(), vec![]);
+        g.update(t, vec![run(1, false)], at(0, 0));
+        assert!(g.act(t + STARTING, at(15, 5)).is_empty());
+        assert_eq!(g.act(t + STARTING * 2, Some(Processor { idle: 75 + 900, total: 3000 })).len(), 1);
+    }
+
+    #[test]
+    fn knows_a_new_browser_folder() {
+        let dir = std::env::temp_dir().join(format!("kairos-new-{}", std::process::id()));
+        assert_eq!(is_new(&dir), None);
+        std::fs::create_dir(&dir).unwrap();
+        assert_eq!(is_new(&dir), Some(true));
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(first_run_unfinished(br#"{"browser":{"x":1}}"#));
+        assert!(first_run_unfinished(b"{}"));
+        assert!(skips_first_run("chrome.exe --No-First-Run x") && !skips_first_run("chrome.exe"));
+        assert!(!first_run_unfinished(br#"{"browser":{"first_run_finished":true}}"#));
+        assert!(!first_run_unfinished(b"not json"));
     }
 
     #[test]

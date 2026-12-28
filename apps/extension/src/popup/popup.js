@@ -192,7 +192,10 @@ async function main() {
     const history = settings.analytics.enabled
       ? (await browser.storage.local.get(U.STORAGE_KEYS.HISTORY))[U.STORAGE_KEYS.HISTORY]
       : null;
-    const todayFromHistory = history ? U.historyDays(history, 1, Date.now())[0].sites : null;
+    const today = history ? U.historyDays(history, 1, Date.now())[0] : null;
+    const todayFromHistory = today && today.sites;
+    $('today-browser').textContent = today ? `${U.formatMinutes(today.browser)} in the browser today` : '';
+    show('today-browser', !!today && today.browser >= 60);
     const statuses = await Promise.all(U.getProfiles(settings).map(profile =>
       browser.runtime.sendMessage({ type: 'getStatus', siteId: profile.id }).catch(() => null).then(res => ({ profile, res }))));
 
