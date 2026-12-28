@@ -26,6 +26,8 @@
     BLOCKLIST: 'kairos_blocklist',
     // A reset started from the lock screen without the password: { startedAt, notified }.
     RESET: 'kairos_reset',
+    // Kairos Locker's values, as last read: see readManaged.
+    MANAGED: 'kairos_managed',
     // Session storage, emptied when the browser restarts and when Kairos is
     // updated (so the old mm_* names of the next three need no migration):
     // siteId -> { text, visitAt }, what the current visit is for.

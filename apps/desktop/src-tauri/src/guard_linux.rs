@@ -126,7 +126,7 @@ fn read_plain(path: &Path) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Where this Chromium browser may keep its profiles.
+/// Where this browser may keep its profiles.
 fn data_dirs(pid: u32, uid: u32, browser: &str, line: &str) -> Vec<PathBuf> {
     let dirs: Vec<PathBuf> = match guard::user_data_dir(line) {
         Some(d) => vec![PathBuf::from(d)],
@@ -136,6 +136,7 @@ fn data_dirs(pid: u32, uid: u32, browser: &str, line: &str) -> Vec<PathBuf> {
             match browser {
                 "chrome" if chromium => vec![home.join(".config/chromium"), home.join("snap/chromium/common/chromium")],
                 "chrome" => vec![home.join(".config/google-chrome")],
+                "firefox" => vec![home.join(".mozilla/firefox"), home.join(".config/mozilla/firefox"), home.join("snap/firefox/common/.mozilla/firefox")],
                 "edge" => vec![home.join(".config/microsoft-edge")],
                 _ => vec![home.join(".config/BraveSoftware/Brave-Browser")],
             }
@@ -268,6 +269,12 @@ impl System for Linux {
 
     fn is_main(&self, pid: u32) -> bool {
         command_line(pid).is_some_and(|c| !c.is_empty() && !is_helper(&c))
+    }
+
+    fn installed(&self, r: &Running) -> Option<bool> {
+        let line = command_line(r.proc.pid)?;
+        let (uid, _) = user_of(r.proc.pid)?;
+        guard::has_kairos(&data_dirs(r.proc.pid, uid, &r.browser, &line), &r.browser)
     }
 
     fn processor(&self) -> Option<Processor> {

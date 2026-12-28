@@ -54,7 +54,7 @@ function fakeBrowser(initial, managed) {
         async remove(keys) { for (const k of [].concat(keys)) delete store[k]; },
       },
       onChanged,
-      managed: { async get() { if (!managed) throw new Error('No managed storage'); return JSON.parse(JSON.stringify(managed)); } },
+      managed: { async get() { await calls.managedWait; if (!managed) throw new Error('No managed storage'); return JSON.parse(JSON.stringify(managed)); } },
       session: {
         async remove(keys) { for (const k of [].concat(keys)) delete session[k]; },
         async get(k) { return { [k]: JSON.parse(JSON.stringify(session[k] === undefined ? null : session[k])) || undefined }; },
@@ -299,6 +299,16 @@ test('time in the browser: leaving it without being told counts half of the wait
   // Another of the browser's windows: never left.
   await pass(40, () => bg.browser.windows.onFocusChanged.fire(2));
   assert.equal(today().browser, 150);
+  // Chrome on Windows can say "no window" last when coming back.
+  use.focused = false;
+  await pass(10, () => bg.browser.windows.onFocusChanged.fire(-1));
+  await pass(10);
+  use.focused = true;
+  bg.browser.windows.onFocusChanged.fire(1);
+  bg.browser.windows.onFocusChanged.fire(-1);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  await pass(30);
+  assert.equal(today().browser, 190);
 });
 
 test('time in the browser: sleep is not counted, nor is a minute twice', async () => {
@@ -1005,6 +1015,42 @@ test('managed password: replaces the password, recovery code and waiting reset, 
   await flush();
   assert.equal(bg.store[S].passwordHash, HASH);
   assert.equal(bg.store[S].enabled, true);
+});
+
+test('a browser slow to give managed values (Brave): blocks and checks in at once, and catches up later', async () => {
+  const url = 'http://127.0.0.1:47631/kairos';
+  const slow = (store, managed) => {
+    const fake = fakeBrowser(store, managed);
+    let answer;
+    fake.calls.managedWait = new Promise((resolve) => { answer = resolve; });
+    fake.remote = { [url]: '' };
+    const bg = boot(null, { fake });
+    bg.navigate('https://www.tiktok.com/', 8);
+    return { bg, fake, answer };
+  };
+  const wait = async () => { await new Promise(resolve => setTimeout(resolve, 400)); await flush(); };
+  const told = fake => (fake.fetched || []).filter(u => u === url).length;
+  // The usual start: the values are known from last time.
+  const managed = { passwordHash: HASH, guard: 47631 };
+  const a = slow({ ...on({ passwordHash: HASH }), [U.STORAGE_KEYS.MANAGED]: managed }, managed);
+  await wait();
+  assert.equal(a.bg.calls.updates.length, 1);
+  assert.equal(told(a.fake), 1);
+  // The very first: they arrive late, and are kept.
+  const b = slow(on(), managed);
+  await wait();
+  assert.equal(b.bg.calls.updates.length, 1);
+  assert.equal(told(b.fake), 0);
+  b.answer();
+  await flush();
+  assert.equal(told(b.fake), 1);
+  assert.equal(b.bg.store[S].passwordHash, HASH);
+  assert.deepEqual(b.bg.store[U.STORAGE_KEYS.MANAGED], managed);
+  // Kairos Locker's values were taken away.
+  const c = slow({ ...on(), [U.STORAGE_KEYS.MANAGED]: managed }, undefined);
+  c.answer();
+  await flush();
+  assert.deepEqual(c.bg.store[U.STORAGE_KEYS.MANAGED], {});
 });
 
 test('managed password: without one, or with a malformed one, nothing changes', async () => {

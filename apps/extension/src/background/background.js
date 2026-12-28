@@ -92,7 +92,7 @@ browser.storage.onChanged.addListener((changes, area) => {
   }
   const { oldValue } = changes[STORAGE_KEYS.SETTINGS];
   syncFilterRules();
-  if (before && JSON.stringify(before.analytics) !== JSON.stringify(settingsCache.analytics)) lookAgain();
+  if (before && JSON.stringify(before.analytics) !== JSON.stringify(settingsCache.analytics)) { lookAgain(); lookOften().catch(() => {}); }
   if (oldValue && filterKey(U.normalizeSettings(oldValue)) !== filterKey(settingsCache)) syncFilter();
   if (!before || !before.contentFilter.explicitUpdates) updateBlocklist();
 });
@@ -130,7 +130,7 @@ async function migrateIfNeeded() {
 
 /** Puts the administrator's password and settings (Kairos Locker's) in place, if there are any. */
 async function syncManaged() {
-  const managed = await U.readManaged(browser);
+  const managed = await U.readManaged(browser, () => U.withSettingsLock(syncManaged).catch(e => console.error('[Kairos] Managed password:', e)));
   if (!U.managedPassword(managed)) return;
   const saved = (await browser.storage.local.get(STORAGE_KEYS.SETTINGS))[STORAGE_KEYS.SETTINGS];
   const settings = U.normalizeSettings(saved);
@@ -153,7 +153,7 @@ const GUARD_TOLD = 'kairosGuardTold';
 
 // The guard warns after 15 seconds without word, so the tries come quickly.
 async function checkIn(waits = [1000, 2000, 5000, 10000, 20000]) {
-  const managed = await U.readManaged(browser);
+  const managed = await U.readManaged(browser, () => checkIn().catch(() => {}));
   if (!managed.guard || (await sessionArea.get(GUARD_TOLD))[GUARD_TOLD]) return;
   if (await U.tellGuard(managed, fetch)) await sessionArea.set({ [GUARD_TOLD]: true });
   else if (waits.length) setTimeout(() => checkIn(waits.slice(1)).catch(() => {}), waits[0]);
@@ -167,7 +167,7 @@ browser.runtime.onInstalled.addListener(async (details) => {
   await ready;
   if (details.reason !== 'install') return;
   // Set up already by Kairos Locker: nothing to ask.
-  if (!U.managedPassword(await U.readManaged(browser))) browser.runtime.openOptionsPage();
+  if (!U.managedPassword(await U.readManaged(browser, undefined, 60 * 1000))) browser.runtime.openOptionsPage();
 });
 
 // ── Navigation enforcement ─────────────────────────────────
@@ -793,7 +793,7 @@ async function countBrowserTime({ focused, idle } = {}) {
     const now = Date.now();
     const next = settings.analytics.enabled && focused !== -1 ? await lookAtBrowser(settings) : { on: false, host: null, win: null };
     let seconds = last.on ? Math.max(0, Math.min((now - last.at) / 1000, MOST_BETWEEN_LOOKS)) : 0;
-    // Chrome on Linux doesn't say when its windows lose focus. Found out only
+    // Chrome doesn't always say when its windows lose focus. Found out only
     // now, by looking or because the same window has it again, it happened at
     // some time since the last look: count half, which is right on average.
     const unsaid = next.on ? focused !== undefined && focused === last.win : focused !== -1 && !idle;
@@ -806,10 +806,22 @@ async function countBrowserTime({ focused, idle } = {}) {
     Object.assign(last, next, { at: now });
   }, sessionArea);
 }
+const SETTLED = 500;
+// Chrome doesn't always say when it loses focus (on Linux never), so there look
+// twice as often: its shortest alarm.
+const LOOK = 'kairos-look';
+async function lookOften() {
+  if (!CAN_LOAD_REPLACE && (await loadSettings()).analytics.enabled) await ensureAlarm(LOOK, 0.5);
+  else await browser.alarms.clear(LOOK);
+}
 const lookAgain = why => countBrowserTime(why).catch(e => console.warn('[Kairos] Time in the browser:', e));
 
 if (browser.windows) {
-  browser.windows.onFocusChanged.addListener(id => lookAgain({ focused: id }));
+  browser.windows.onFocusChanged.addListener(async (id) => {
+    await lookAgain({ focused: id });
+    // Coming back to it, Chrome on Windows can say "no window" last.
+    if (id === -1) setTimeout(lookAgain, SETTLED);
+  });
   if (browser.idle) {
     browser.idle.setDetectionInterval(IDLE_SECONDS);
     browser.idle.onStateChanged.addListener(() => lookAgain({ idle: true }));
@@ -820,7 +832,8 @@ if (browser.windows) {
   };
   browser.tabs.onActivated.addListener(lookAtTab);
   browser.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0) lookAtTab(); });
-  browser.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'kairos-schedule') return lookAgain(); });
+  browser.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'kairos-schedule' || alarm.name === LOOK) return lookAgain(); });
+  ready.then(lookOften).catch(() => {});
   lookAgain();
 }
 

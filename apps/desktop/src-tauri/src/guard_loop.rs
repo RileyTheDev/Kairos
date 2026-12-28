@@ -38,6 +38,8 @@ pub trait System: Send + Sync + 'static {
     fn owner(&self, peer: SocketAddr, all: &Processes) -> Option<u32>;
     /// Not one of a browser's helper processes.
     fn is_main(&self, pid: u32) -> bool;
+    /// Is Kairos in the profile this browser uses? None: can't tell.
+    fn installed(&self, r: &Running) -> Option<bool>;
     fn processor(&self) -> Option<Processor>;
     /// Starts reporting program starts through `send`. False if it can't.
     fn watch(&self) -> bool;
@@ -185,7 +187,7 @@ pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
                 }
             }
         }
-        for a in g.act(now, processor) {
+        for a in g.act(now, processor, |r| sys.installed(r)) {
             match a {
                 Action::Warn { proc, browser, certain, closes_in } => {
                     let name = lockin::browser(&browser).map(|b| b.name).unwrap_or(browser);

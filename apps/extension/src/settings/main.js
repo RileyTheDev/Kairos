@@ -197,6 +197,7 @@ browser.storage.onChanged.addListener(async (changes, area) => {
   if (canonical(incoming) === canonical(state.settings)) return;
   state.settings = incoming;
   if (!state.settings.onboardingComplete) return showSetup();
+  if (!$('setup-screen').hidden) return location.reload(); // Kairos Locker set the password after all
   if (!$('settings-screen').hidden) renderAll();
 });
 

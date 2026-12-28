@@ -149,12 +149,13 @@ fn running(all: &Processes) -> Vec<Running> {
     mains.into_iter().filter_map(|pid| details(pid, &all[&pid].1)).collect()
 }
 
-/// Where this Chromium browser keeps its profiles.
+/// Where this browser keeps its profiles.
 fn data_dir(h: &Handle, browser: &str, line: &str) -> Option<PathBuf> {
     let dir = guard::user_data_dir(line).map(PathBuf::from).or_else(|| {
         let local = home_of(h)?.join(r"AppData\Local");
         Some(local.join(match browser {
             "chrome" => r"Google\Chrome\User Data",
+            "firefox" => r"..\Roaming\Mozilla\Firefox\Profiles",
             "edge" => r"Microsoft\Edge\User Data",
             _ => r"BraveSoftware\Brave-Browser\User Data",
         }))
@@ -431,6 +432,12 @@ impl System for Windows {
     fn watch(&self) -> bool {
         start_trace()
     }
+    fn installed(&self, r: &Running) -> Option<bool> {
+        let h = open(r.proc.pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        let dir = data_dir(&h, &r.browser, &command_line(&h)?)?;
+        guard::has_kairos(&[dir], &r.browser)
+    }
+
     fn processor(&self) -> Option<Processor> {
         let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 3];
         let p = t.as_mut_ptr();

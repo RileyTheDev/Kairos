@@ -263,13 +263,34 @@
     }
   }
 
-  /** What Kairos Locker left in managed storage; {} when there's nothing there. */
-  async function readManaged(api = globalThis.browser) {
-    try {
-      return (await api.storage.managed.get(['passwordHash', 'guard', 'settings', 'settingsLocked'])) || {};
-    } catch {
-      return {}; // Firefox rejects when no policy names this extension
-    }
+  // Brave answers this only some 27 seconds after it starts, policy or not.
+  const MANAGED_WAIT = 300;
+
+  /**
+   * What Kairos Locker left in managed storage; {} when there's nothing there.
+   * If the browser is slow to say, it's what it said last time, and `late` gets
+   * the real answer once it comes.
+   */
+  async function readManaged(api = globalThis.browser, late = () => {}, wait = MANAGED_WAIT) {
+    const { MANAGED } = U.STORAGE_KEYS;
+    const kept = async () => (await api.storage.local.get(MANAGED))[MANAGED] || {};
+    const read = (async () => {
+      let managed;
+      try {
+        managed = (await api.storage.managed.get(['passwordHash', 'guard', 'settings', 'settingsLocked'])) || {};
+      } catch {
+        managed = {}; // Firefox rejects when no policy names this extension
+      }
+      if (JSON.stringify(managed) !== JSON.stringify(await kept())) await api.storage.local.set({ [MANAGED]: managed });
+      return managed;
+    })();
+    let timer;
+    const slow = new Promise((resolve) => { timer = setTimeout(resolve, wait); });
+    const managed = await Promise.race([read, slow]);
+    clearTimeout(timer);
+    if (managed) return managed;
+    read.then(late).catch(() => {});
+    return kept();
   }
 
   Object.assign(U, { withSettingsLock, applyChange, changeEffects, readManaged, tellGuard });
