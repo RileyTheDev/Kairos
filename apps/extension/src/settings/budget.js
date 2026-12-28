@@ -3,7 +3,7 @@
  * Time on two of them at once counts once.
  */
 
-import { $, el, toggleRow, numberRow, selectRow } from './dom.js';
+import { $, el, toggleRow, numberRow, selectRow, keepDrafts } from './dom.js';
 import { state, commit } from './store.js';
 
 const U = globalThis.Kairos;
@@ -16,6 +16,7 @@ const set = (values, message) => async () => {
 export async function renderBudget() {
   const card = $('budget-card');
   const { budget } = state.settings;
+  const restore = keepDrafts(card);
   card.textContent = '';
   card.append(
     el('div', { class: 'row' }, [
@@ -28,10 +29,7 @@ export async function renderBudget() {
   );
   if (!budget.enabled) return;
 
-  const usage = el('p', { class: 'muted small', text: '' });
-  browser.runtime.sendMessage({ type: 'getStatus', siteId: U.BUDGET_ID }).then((res) => {
-    if (res) usage.textContent = `Today: ${U.formatMinutes(res.status.usedSeconds)} used of ${U.formatMinutes(res.status.allowanceSeconds)}.`;
-  }).catch(() => {});
+  const usage = el('p', { id: 'budget-usage', class: 'muted small', text: '' });
 
   const covered = U.getProfiles(state.settings).map((p) => {
     const listed = budget.scope.sites.includes(p.id);
@@ -53,10 +51,23 @@ export async function renderBudget() {
       ['except', 'Every managed site, except some'],
       ['only', 'Only the sites I choose'],
     ], v => set({ 'budget.scope': { mode: v, sites: [] } })()),
-    el('details', { class: 'budget-sites' }, [
+    el('details', { class: 'budget-sites', 'data-draft': 'budget-sites' }, [
       el('summary', { text: budget.scope.mode === 'only' ? 'Choose the sites' : 'Leave some sites out' }),
       ...covered,
     ]),
     usage,
   );
+  restore();
+  renderUsage();
 }
+
+/** "Today: … used of …", kept up to date while the page is open. */
+async function renderUsage() {
+  const res = await browser.runtime.sendMessage({ type: 'getStatus', siteId: U.BUDGET_ID }).catch(() => null);
+  const usage = $('budget-usage');
+  if (res && usage) usage.textContent = `Today: ${U.formatMinutes(res.status.usedSeconds)} used of ${U.formatMinutes(res.status.allowanceSeconds)}.`;
+}
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[U.STORAGE_KEYS.TIME]) renderUsage();
+});

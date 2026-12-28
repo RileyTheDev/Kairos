@@ -598,3 +598,25 @@ test('a copy that can’t be read, or comes without a password, is ignored', () 
   }
   assert.equal(U.withManaged(fresh, { settings: exported(strict) }).onboardingComplete, false);
 });
+
+test('borrowing well past the limit gives the full minutes from now', () => {
+  const cfg = limited(onboarded());
+  const t0 = Date.now();
+  const st = { ...U.rollPeriod(undefined, cfg.timeLimit, t0), seconds: 3600 + 40 * 60 };
+  const r = U.takeGrace(st, cfg, t0);
+  assert.equal(U.timeStatus(r.siteTime, cfg, t0).remainingSeconds, 15 * 60);
+  assert.equal(r.siteTime.pendingDebtMinutes, 30);
+});
+
+test('a limit no longer than its warning warns halfway, not on opening', () => {
+  const cfg = limited(onboarded());
+  cfg.timeLimit.dailyMinutes = 4;
+  const t0 = Date.now();
+  const at = seconds => U.timeStatus({ ...U.rollPeriod(undefined, cfg.timeLimit, t0), seconds }, cfg, t0).state;
+  assert.equal(at(1), 'ok');
+  assert.equal(at(125), 'warn');
+});
+
+test('the same text is kept once in your own words', () => {
+  assert.deepEqual(U.parseWordsText('One — A\nTwo\nOne').map(w => w.text), ['One', 'Two']);
+});

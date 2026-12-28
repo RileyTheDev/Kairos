@@ -28,7 +28,7 @@ export function showSetup() {
  * The lock screen. `error` goes under the password field; `idle` says
  * settings locked themselves while the page was open (in the subtitle).
  */
-export function showLock(error, { idle = false } = {}) {
+export function showLock(error, { idle = false, good = false } = {}) {
   stopWait();
   showScreen('lock-screen');
   $('lock-subtitle').textContent = idle
@@ -37,6 +37,7 @@ export function showLock(error, { idle = false } = {}) {
   $('lock-password').value = '';
   $('lock-error').hidden = !error;
   $('lock-error').textContent = error || '';
+  $('lock-error').className = good ? 'muted small' : 'error';
   $('lock-password').focus();
   renderLockReset();
 }
@@ -193,7 +194,7 @@ $('recover-code-form').addEventListener('submit', async (e) => {
   if (!ok) return showError(err, (await tooMany()) || 'That recovery code isn’t right.');
   e.target.reset();
   $('recover-dialog').close();
-  showLock('Password changed. Enter the new password to unlock.');
+  showLock('Password changed. Enter the new password to unlock.', { good: true });
 });
 
 // ── In settings ────────────────────────────────────────────

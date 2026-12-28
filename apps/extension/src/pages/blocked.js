@@ -115,6 +115,7 @@ async function main() {
   function availableAgain() {
     setTitle(`${siteName} is available again`);
     show('detail', false);
+    show('words', false);
     const url = returnUrl || (profile && profile.homeUrl);
     if (!url) return;
     $('return-link').textContent = `Return to ${siteName}`;
@@ -220,8 +221,8 @@ async function main() {
       return true;
     };
     show('back-btn');
-    ownWords('blocked');
     if (update()) {
+      ownWords('blocked');
       const timer = setInterval(() => { if (!update()) clearInterval(timer); }, 30000);
     }
     return;

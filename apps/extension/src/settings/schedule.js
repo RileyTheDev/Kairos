@@ -39,6 +39,13 @@ function buildScheduleGrid() {
     const n = document.elementFromPoint(x, y);
     return n && n.classList.contains('cell') ? n : null;
   };
+  const cellOf = (row, slot) => grid.querySelector(`.cell[data-day="${DAY_ORDER[row]}"][data-slot="${slot}"]`);
+  /** Every cell on the straight line between two: a quick drag is only reported at a few points. */
+  const cellsBetween = (a, b) => {
+    const [r0, s0, r1, s1] = [a, b].flatMap(c => [DAY_ORDER.indexOf(Number(c.dataset.day)), Number(c.dataset.slot)]);
+    const steps = Math.max(Math.abs(r1 - r0), Math.abs(s1 - s0), 1);
+    return Array.from({ length: steps + 1 }, (_, i) => cellOf(Math.round(r0 + (r1 - r0) * i / steps), Math.round(s0 + (s1 - s0) * i / steps)));
+  };
   const setCell = (cell, value) => {
     paint.rows[cell.dataset.day][cell.dataset.slot] = value ? '1' : '0';
     cell.classList.toggle('blocked', value);
@@ -49,13 +56,15 @@ function buildScheduleGrid() {
     e.preventDefault();
     const sch = schedule();
     grid.setPointerCapture(e.pointerId);
-    paint = { pointerId: e.pointerId, scheduleId: sch.id, rows: sch.slots.map(r => r.split('')), value: sch.slots[cell.dataset.day][cell.dataset.slot] !== '1' };
+    paint = { pointerId: e.pointerId, scheduleId: sch.id, rows: sch.slots.map(r => r.split('')), last: cell, value: sch.slots[cell.dataset.day][cell.dataset.slot] !== '1' };
     setCell(cell, paint.value);
   });
   grid.addEventListener('pointermove', (e) => {
     if (paint?.pointerId !== e.pointerId) return;
     const cell = cellAt(e.clientX, e.clientY);
-    if (cell) setCell(cell, paint.value);
+    if (!cell || cell === paint.last) return;
+    for (const c of cellsBetween(paint.last, cell)) setCell(c, paint.value);
+    paint.last = cell;
   });
   grid.addEventListener('pointerup', (e) => {
     if (paint?.pointerId !== e.pointerId) return;

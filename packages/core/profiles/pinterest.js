@@ -7,14 +7,16 @@
 
 (function (U) {
   const HOME = 'html[data-kairos-page="home"]';
+  // The welcome page someone signed out sees has the same address, but no feed.
+  const HOME_FEED = `${HOME}:not(:has([data-test-id="unauth-header"]))`;
   const PIN = 'html[data-kairos-page="pin"]';
 
   const features = {
     hideHomeFeed: {
       label: 'Home feed',
       category: 'feed',
-      selectors: [`${HOME} [data-test-id="homefeed-feed"]`, `${HOME} div[role="main"] [role="list"]`, `${HOME} [data-test-id="masonry-container"]`],
-      css: U.feedNotice(`${HOME} div[role="main"]`),
+      selectors: [`${HOME} [data-test-id="homefeed-feed"]`, `${HOME_FEED} div[role="main"] [role="list"]`, `${HOME} [data-test-id="masonry-container"]`],
+      css: U.feedNotice(`${HOME_FEED} div[role="main"]`),
     },
     hideRelatedPins: {
       label: '"More to explore" under a pin',

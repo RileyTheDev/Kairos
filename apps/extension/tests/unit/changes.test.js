@@ -276,3 +276,28 @@ test('an imported settings file can’t start, end or change a commitment', () =
   assert.equal(U.applyChange(mine, { type: 'import', settings: { commitUntil: null } }).commitUntil, now + 86400000);
   assert.equal(U.applyChange(onboarded(), { type: 'import', settings: { commitUntil: now + 1e12 } }).commitUntil, null);
 });
+
+test('choosing Default by hand is the same as never having chosen', () => {
+  const s = U.applyChange(onboarded({ websitePresets: { youtube: 'custom-x' } }), { type: 'preset', site: 'youtube', presetId: 'default' });
+  assert.equal('youtube' in s.websitePresets, false);
+});
+
+test('saving a preset keeps a limit that is being lowered each week', () => {
+  const now = new Date(2026, 5, 10, 12).getTime();
+  let s = U.applyChange(onboarded(), { type: 'override', site: 'youtube', group: 'timeLimit', key: 'enabled', value: true });
+  s = U.applyChange(s, { type: 'gradual', site: 'youtube', step: 10, goal: 20, start: 60, now });
+  const preset = U.presetFromEffective(U.getEffectiveConfig(s, 'youtube', now), 'Mine', '');
+  s = U.applyChange(s, { type: 'savePreset', site: 'youtube', id: 'custom-mine', preset });
+  const later = U.getEffectiveConfig(s, 'youtube', now + 7 * 86400000).timeLimit;
+  assert.equal(later.enabled, true);
+  assert.equal(later.dailyMinutes, 50);
+  assert.equal(later.goalMinutes, 20);
+});
+
+test('blocking a site takes it off Always allow; under an allowed domain it says so', () => {
+  const s = onboarded({ contentFilter: { allowedDomains: ['example.com'] } });
+  const next = U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'example.com' });
+  assert.deepEqual(next.contentFilter.blockedDomains, ['example.com']);
+  assert.deepEqual(next.contentFilter.allowedDomains, []);
+  assert.throws(() => U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'shop.example.com' }), /Always allow/);
+});

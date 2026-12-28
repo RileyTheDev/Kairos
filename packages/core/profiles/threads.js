@@ -17,7 +17,7 @@
     },
     blockFeed: {
       label: 'Block the home feed',
-      description: 'The home page shows a "blocked" screen with a search box.',
+      description: 'The home page shows a "blocked" screen instead. Search and profiles still open.',
       category: 'feed',
       behavior: true,
     },

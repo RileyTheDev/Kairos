@@ -53,12 +53,12 @@ Hiding happens with CSS before the page draws; a small "Feed hidden by Kairos." 
 - **Facebook** — home feed, Reels, Stories, Video feed, "Suggested for you", "People you may know", sponsored posts, the Marketplace feed and link, right column.
 - **Instagram** — feed, Stories, Reels feed (shared Reels open as a normal post), Explore, suggested posts and accounts.
 - **X (Twitter)** — switches the home timeline to *Following*; hides trends, "Who to follow", promoted posts, Grok, Premium; Explore blocked; like/view counts.
-- **Reddit** — the home feed with its For You / Following tabs, r/popular and r/all (blocked), promoted posts, NSFW, recommended posts, trending searches.
+- **Reddit** — the home feed with its For You / Following tabs, r/popular, r/all and News (blocked), promoted posts, NSFW, recommended posts, trending searches.
 - **TikTok** — For You (blocked; single videos people send still open), Explore and LIVE, related videos, next-video arrows, Shop.
 - **Pinterest** — home feed, "More to explore", Explore/Today, promoted pins, shopping.
 - **LinkedIn** — feed, promoted and suggested posts, News, "People you may know", Premium upsells.
 - **Threads** — feed, suggestions, activity.
-- **Snapchat** — Spotlight and Discover.
+- **Snapchat** — Spotlight and Discover. A single Spotlight video still opens, without "Up next" or the arrows to the next one.
 - **Twitch** — the autoplaying front-page stream, front-page recommendations, recommended channels (followed channels stay), Browse, chat.
 - **Bluesky** — the home feed (Following included), Discover and other algorithmic feeds (the Following feed is selected if you keep it), the "Trending" box, the feed directory, like/repost counts.
 
@@ -75,7 +75,7 @@ Settings → **Content filtering** (under General) applies to **every website** 
 - **Blocked accounts:** pick a site and add a channel, person, page or community — `@name`, `r/name`, or just paste its address. Its pages are blocked ("This account is blocked on YouTube"), and its posts and videos are hidden in feeds and search where Kairos can recognise them. A YouTube video or Instagram post from a blocked account is blocked too.
 - **YouTube: only these channels:** only the channels you list can be watched. Other channels' pages and videos are blocked, and their videos are hidden on the home page, in search and beside videos. Add a channel's `@name`, or paste its address. A video whose channel Kairos can't find is blocked too, so a channel added by its `/channel/…` address may need its `@name` instead.
 - **Blocked words:** posts and videos on managed sites that contain one of these words or phrases are hidden. Whole words only; capitals don't matter.
-- **Your own blocked sites:** any website; its subdomains too. The toolbar button's **Block this site** adds the site you're on. **Always allow** is for a site Block Explicit Content blocks by mistake.
+- **Your own blocked sites:** any website; its subdomains too. The toolbar button's **Block this site** adds the site you're on, and closes tabs already open on it. **Always allow** is for a site Block Explicit Content blocks by mistake.
 
 Turning any of this off or removing an entry needs the password, like every other setting; turning it on from the toolbar never does.
 

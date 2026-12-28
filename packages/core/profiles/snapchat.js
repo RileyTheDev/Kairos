@@ -22,6 +22,13 @@
       category: 'feed',
       selectors: ['a[href^="/spotlight"]', 'a[href*="snapchat.com/spotlight"]', 'a[href^="/discover"]', 'a[href*="snapchat.com/discover"]'],
     },
+    hideMoreSpotlights: {
+      label: '"Up next" and the arrows beside a video',
+      description: 'A Spotlight video someone sent you opens, without leading on to the next one.',
+      category: 'feed',
+      selectors: ['[data-testid="spotlight-up-next-panel"]', '[data-testid="spotlight-up-next"]', '[data-testid="spotlight-feed-nav"]'],
+      keys: { pages: ['video'], keys: ['ArrowDown', 'ArrowUp'] },
+    },
   };
 
   U.registerProfile({
@@ -29,7 +36,7 @@
     name: 'Snapchat',
     hosts: ['snapchat.com'],
     homeUrl: 'https://web.snapchat.com/',
-    pages: [],
+    pages: [{ id: 'video', path: '^/@[^/]+/spotlight/' }],
     navRules: [
       { feature: 'blockSpotlight', path: '^/spotlight', action: 'block', reason: 'spotlight', title: 'Spotlight is blocked' },
       { feature: 'blockDiscover', path: '^/(discover|stories)', action: 'block', reason: 'discover', title: 'Discover is blocked' },
@@ -38,7 +45,7 @@
     features,
     presetSpec: {
       // Default preset: the recommended setup for this site, no time limit.
-      default: ['blockSpotlight', 'blockDiscover', 'hideSpotlightLinks'],
+      default: ['blockSpotlight', 'blockDiscover', 'hideSpotlightLinks', 'hideMoreSpotlights'],
     },
   });
 })(globalThis.Kairos);

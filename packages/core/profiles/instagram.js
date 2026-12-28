@@ -110,14 +110,14 @@
     navRules: [
       {
         feature: 'openReelsAsPosts',
-        path: '^/reels?/[A-Za-z0-9_-]+',
+        path: '^/reels?/(?!audio(/|$))[A-Za-z0-9_-]+', // /reels/audio/… lists the Reels with a sound
         action: 'redirect',
         redirect: (url) => {
           const id = url.pathname.split('/')[2];
           return id ? `https://www.instagram.com/p/${encodeURIComponent(id)}/` : null;
         },
       },
-      { feature: 'blockReels', path: '^/reels?/?$', action: 'block', reason: 'reels', title: 'Reels are blocked' },
+      { feature: 'blockReels', path: '^/reels?/?$|^/reels/audio(/|$)', action: 'block', reason: 'reels', title: 'Reels are blocked' },
       { feature: 'blockExplore', path: '^/explore/?$', action: 'block', reason: 'explore', title: 'Explore is blocked' },
     ],
     categories: [

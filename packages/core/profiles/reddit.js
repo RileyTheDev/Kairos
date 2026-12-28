@@ -20,14 +20,14 @@
       css: U.feedNotice(`html[data-kairos-page="home"] main`),
     },
     blockPopular: {
-      label: 'Block r/popular, r/all and Explore',
+      label: 'Block r/popular, r/all, News and Explore',
       category: 'feed',
       behavior: true,
     },
     hidePopularLinks: {
-      label: 'Popular / All / Explore links',
+      label: 'Popular / All / News / Explore links',
       category: 'feed',
-      selectors: ['a[href="/r/popular/"]', 'a[href="/r/all/"]', 'a[href^="/explore"]', '#sr-header-area a[href$="/r/popular/"]', '#sr-header-area a[href$="/r/all/"]'],
+      selectors: ['a[href="/r/popular/"]', 'a[href="/r/all/"]', 'a[href="/news/"]', 'a[href^="/explore"]', '#sr-header-area a[href$="/r/popular/"]', '#sr-header-area a[href$="/r/all/"]'],
     },
     hidePromoted: {
       label: 'Promoted posts & ads',
@@ -49,13 +49,15 @@
     hideRelatedPosts: {
       label: 'Recommended posts & "Related answers"',
       category: 'post',
-      selectors: ['pdp-right-rail shreddit-feed', 'related-community-posts', 'shreddit-related-answers'],
+      selectors: ['pdp-right-rail shreddit-feed', 'related-community-posts', 'shreddit-related-answers', 'aside[aria-label="Related Posts Section"]', '#answers-suggested-queries-pdp'],
       textRules: [{ texts: ['More posts you may like', 'Related answers'], container: 'section, aside' }],
     },
     hideVoteCounts: {
       label: 'Vote and comment counts',
       category: 'post',
       selectors: ['shreddit-post faceplate-number', '.score.unvoted', '.score.likes', '.score.dislikes'],
+      // A post's counts are inside its shadow root, where the page's styles don't reach.
+      shadow: [{ host: 'shreddit-post', selectors: ['faceplate-number'] }],
     },
 
     // ── Sidebars & header ──────────────────────────────────
@@ -103,7 +105,7 @@
       { id: 'community', path: '^/r/[^/]+/?' },
     ],
     navRules: [
-      { feature: 'blockPopular', path: '^/(r/(popular|all)|explore)(/|$)', action: 'block', reason: 'popular', title: 'Popular feeds are blocked' },
+      { feature: 'blockPopular', path: '^/(r/(popular|all)|news|explore)(/|$)', action: 'block', reason: 'popular', title: 'Popular feeds are blocked' },
     ],
     categories: [
       { id: 'feed', label: 'Feeds' },

@@ -4,7 +4,7 @@
  * Everything here applies whenever protection is on.
  */
 
-import { $, el, toggleRow, selectRow, toast } from './dom.js';
+import { $, el, toggleRow, selectRow, toast, keepDrafts } from './dom.js';
 import { state, commit } from './store.js';
 
 const U = globalThis.Kairos;
@@ -30,7 +30,7 @@ function privateWindowSteps() {
 
 /** A list of entries with an Add box and a Remove button on each. */
 function listEditor({ list, site, values, placeholder, label, empty }) {
-  const input = el('input', { type: 'text', placeholder, 'aria-label': label, maxlength: '200' });
+  const input = el('input', { type: 'text', 'data-draft': `${list}-${site || ''}`, placeholder, 'aria-label': label, maxlength: '200' });
   const form = el('form', { class: 'row filter-add' }, [
     input,
     el('button', { type: 'submit', class: 'btn', text: 'Add' }),
@@ -44,8 +44,10 @@ function listEditor({ list, site, values, placeholder, label, empty }) {
       toast(error.message);
       return;
     }
+    // Ready for the next one (the redraw keeps the cursor in the box).
+    input.value = '';
+    input.focus({ preventScroll: true });
     renderFilter();
-    $('panel-filter').querySelector(`[data-list="${list}"] input`)?.focus();
   });
   return el('div', { class: 'filter-list', 'data-list': list }, [
     values.length
@@ -93,6 +95,7 @@ export async function renderFilter() {
   if (!meta) meta = await fetch(browser.runtime.getURL('src/blocklist/explicit-meta.json')).then(r => r.json()).catch(() => null);
   const privateOk = await browser.extension.isAllowedIncognitoAccess().catch(() => true);
   const update = (await browser.storage.local.get(U.STORAGE_KEYS.BLOCKLIST))[U.STORAGE_KEYS.BLOCKLIST] || null;
+  const restore = keepDrafts(panel);
   panel.textContent = '';
 
   // ── Block Explicit Content ─────────────────────────────
@@ -177,6 +180,7 @@ export async function renderFilter() {
     el('p', { class: 'muted small', text: 'A site that Block Explicit Content blocks by mistake. An allowed site is never blocked, even if it’s also in your own list above.' }),
     listEditor({ list: 'allowedDomains', values: cf.allowedDomains, placeholder: 'example.com', label: 'Website to allow', empty: 'None.' }),
   ]));
+  restore();
 }
 
 // A list update finished (started by the switch or the weekly check): show it.

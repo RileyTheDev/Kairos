@@ -77,7 +77,9 @@
         else s.siteEnabled[site] = false;
         break;
       case 'preset':
-        s.websitePresets[site] = change.presetId;
+        // Default is what a site has when nothing is chosen.
+        if (change.presetId === (s.defaultPreset || 'default')) delete s.websitePresets[site];
+        else s.websitePresets[site] = change.presetId;
         delete s.siteOverrides[site];
         break;
       case 'discardOverrides':
@@ -90,7 +92,17 @@
       case 'savePreset':
         s.customPresets[change.id] = U.sanitizePreset(change.preset);
         s.websitePresets[site] = change.id;
-        delete s.siteOverrides[site];
+        {
+          // A preset doesn't hold a limit that's being lowered each week, so
+          // the site keeps that part as its own change instead of losing it.
+          const tl = s.siteOverrides[site]?.timeLimit;
+          delete s.siteOverrides[site];
+          if (tl && tl.stepMinutes > 0) {
+            const keep = {};
+            for (const k of ['dailyMinutes', 'stepMinutes', 'goalMinutes', 'stepFrom']) if (tl[k] !== undefined) keep[k] = tl[k];
+            s.siteOverrides[site] = { timeLimit: keep };
+          }
+        }
         break;
       case 'addPreset':
         s.customPresets[change.id] = U.sanitizePreset(change.preset);
@@ -166,6 +178,12 @@
           : change.list === 'words' ? U.normalizeFilterWord(change.value)
             : U.normalizeHost(change.value);
         if (!value) throw new Error(perSite ? 'That doesn’t look like an account name.' : change.list === 'words' ? 'Type a word or phrase.' : 'That doesn’t look like a website address.');
+        if (change.type === 'filterAdd' && change.list === 'blockedDomains') {
+          // Always allow wins over this list: blocking a site takes it off that one.
+          cf.allowedDomains = cf.allowedDomains.filter(d => d !== value);
+          const above = cf.allowedDomains.find(d => value.endsWith('.' + d));
+          if (above) throw new Error(`${above} is under Always allow, which wins. Remove it there first.`);
+        }
         const list = perSite ? (cf[change.list][site] || []) : cf[change.list];
         const next = list.filter(v => v !== value);
         if (change.type === 'filterAdd') {

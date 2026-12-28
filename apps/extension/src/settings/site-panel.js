@@ -3,7 +3,7 @@
  * own rules, the time limit, and (custom sites) removal.
  */
 
-import { $, el, switchEl, toggleRow, numberRow, selectRow, toast } from './dom.js';
+import { $, el, switchEl, toggleRow, numberRow, selectRow, toast, keepDrafts } from './dom.js';
 import { state, commit } from './store.js';
 import { renderTabs, renderAll } from './main.js';
 import { saveAsPreset, exportPreset, importPreset } from './presets-io.js';
@@ -21,6 +21,7 @@ export function renderSitePanel(profile) {
     panel.hidden = state.activeTab !== profile.id;
     $('panels').insertBefore(panel, $('panel-custom-sites'));
   }
+  const restore = keepDrafts(panel);
   panel.textContent = '';
 
   const config = U.getEffectiveConfig(settings, profile.id);
@@ -94,6 +95,7 @@ export function renderSitePanel(profile) {
     ]));
   }
 
+  restore();
   panel.scrollTop = scroll;
 }
 
@@ -284,8 +286,8 @@ function rulesCard(profile) {
     }),
   ]));
 
-  const label = el('input', { type: 'text', placeholder: 'Name, e.g. “Trending box”', maxlength: '80', 'aria-label': 'Rule name' });
-  const selector = el('input', { type: 'text', placeholder: 'CSS selector, e.g. #trending', 'aria-label': 'CSS selector', required: '' });
+  const label = el('input', { type: 'text', 'data-draft': 'rule-name', placeholder: 'Name, e.g. “Trending box”', maxlength: '80', 'aria-label': 'Rule name' });
+  const selector = el('input', { type: 'text', 'data-draft': 'rule-selector', placeholder: 'CSS selector, e.g. #trending', 'aria-label': 'CSS selector', required: '' });
   const err = el('p', { class: 'error', hidden: '' });
   const form = el('form', { class: 'add-rule' }, [label, selector, el('button', { type: 'submit', class: 'btn', text: 'Add rule' })]);
   form.addEventListener('submit', async (e) => {
@@ -293,7 +295,9 @@ function rulesCard(profile) {
     try {
       U.addCustomRule(state.settings, profile.id, label.value, selector.value); // throws on bad input
       document.createDocumentFragment().querySelector(selector.value.trim()); // throws if invalid CSS
-      await run({ type: 'addRule', site: profile.id, label: label.value, selector: selector.value }, 'Rule added');
+      const change = { type: 'addRule', site: profile.id, label: label.value, selector: selector.value };
+      label.value = selector.value = '';
+      await run(change, 'Rule added');
     } catch (ex) {
       err.textContent = ex instanceof DOMException ? 'That isn’t a valid CSS selector.' : ex.message;
       err.hidden = false;

@@ -24,6 +24,30 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 - The repository now has one folder per product: the extension is in `apps/extension/`, and the code every Kairos app will share is in `packages/` (`core` for the settings logic and site profiles, `blocklist`, `lockin` for the lock-in policies, `brand` for icons, the font and the colours). Commands still run from the root. The built extension is unchanged.
 
+- **Snapchat:** a new switch, on by default, hides "Up next" and the arrows beside a single Spotlight video, and stops the Up and Down keys from moving to the next one.
+- **Reddit:** the News feed is blocked together with r/popular, r/all and Explore.
+- **Insights:** weeks run Monday to Sunday everywhere, as the calendar and hour grid already did. The Sunday evening summary now covers that same week.
+- Blocking a website takes it off "Always allow" if it was there. If a larger domain it belongs to is allowed, Kairos says so instead of doing nothing.
+- A preset file made for one site is no longer accepted on another, where it would hide nothing.
+- When a time limit is no longer than its warning (5 minutes, by default), the warning comes halfway through instead of the moment the site opens.
+
+### Fixed
+
+- **Chrome: "Manage this site" in the toolbar did nothing the first time.** Chrome closes the popup when it asks for permission, and the site was never added.
+- **"Block this site" could leave the site open:** the page reloaded before the block was in force. Blocking a website, from the toolbar or in settings, now also closes off tabs already on it.
+- **Reddit:** "Related posts" and "People also ask about" beside a post are hidden, and "Vote and comment counts" hides them on posts again.
+- **TikTok:** "You may like" and the next/previous arrows are hidden in TikTok's new video page.
+- **YouTube:** a blocked channel no longer opens by its `/channel/…` address, and with "Only these channels" an allowed one does.
+- **Instagram:** `/reels/audio/…` opened an unrelated post.
+- **Pinterest:** no "Feed hidden by Kairos" on the welcome page someone signed out sees.
+- **Borrowed time** taken well after a limit ran out was charged but gave nothing. The minutes now count from when you borrow them.
+- Blocked hours that begin while a page is open still take hold if Chrome's alarms have stalled after the computer's clock was changed.
+- "Save as new preset" keeps a limit that is being lowered each week.
+- Settings: half-typed text stays when settings change elsewhere; the budget's list of sites stays open while you choose; a quick drag on the Blocked hours grid no longer skips cells; after adding a word or website the cursor stays in the box; "Copied" shows in front of an open dialog; the budget's "used today" keeps up.
+- Your own words: the same text is kept once, and they no longer show on a page that says a site is available again.
+- The toolbar popup names the site on Kairos's blocked page.
+- Smaller wording and labels: "Password changed" isn't shown as an error, the change-password boxes have names for screen readers, a removed site has a readable name in Insights, and a few descriptions said things that weren't so.
+
 ## [0.6.1] - 2026-12-14
 
 ### Changed

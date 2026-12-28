@@ -108,7 +108,12 @@
     } catch {
       return;
     }
-    const href = link && link.getAttribute('href');
+    let href = link && link.getAttribute('href');
+    const byText = profile.accounts.ownerText;
+    if (byText && new RegExp(byText.pages, 'i').test(location.pathname)) {
+      const handle = [...document.querySelectorAll(byText.selector)].map(n => n.textContent.trim()).find(t => /^@\S+$/.test(t));
+      href = handle ? '/' + handle : null;
+    }
     const report = (extra) => {
       reportedOwner = location.href;
       browser.runtime.sendMessage({ type: 'blockAccount', siteId: profile.id, ...extra }).catch(() => {});
@@ -119,6 +124,7 @@
     const a = profile.accounts.allowOnly;
     const allowed = a && U.allowOnlyList(settings, profile.id);
     if (!allowed || !(a.ownerPages || []).some(p => new RegExp(p).test(location.pathname))) return;
+    if (allowed.includes(U.accountNameFromUrl(profile, location.href))) return; // listed by the address itself
     const owner = href && U.accountNameFromUrl(profile, href);
     if (owner) {
       if (!allowed.includes(owner)) report({ account: owner, allowOnly: true });

@@ -68,7 +68,7 @@ function fakeBrowser(initial, managed) {
       onMessage: event(),
       openOptionsPage() {},
     },
-    webNavigation: { onBeforeNavigate: event(), onCommitted: event(), onHistoryStateUpdated: event(), onErrorOccurred: event() },
+    webNavigation: { onBeforeNavigate: event(), onCommitted: event(), onHistoryStateUpdated: event(), onErrorOccurred: event(), getFrame: async ({ tabId }) => (calls.tabUrls[tabId] ? { url: calls.tabUrls[tabId] } : null) },
     declarativeNetRequest: {
       async getEnabledRulesets() { return calls.rulesets.slice(); },
       async updateEnabledRulesets({ enableRulesetIds = [], disableRulesetIds = [] }) {
@@ -80,13 +80,14 @@ function fakeBrowser(initial, managed) {
       },
     },
     tabs: {
+      reload: async (id) => { (calls.reloads = calls.reloads || []).push(id); },
       update: (id, props) => { calls.updates.push({ id, ...props }); return Promise.resolve(); },
       // calls.canGoBack = false: nothing earlier in the tab's history.
       goBack: (id) => { (calls.backs = calls.backs || []).push(id); return calls.canGoBack === false ? Promise.reject(new Error('no')) : Promise.resolve(); },
       create: (props) => { calls.created.push(props); return Promise.resolve(); },
       // What each tab shows before a navigation commits; unknown tabs are blank.
       get: async id => ({ id, url: calls.tabUrls[id] }),
-      query: async () => [],
+      query: async () => Object.keys(calls.tabUrls).map(id => ({ id: Number(id), url: calls.tabUrls[id] })),
       onRemoved: event(),
     },
     notifications: {
@@ -895,4 +896,67 @@ test('managed password: without one, or with a malformed one, nothing changes', 
     assert.equal(bg.store[S], undefined);
     assert.equal(opened, 1);
   }
+});
+
+test('blocking a website closes off tabs already on it, once the rule is in force', async () => {
+  const bg = boot(on());
+  bg.calls.tabUrls[1] = 'https://www.casino.test/table';
+  bg.calls.tabUrls[2] = 'https://fine.test/';
+  await flush();
+  const s = bg.store[U.STORAGE_KEYS.SETTINGS];
+  bg.store[U.STORAGE_KEYS.SETTINGS] = plain(U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'casino.test' }));
+  await bg.msg({ type: 'syncFilter' });
+  assert.deepEqual(plain(bg.calls.dynamicRules).flatMap(r => r.condition.requestDomains || []), ['casino.test']);
+  assert.equal(bg.calls.updates.length, 1);
+  assert.equal(bg.calls.updates[0].id, 1);
+  assert.match(bg.calls.updates[0].url, /reason=domain/);
+});
+
+test('an unrelated settings change leaves open tabs alone', async () => {
+  const bg = boot(on({ contentFilter: { blockedDomains: ['casino.test'] } }));
+  bg.calls.tabUrls[1] = 'https://casino.test/';
+  await flush();
+  const s = U.normalizeSettings(bg.store[U.STORAGE_KEYS.SETTINGS]);
+  await bg.browser.storage.local.set({ [U.STORAGE_KEYS.SETTINGS]: { ...s, sessionTimeout: 15 } });
+  await flush();
+  assert.equal(bg.calls.updates.length, 0);
+});
+
+test('"Manage this site": the access grant alone finishes it, once', async () => {
+  const bg = boot(on());
+  await flush();
+  await bg.browser.storage.session.set({ [U.STORAGE_KEYS.PENDING_SITE]: { host: 'gnu.org', tabId: 5, at: Date.now() } });
+  bg.browser.permissions.onAdded.fire({ origins: ['*://gnu.org/*'] });
+  assert.equal((await bg.msg({ type: 'addPendingSite' })).ok, true); // the popup, still open in Firefox
+  await flush();
+  assert.deepEqual(plain(bg.store[U.STORAGE_KEYS.SETTINGS].customSites).map(s => s.hosts[0]), ['gnu.org']);
+  assert.deepEqual(plain(bg.calls.reloads), [5]);
+});
+
+test('"Manage this site": nothing is added without access, or long after', async () => {
+  const bg = boot(on());
+  await flush();
+  bg.browser.permissions.contains = async () => false;
+  await bg.browser.storage.session.set({ [U.STORAGE_KEYS.PENDING_SITE]: { host: 'gnu.org', tabId: 5, at: Date.now() } });
+  assert.equal((await bg.msg({ type: 'addPendingSite' })).ok, false);
+  bg.browser.permissions.contains = async () => true;
+  await bg.browser.storage.session.set({ [U.STORAGE_KEYS.PENDING_SITE]: { host: 'gnu.org', tabId: 5, at: Date.now() - 10 * 60000 } });
+  await bg.msg({ type: 'addPendingSite' });
+  assert.deepEqual(plain(bg.store[U.STORAGE_KEYS.SETTINGS].customSites), []);
+});
+
+test('blocked hours that began while a page was open take hold at its next heartbeat', async () => {
+  const slots = Array(7).fill('1'.repeat(48));
+  const bg = boot(on({ schedules: [{ id: 's1', name: 'All', enabled: true, slots, scope: { mode: 'except', sites: [] } }] }));
+  await flush();
+  await bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 5 }, { tab: { id: 3, url: 'https://www.youtube.com/watch?v=x' } });
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 3).url, /reason=schedule/);
+});
+
+test('only these channels: a channel opened by its id is left to the page to identify', async () => {
+  const bg = boot(on({ contentFilter: { allowOnly: { youtube: ['good'] } } }));
+  bg.navigate('https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ', 1);
+  await flush();
+  assert.equal(bg.calls.updates.length, 0);
 });

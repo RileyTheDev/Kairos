@@ -3,7 +3,7 @@
  * security, import/export and reset — plus the notice bar and About.
  */
 
-import { $, el, download, pickJson, toast } from './dom.js';
+import { $, el, download, pickJson, toast, setSelect } from './dom.js';
 import { state, passwordManaged, commit, readReset, cancelReset } from './store.js';
 import { renderAll } from './main.js';
 import { renderWords } from './words.js';
@@ -59,8 +59,8 @@ export function renderGeneral() {
     ? `${custom.map(p => p.name).join(', ')} ${custom.length === 1 ? 'has' : 'have'} ${custom.length === 1 ? 'its' : 'their'} own preset or changes.`
     : '';
 
-  $('session-timeout').value = String(settings.sessionTimeout);
-  $('unlock-delay').value = String(settings.unlockDelayMinutes);
+  setSelect($('session-timeout'), settings.sessionTimeout, `${settings.sessionTimeout} minutes`);
+  setSelect($('unlock-delay'), settings.unlockDelayMinutes, `${settings.unlockDelayMinutes} minutes`);
   renderCommitment();
   $('recovery-status').textContent = settings.recoveryHash
     ? 'Set. It can choose a new password once, from the lock screen.'

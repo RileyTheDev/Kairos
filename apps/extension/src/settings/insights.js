@@ -139,7 +139,7 @@
       const pct = Math.round(((week.total - week.lastWeekSameSpan) / week.lastWeekSameSpan) * 100);
       const down = pct <= 0;
       children.push(el('div', { class: 'delta ' + (down ? 'good' : 'bad') }, [
-        el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
+        pct === 0 ? null : el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
         el('span', { text: pct === 0 ? 'Same as this point last week' : `${Math.abs(pct)}% ${down ? 'less' : 'more'} than this point last week` }),
       ]));
     } else {
@@ -301,7 +301,7 @@
       const pct = Math.round(((m.total - m.previousTotal) / m.previousTotal) * 100);
       const down = pct <= 0;
       children.push(el('div', { class: 'delta ' + (down ? 'good' : 'bad') }, [
-        el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
+        pct === 0 ? null : el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
         el('span', { text: pct === 0 ? `The same as ${span} of the month before` : `${Math.abs(pct)}% ${down ? 'less' : 'more'} than ${span} of the month before` }),
       ]));
     } else {

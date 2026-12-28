@@ -34,6 +34,8 @@
     VISITS: 'kairos_visits',
     // tabId -> { siteId, url, issuedAt, seconds }, pause pages shown.
     PAUSES: 'kairos_pauses',
+    // { host, tabId, at }, the site "Manage this site" is asking access for.
+    PENDING_SITE: 'kairos_pending_site',
     // siteId or the budget -> when it was last credited time (counted once across tabs).
     CREDITED: 'kairos_credited',
     // Wrong passwords or recovery codes in a row: { count, until }.
@@ -529,6 +531,9 @@
     if (accountForUrl(settings, profile, url)) return 'account';
     const allowed = profile && profile.accounts && profile.accounts.allowOnly ? allowOnlyList(settings, profile.id) : null;
     if (!allowed) return null;
+    // Pages whose address doesn't say whose they are (a video, a channel's id): the content script finds out.
+    const path = new URL(url, 'https://' + profile.hosts[0]).pathname;
+    if ((profile.accounts.allowOnly.ownerPages || []).some(p => new RegExp(p, 'i').test(path))) return null;
     const name = accountNameFromUrl(profile, url);
     return name && !allowed.includes(name) ? 'allowonly' : null;
   }
@@ -876,9 +881,11 @@
   function normalizeWords(list) {
     const out = [];
     const seen = new Set();
+    const texts = new Set();
     for (const w of Array.isArray(list) ? list : []) {
       const text = isPlainObject(w) && typeof w.text === 'string' ? w.text.trim().slice(0, MAX_WORD_TEXT) : '';
-      if (!text) continue;
+      if (!text || texts.has(text)) continue; // the same text once
+      texts.add(text);
       let id = typeof w.id === 'string' && w.id ? w.id : 'w' + hashString(text);
       while (seen.has(id)) id += 'x';
       seen.add(id);
@@ -1017,7 +1024,7 @@
       custom: true,
       features: {},
       categories: [],
-      presetSpec: {},
+      presetSpec: { description: 'Nothing is hidden or limited until you say so below.' },
     });
   }
 
@@ -1655,7 +1662,8 @@
     let state = 'ok';
     if (tl.enabled && config.active) {
       if (remaining <= 0) state = 'limit';
-      else if (remaining <= tl.warningMinutes * 60) state = 'warn';
+      // A warning as long as the whole limit would come the moment the site opens: at half of it instead.
+      else if (remaining <= (tl.warningMinutes < tl.dailyMinutes ? tl.warningMinutes : tl.dailyMinutes / 2) * 60) state = 'warn';
     }
     return {
       state,
@@ -1697,7 +1705,10 @@
     const status = timeStatus(siteTime, config, now);
     if (status.state !== 'limit' || !status.canGrace) return { siteTime, ok: false };
     const st = rollPeriod(siteTime, config.timeLimit, now);
-    const mins = config.timeLimit.gracePeriodMinutes;
+    // Counted from now: time already spent past the limit (after "Continue
+    // anyway") would otherwise use up the borrowed minutes before they start.
+    const over = Math.max(0, status.usedSeconds - status.allowanceSeconds) / 60;
+    const mins = config.timeLimit.gracePeriodMinutes + over;
     return {
       ok: true,
       siteTime: {
@@ -1835,10 +1846,10 @@
     return { avg, days, since, max: Math.max(0, ...avg.flat()) };
   }
 
-  /** Week starting Sunday (spec: weekly report every Sunday). */
+  /** Midnight on this week's Monday: weeks run Monday to Sunday, as in the calendar and hour grids, and the summary comes at their end. */
   function weekStart(now) {
     const d = new Date(startOfDay(now));
-    d.setDate(d.getDate() - d.getDay());
+    d.setDate(d.getDate() - (d.getDay() + 6) % 7);
     return d.getTime();
   }
 
@@ -1849,7 +1860,7 @@
     return { total: sum(days.slice(7)), previousTotal: sum(days.slice(0, 7)) };
   }
 
-  /** This week (Sun→today) vs the same span of last week, plus totals by site. */
+  /** This week (Mon→today) vs the same span of last week, plus totals by site. */
   function weekSummary(history, now) {
     const start = weekStart(now);
     const daysSoFar = Math.round((startOfDay(now) - start) / DAY_MS) + 1;

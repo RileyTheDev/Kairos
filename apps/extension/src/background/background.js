@@ -89,7 +89,9 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (!before || JSON.stringify(before.customSites) !== JSON.stringify(settingsCache.customSites)) {
     syncCustomSiteScripts();
   }
+  const { oldValue } = changes[STORAGE_KEYS.SETTINGS];
   syncFilterRules();
+  if (oldValue && filterKey(U.normalizeSettings(oldValue)) !== filterKey(settingsCache)) syncFilter();
   if (!before || !before.contentFilter.explicitUpdates) updateBlocklist();
 });
 
@@ -366,11 +368,37 @@ function wantedFilterRules(settings, update) {
   return { explicit: on && cf.explicit, rules };
 }
 
+/**
+ * Close off tabs already open on a website Kairos blocks: the browser's rules
+ * only stop new loads. getFrame reads a tab's address without access to the site.
+ */
+async function closeFilteredTabs() {
+  const settings = await loadSettings();
+  if (!U.filterActive(settings)) return;
+  await Promise.all((await browser.tabs.query({})).map(async (tab) => {
+    const frame = await browser.webNavigation.getFrame({ tabId: tab.id, frameId: 0 }).catch(() => null);
+    if (!frame || !/^https?:/.test(frame.url)) return;
+    const reason = await filterReason(settings, frame.url);
+    if (reason) openInTab(tab.id, blockedPageUrl(reason, '', null), true);
+  }));
+}
+
+/** What decides which websites are blocked: when it changes, open tabs are checked too. */
+const filterKey = s => JSON.stringify([U.filterActive(s), s.contentFilter.explicit, s.contentFilter.blockedDomains, s.contentFilter.allowedDomains]);
+
 let filterSync = Promise.resolve();
 let appliedFilter = null;
 function syncFilterRules() {
   filterSync = filterSync.then(applyFilterRules, applyFilterRules);
   return filterSync;
+}
+
+/** Put the rules in force, then close off tabs already on a blocked website. */
+async function syncFilter() {
+  settingsCache = null; // the popup's change may not have been announced here yet
+  await syncFilterRules();
+  await closeFilteredTabs().catch(() => {});
+  return { ok: true };
 }
 
 async function applyFilterRules() {
@@ -665,6 +693,13 @@ async function handleHeartbeat(siteId, reported, tab) {
   const settings = await loadSettings();
   const config = U.getEffectiveConfig(settings, siteId);
   if (!config || !config.active) return { state: 'ok', tracking: false };
+  // Blocked hours that began while the page was open: normally the
+  // once-a-minute alarm sees to it, but Chrome's alarms can stall after the
+  // computer's clock has been moved.
+  if (tab && U.scheduleBlocksSite(settings, siteId, Date.now())) {
+    enforce(tab.id, tab.url, true);
+    return { state: 'ok', limited: false, tracking: false };
+  }
 
   const now = Date.now();
   if (reported > 0) await updateVisits(visits => {
@@ -822,6 +857,41 @@ const CUSTOM_SCRIPT_FILES = [
   '/src/content/tracker.js',
 ];
 
+/**
+ * Finish the toolbar's "Manage this site" once the browser has granted access
+ * to it. Called by the popup, and by the grant itself: Chrome closes the popup
+ * when it asks. Whichever comes first does it; the other finds nothing pending.
+ */
+const PENDING_SITE_MS = 5 * 60 * 1000;
+let addingSite = Promise.resolve();
+function addPendingSite() {
+  addingSite = addingSite.then(finishPendingSite, finishPendingSite);
+  return addingSite;
+}
+
+async function finishPendingSite() {
+  await ready;
+  const key = STORAGE_KEYS.PENDING_SITE;
+  const pending = (await sessionArea.get(key))[key];
+  if (!pending || !(Date.now() - pending.at < PENDING_SITE_MS)) return { ok: true };
+  if (!await browser.permissions.contains({ origins: [`*://${pending.host}/*`] })) return { ok: false };
+  await sessionArea.remove(key);
+  try {
+    const name = pending.host.split('.').slice(0, -1).join('.') || pending.host;
+    await U.withSettingsLock(async () => {
+      settingsCache = null;
+      const settings = await loadSettings();
+      if (!settings.onboardingComplete) return;
+      await saveSettings(U.addCustomSite(settings, name.charAt(0).toUpperCase() + name.slice(1), pending.host).settings);
+    });
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  await syncCustomSiteScripts();
+  await browser.tabs.reload(pending.tabId).catch(() => {});
+  return { ok: true };
+}
+
 let registration = Promise.resolve();
 function syncCustomSiteScripts() {
   registration = registration.then(registerCustomSites, registerCustomSites);
@@ -859,6 +929,7 @@ async function registerCustomSites() {
 ready.then(syncCustomSiteScripts);
 if (browser.permissions && browser.permissions.onAdded) {
   browser.permissions.onAdded.addListener(syncCustomSiteScripts);
+  browser.permissions.onAdded.addListener(addPendingSite);
   browser.permissions.onRemoved.addListener(syncCustomSiteScripts);
 }
 
@@ -902,7 +973,7 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
   if (now.getDay() !== 0 || now.getHours() < 18) return;
   const weekKey = U.localDateKey(U.weekStart(now.getTime()));
 
-  // Sunday is the first day of a calendar week, so report the 7 days ending today.
+  // Weeks end on Sunday: the 7 days ending today are the whole week.
   const summary = await updateHistory((h) => {
     if (h.lastWeeklyReport === weekKey) return null;
     h.lastWeeklyReport = weekKey;
@@ -959,6 +1030,10 @@ browser.runtime.onMessage.addListener((message, sender) => {
       return sender.tab ? enforce(sender.tab.id, sender.tab.url, true) : Promise.resolve(null);
     case 'syncCustomSites':
       return syncCustomSiteScripts();
+    case 'addPendingSite':
+      return addPendingSite();
+    case 'syncFilter':
+      return syncFilter();
     case 'getStatus':
       return getStatus(message.siteId);
     case 'useGrace':
