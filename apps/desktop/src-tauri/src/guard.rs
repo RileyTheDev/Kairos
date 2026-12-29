@@ -26,8 +26,8 @@ const OVERLOADED: Duration = Duration::from_secs(120);
 /// can browse until those are done: time to choose, and to sign in.
 const FIRST_RUN: Duration = Duration::from_secs(300);
 /// While Kairos isn't in the browser's profile it's being downloaded, or can't
-/// be: time for a slow connection (owner's decision, 2026-12-28).
-const DOWNLOAD: Duration = Duration::from_secs(300);
+/// be: when to stop waiting (owner's decision, 2026-12-28).
+const DOWNLOAD: Duration = Duration::from_secs(30);
 /// How long after its folder was made a browser may still be on those pages.
 const NEW: Duration = Duration::from_secs(600);
 /// From the message to closing.
