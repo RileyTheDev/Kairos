@@ -43,6 +43,9 @@ SELECTION:
   --guard on|off                         A small service that closes a
                                          locked browser running without Kairos.
                                          On unless turned off.
+  --guard-new-browser 0|2|5|10           Minutes the guard gives a new browser
+                                         for its welcome pages. Left out, the time
+                                         already set stays, and a first one is 5.
 
 apply and remove ask for the administrator password when needed.
 
@@ -60,6 +63,7 @@ struct Args {
     settings: Option<String>,
     settings_lock: Option<bool>,
     guard: Option<bool>,
+    guard_first_run: Option<u32>,
     os: Option<String>,
     format: Option<String>,
     out: Option<PathBuf>,
@@ -87,6 +91,7 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
         settings: None,
         settings_lock: None,
         guard: None,
+        guard_first_run: None,
         os: None,
         format: None,
         out: None,
@@ -128,6 +133,10 @@ fn parse(argv: &[String]) -> std::result::Result<Args, String> {
                     other => return Err(format!("--guard is on or off, not {other}.")),
                 })
             }
+            "--guard-new-browser" => {
+                let v = value()?;
+                a.guard_first_run = Some(v.parse().map_err(|_| format!("--guard-new-browser is 0, 2, 5 or 10, not {v}."))?)
+            }
             "--os" => a.os = Some(value()?),
             "--format" => a.format = Some(value()?),
             "--out" => a.out = Some(PathBuf::from(value()?)),
@@ -148,6 +157,15 @@ fn settings_lock_default(a: &Args) -> bool {
     match state::load(&state::path(&root)) {
         Ok(Some(old)) if old.selection.settings.is_some() => old.selection.settings_locked,
         _ => true,
+    }
+}
+
+/// Without --guard-new-browser: the time already set.
+fn guard_first_run_default(a: &Args) -> u32 {
+    let root = a.root.clone().unwrap_or_else(|| Ctx::system().root);
+    match state::load(&state::path(&root)) {
+        Ok(Some(old)) => old.selection.guard_first_run,
+        _ => crate::guard::first_run_default(),
     }
 }
 
@@ -180,7 +198,7 @@ fn selection(a: &Args) -> std::result::Result<Selection, String> {
                 .collect()
         }
     };
-    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), settings: a.settings.clone(), settings_locked: a.settings_lock.unwrap_or_else(|| settings_lock_default(a)), guard: a.guard.unwrap_or(crate::guard::available()) }.normalized()
+    Selection { browsers, protections, dns: a.dns.clone(), password: a.password_hash.clone(), settings: a.settings.clone(), settings_locked: a.settings_lock.unwrap_or_else(|| settings_lock_default(a)), guard: a.guard.unwrap_or(crate::guard::available()), guard_first_run: a.guard_first_run.unwrap_or_else(|| guard_first_run_default(a)) }.normalized()
 }
 
 fn print_json(v: &impl serde::Serialize) {

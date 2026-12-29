@@ -466,7 +466,7 @@ mod tests {
         assert!(s.locked.is_none());
         assert_eq!(s.other_policies, ["Chrome"]);
 
-        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false };
+        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
         apply(&ctx, &sel).unwrap();
         let s = status(&ctx).unwrap();
         assert!(s.other_policies.is_empty(), "{:?}", s.other_policies);

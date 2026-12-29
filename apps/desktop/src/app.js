@@ -22,6 +22,7 @@ const ui = {
   settings: null, // a new copy of Kairos's settings; null keeps the one already set, '' takes it away
   settingsLocked: true, // Kairos may not be looser than the copy; on by default (owner's decision)
   guard: true, // on by default (owner's decision)
+  guardFirstRun: 5, // minutes a new browser gets for its welcome pages
   devtools: null, // true, false, or null until chosen (no default, owner's decision)
   report: null,
   error: null,
@@ -202,14 +203,18 @@ function settingsSection() {
 
 function guardSection() {
   if (!ui.overview.guardAvailable) return [];
+  const time = el('select', { id: 'guard-first-run', disabled: !ui.guard, onchange: e => { ui.guardFirstRun = Number(e.target.value); } },
+    [0, 2, 5, 10].map(m => el('option', { value: m, selected: m === ui.guardFirstRun }, S.guard.firstRunTime(m))));
   return [
     el('h2', {}, S.guard.title),
     el('div', { class: 'rows' }, el('div', { class: 'row' }, [
-      el('input', { type: 'checkbox', id: 'guard', checked: ui.guard, onchange: e => { ui.guard = e.target.checked; } }),
+      el('input', { type: 'checkbox', id: 'guard', checked: ui.guard, onchange: e => { ui.guard = e.target.checked; time.disabled = !ui.guard; } }),
       el('div', { class: 'row-main' }, [
         el('label', { for: 'guard' }, S.guard.label),
         el('span', { class: 'muted small block' }, S.guard.note),
         el('span', { class: 'muted small block' }, S.guard.light),
+        el('div', { class: 'sub-setting' }, [el('label', { for: 'guard-first-run' }, S.guard.firstRun), time]),
+        el('span', { class: 'muted small block' }, S.guard.firstRunNote),
       ]),
     ])),
   ];
@@ -279,7 +284,7 @@ function listText(items) {
 function selection() {
   const protections = [...ui.protections].filter(p => p !== 'devtools');
   if (ui.devtools) protections.push('devtools');
-  return { browsers: [...ui.browsers], protections, dns: ui.dns, password: ui.passwordHash, settings: ui.settings, settings_locked: ui.settingsLocked && settingsKept(), guard: ui.guard && ui.overview.guardAvailable };
+  return { browsers: [...ui.browsers], protections, dns: ui.dns, password: ui.passwordHash, settings: ui.settings, settings_locked: ui.settingsLocked && settingsKept(), guard: ui.guard && ui.overview.guardAvailable, guard_first_run: ui.guardFirstRun };
 }
 
 /** Protections that apply to the chosen browsers. */
@@ -301,6 +306,7 @@ async function load() {
     ui.settingsLocked = !locked.selection.settings || Boolean(locked.selection.settings_locked);
     // A setup from before the guard existed gets the default.
     ui.guard = locked.selection.guard || !locked.selection.password;
+    ui.guardFirstRun = locked.selection.guard_first_run ?? 5;
   } else {
     ui.browsers = found;
     ui.protections = new Set(ui.overview.protections.map(p => p.id).filter(id => id !== 'devtools'));
@@ -495,7 +501,7 @@ const screens = {
       ]));
     }
     if (sel.guard) {
-      groups.push(el('li', {}, [el('strong', {}, S.guard.title), el('ul', { class: 'checks' }, el('li', {}, S.guard.review))]));
+      groups.push(el('li', {}, [el('strong', {}, S.guard.title), el('ul', { class: 'checks' }, [el('li', {}, S.guard.review), el('li', {}, S.guard.firstRunReview(sel.guard_first_run))])]));
     }
     if (sel.dns) {
       groups.push(el('li', {}, [
@@ -573,7 +579,7 @@ const screens = {
         ]),
         el('span', { class: 'tag' }, !l.selection.settings ? S.settings.notKept : l.selection.settings_locked ? S.status.locked : S.settings.on),
       ]) : []).concat(l.selection.guard ? el('li', { class: 'row' }, [
-        el('span', { class: 'row-main' }, [el('span', {}, S.guard.title), el('span', { class: 'muted small block' }, S.guard.review)]),
+        el('span', { class: 'row-main' }, [el('span', {}, S.guard.title), el('span', { class: 'muted small block' }, S.guard.review), el('span', { class: 'muted small block' }, S.guard.firstRunReview(l.selection.guard_first_run ?? 5))]),
         el('span', { class: l.guardRunning === false ? 'tag accent' : 'tag' }, l.guardRunning === false ? S.guard.stopped : S.dns.on),
       ]) : [])),
       el('h2', {}, S.status.protections),
@@ -718,7 +724,7 @@ async function demoInvoke(cmd) {
         log: locked ? '2026-12-26 21:05 UTC  Kairos Locker 0.1.0  locked Kairos in\n    changed: /etc/firefox/policies/policies.json: DisablePrivateBrowsing\n' : '',
         locked: locked ? {
           appliedAt: 1797465600, lockerVersion: '0.1.0',
-          selection: { browsers: ['chrome', 'firefox'], protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'], guard: true, password: 'x' },
+          selection: { browsers: ['chrome', 'firefox'], protections: ['install', 'private', 'devtools', 'profiles', 'firefoxExtras'], guard: true, guard_first_run: 2, password: 'x' },
           guardRunning: false,
           browsers: [{ browser: 'chrome', name: 'Chrome', changed: [] }, { browser: 'firefox', name: 'Firefox', changed: [] }],
         } : null,

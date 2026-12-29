@@ -109,7 +109,11 @@ fn answer(sys: &dyn System, mut s: TcpStream) -> Option<Running> {
 
 /// The browsers locked in on this computer.
 pub fn locked_browsers() -> Result<Vec<String>> {
-    Ok(state::load(&state::path(Path::new("/")))?.ok_or("Kairos isn't locked in.")?.selection.browsers)
+    Ok(selection()?.browsers)
+}
+
+fn selection() -> Result<lockin::Selection> {
+    Ok(state::load(&state::path(Path::new("/")))?.ok_or("Kairos isn't locked in.")?.selection)
 }
 
 /// Runs until `Event::Stop`.
@@ -127,6 +131,7 @@ pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
         Seen::default()
     };
     let mut g = Guard::new(seen, sys.running(&sys.processes()));
+    g.first_run = Duration::from_secs(60 * u64::from(selection()?.guard_first_run));
     let listening = sys.clone();
     std::thread::spawn(move || {
         for s in listener.incoming() {

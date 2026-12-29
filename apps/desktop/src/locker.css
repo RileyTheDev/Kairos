@@ -251,3 +251,15 @@ legend { padding: 0; margin-bottom: 4px; }
 
 /* The browsers to restart */
 .restart { margin-bottom: 20px; }
+
+/* A choice that belongs to the switch above it. */
+.sub-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; }
+.sub-setting select {
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.sub-setting select:disabled { color: var(--color-text-tertiary); cursor: not-allowed; }

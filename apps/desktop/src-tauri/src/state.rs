@@ -117,6 +117,7 @@ impl State {
             settings: Some("{}".into()),
             settings_locked: true,
             guard: true,
+            guard_first_run: 5,
         };
         let reg_keys: Vec<String> = plan::windows(&all).iter().map(|c| c.key().to_ascii_lowercase()).collect();
         let files: Vec<String> = dns::MANAGERS

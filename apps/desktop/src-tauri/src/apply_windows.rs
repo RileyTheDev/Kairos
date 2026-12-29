@@ -192,6 +192,7 @@ mod tests {
             settings: None,
             settings_locked: false,
             guard: false,
+            guard_first_run: 5,
         }
         .normalized()
         .unwrap()

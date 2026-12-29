@@ -172,6 +172,10 @@ export default {
     note: 'Chrome, Edge and Brave can be started in ways that turn extensions off. If Kairos is missing from a locked browser, the guard shows a message at once and closes the browser 30 seconds later, unless Kairos starts first.',
     light: 'It’s a small background service that sleeps until a browser starts. It keeps no record of what anyone does and never uses the internet.',
     review: 'Closes a locked browser that runs without Kairos',
+    firstRun: 'Extra time for a new browser',
+    firstRunTime: m => (m ? `${m} minutes` : 'None'),
+    firstRunNote: 'Browsers don’t start Kairos until their welcome pages are finished. Less time leaves less of a gap, but the browser may close on someone still setting it up.',
+    firstRunReview: m => (m ? `Gives a new browser ${m} minutes for its welcome pages` : 'Gives a new browser no extra time for its welcome pages'),
     stopped: 'Not running',
   },
 

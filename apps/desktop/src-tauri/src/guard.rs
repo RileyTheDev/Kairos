@@ -24,7 +24,11 @@ const STARTING: Duration = Duration::from_secs(15);
 const OVERLOADED: Duration = Duration::from_secs(120);
 /// A browser holds Kairos back while it shows its first-run pages, and nobody
 /// can browse until those are done: time to choose, and to sign in.
-const FIRST_RUN: Duration = Duration::from_secs(300);
+/// The administrator chooses how long, in minutes; 0 treats it like any other.
+pub const FIRST_RUN_CHOICES: [u32; 4] = [0, 2, 5, 10];
+pub fn first_run_default() -> u32 {
+    5
+}
 /// While Kairos isn't in the browser's profile it's being downloaded, or can't
 /// be: when to stop waiting (owner's decision, 2026-12-28).
 const DOWNLOAD: Duration = Duration::from_secs(30);
@@ -126,9 +130,9 @@ impl Watch {
 
 impl Running {
     /// How long Kairos may take to check in before the message.
-    fn patience(&self) -> Duration {
+    fn patience(&self, first_run: Duration) -> Duration {
         if self.first_run {
-            FIRST_RUN
+            first_run.max(STARTING)
         } else {
             STARTING
         }
@@ -138,6 +142,8 @@ impl Running {
 #[derive(Debug, Default)]
 pub struct Guard {
     pub seen: Seen,
+    /// Extra time for a browser's first-run pages.
+    pub first_run: Duration,
     watches: Vec<Watch>,
 }
 
@@ -146,7 +152,7 @@ impl Guard {
     /// they restart: Kairos may have checked in with nobody listening.
     pub fn new(seen: Seen, already: Vec<Running>) -> Guard {
         let watches = already.into_iter().map(|running| Watch::new(Instant::now(), running, true, None, None)).collect();
-        Guard { seen, watches }
+        Guard { seen, first_run: Duration::from_secs(60 * first_run_default() as u64), watches }
     }
 
     /// The browsers running now, after one started. Returns those it had
@@ -164,7 +170,7 @@ impl Guard {
             } else if r.preloaded {
                 None
             } else {
-                Some(now + r.patience())
+                Some(now + r.patience(self.first_run))
             };
             self.watches.push(Watch::new(now, r, false, due, processor));
         }
@@ -177,7 +183,7 @@ impl Guard {
         for w in &mut self.watches {
             let r = &w.running;
             if r.preloaded && !w.ok && w.due.is_none() && r.browser == o.browser && r.session == o.session && r.proc.pid != o.pid {
-                w.due = Some(now + r.patience());
+                w.due = Some(now + r.patience(self.first_run));
                 (w.latest, w.since, w.download_by) = (now + OVERLOADED, processor, now + DOWNLOAD);
             }
         }
@@ -407,6 +413,7 @@ pub fn message(browser: &str, certain: bool, closes_in: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const FIRST_RUN: Duration = Duration::from_secs(300);
 
     fn run(pid: u32, off: bool) -> Running {
         Running { proc: Proc { pid, started: 1 }, browser: "chrome".into(), extensions_off: off, preloaded: false, first_run: false, session: 1 }
@@ -559,6 +566,17 @@ mod tests {
         assert_eq!(g.act(t + FIRST_RUN + NOTICE, None, there), [Action::Close { proc: run(1, false).proc }]);
         g.update(t, vec![Running { first_run: true, ..run(2, true) }], None);
         assert_eq!(g.act(t, None, there).len(), 1);
+    }
+
+    #[test]
+    fn the_administrator_chooses_the_time_for_first_run_pages() {
+        let t = Instant::now();
+        for (minutes, wait) in [(2, Duration::from_secs(120)), (0, STARTING)] {
+            let mut g = Guard::new(seen(), vec![]);
+            g.first_run = Duration::from_secs(60 * minutes);
+            g.update(t, vec![Running { first_run: true, ..run(1, false) }], None);
+            assert_eq!(g.next(), Some(t + wait));
+        }
     }
 
     #[test]

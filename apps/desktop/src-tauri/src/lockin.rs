@@ -144,6 +144,10 @@ pub struct Selection {
     /// The guard service (guard.rs).
     #[serde(default)]
     pub guard: bool,
+    /// Minutes the guard gives a new browser for its welcome pages, one of
+    /// guard::FIRST_RUN_CHOICES.
+    #[serde(default = "crate::guard::first_run_default")]
+    pub guard_first_run: u32,
 }
 
 /// `pbkdf2$<iterations>$<16-byte salt>$<32-byte hash>`, as the extension's
@@ -208,6 +212,7 @@ impl Selection {
         }
         v.extend(["--settings-lock".into(), if self.settings_locked { "on" } else { "off" }.into()]);
         v.extend(["--guard".into(), if self.guard { "on" } else { "off" }.into()]);
+        v.extend(["--guard-new-browser".into(), self.guard_first_run.to_string()]);
         v
     }
 
@@ -233,6 +238,9 @@ impl Selection {
         if self.password.as_deref().is_some_and(|p| !is_password_hash(p)) {
             return Err("That isn't a Kairos password hash.".into());
         }
+        if !crate::guard::FIRST_RUN_CHOICES.contains(&self.guard_first_run) {
+            return Err(format!("The guard's time for a new browser is 0, 2, 5 or 10 minutes, not {}.", self.guard_first_run));
+        }
         if self.browsers.is_empty() {
             return Err("Choose at least one browser.".into());
         }
@@ -247,6 +255,7 @@ impl Selection {
             settings: self.settings.as_deref().map(clean_settings).transpose()?,
             settings_locked: self.settings_locked,
             guard: self.guard,
+            guard_first_run: self.guard_first_run,
         })
     }
 }
@@ -297,13 +306,13 @@ mod tests {
 
     #[test]
     fn selection_refuses_unknown_names() {
-        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false };
+        let s = Selection { browsers: vec!["netscape".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None, password: None, settings: None, settings_locked: false, guard: false };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec!["registry".into()], dns: None, password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec![], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false };
+        let s = Selection { browsers: vec![], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
         assert!(s.normalized().is_err());
-        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()), password: None, settings: None, settings_locked: false, guard: false };
+        let s = Selection { browsers: vec!["chrome".into()], protections: vec![], dns: Some("8.8.8.8".into()), password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
         assert!(s.normalized().is_err());
     }
 
@@ -317,6 +326,7 @@ mod tests {
             settings: None,
             settings_locked: false,
             guard: false,
+            guard_first_run: 5,
         };
         let n = s.normalized().unwrap();
         assert_eq!(n.browsers, ["chrome", "firefox"]);
@@ -325,7 +335,7 @@ mod tests {
 
     #[test]
     fn brave_uses_the_chrome_web_store_and_disables_tor() {
-        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None, password: None, settings: None, settings_locked: false, guard: false };
+        let all = Selection { browsers: vec!["brave".into()], protections: protection_ids(), dns: None, password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
         let p = policies_for("brave", &all);
         assert!(p["ExtensionInstallForcelist"][0].as_str().unwrap().starts_with("jfgfnaajlfliffbgoonabobnpghkkknp;"));
         assert_eq!(p["TorDisabled"], Value::Bool(true));
