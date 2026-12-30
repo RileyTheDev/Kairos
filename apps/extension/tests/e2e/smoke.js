@@ -536,8 +536,7 @@ async function urlOf(context) {
   await waitFor(ext, `document.getElementById('lockin-dialog').open`);
   check('lock-in: four browsers, all chosen', await evaluate(ext, `[...document.querySelectorAll('#lockin-browsers input')].map(i => i.value + i.checked).join() === 'chrometrue,edgetrue,bravetrue,firefoxtrue'`));
   check('lock-in: this computer\'s system is chosen', await evaluate(ext, `document.querySelector('input[name="lockin-os"]:checked')?.value === ${JSON.stringify({ linux: 'linux', darwin: 'mac', win32: 'windows' }[process.platform])}`));
-  await evaluate(ext, `document.getElementById('lockin-download').click(); true`);
-  check('lock-in: developer tools must be decided', /developer tools/.test(await waitFor(ext, `!document.getElementById('lockin-error').hidden && document.getElementById('lockin-error').textContent`) || '') && await evaluate(ext, `window.__dl.length === 0`));
+  check('lock-in: developer tools are blocked by default', await evaluate(ext, `document.querySelector('input[name="lockin-devtools"]:checked')?.value === 'yes'`));
   await evaluate(ext, `document.querySelector('input[name="lockin-devtools"][value="no"]').click();
     document.querySelector('input[name="lockin-os"][value="windows"]').click(); document.getElementById('lockin-download').click(); true`);
   const reg = JSON.parse(await waitFor(ext, `window.__dl.length === 1 && JSON.stringify(window.__dl[0])`) || 'null');

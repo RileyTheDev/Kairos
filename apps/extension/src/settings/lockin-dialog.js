@@ -79,7 +79,6 @@ function selection() {
   const devtools = document.querySelector('input[name="lockin-devtools"]:checked')?.value;
   if (!os) return { error: 'Choose this computer’s system.' };
   if (!browsers.length) return { error: 'Choose at least one browser.' };
-  if (!devtools) return { error: 'Choose whether to block developer tools.' };
   const protections = ['install', ...[...$('lockin-protections').querySelectorAll('input:checked')].map(i => i.value)];
   if (devtools === 'yes') protections.push('devtools');
   return { os, selection: { browsers, protections } };
@@ -95,7 +94,7 @@ function save(undo) {
 
 async function open() {
   build();
-  for (const r of document.querySelectorAll('input[name="lockin-devtools"]')) r.checked = false;
+  for (const r of document.querySelectorAll('input[name="lockin-devtools"]')) r.checked = r.value === 'yes';
   let os = null;
   try {
     os = { win: 'windows', mac: 'mac', linux: 'linux' }[(await browser.runtime.getPlatformInfo()).os] || null;

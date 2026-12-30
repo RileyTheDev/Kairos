@@ -45,7 +45,7 @@ test('each protection maps to the browser’s own policy names', () => {
   assert.equal(L.policiesFor('chrome', { protections: ['firefoxExtras'] }).DisableSafeMode, undefined);
 });
 
-test('every protection says what it does; developer tools has no default', () => {
+test('every protection says what it does; developer tools is a question', () => {
   for (const p of L.PROTECTIONS) assert.ok(p.id && p.label, p.id);
   assert.equal(L.PROTECTIONS.find(p => p.id === 'devtools').ask, true);
 });
