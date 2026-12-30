@@ -23,7 +23,7 @@ const ui = {
   settingsLocked: true, // Kairos may not be looser than the copy; on by default (owner's decision)
   guard: true, // on by default (owner's decision)
   guardFirstRun: 5, // minutes a new browser gets for its welcome pages
-  devtools: null, // true, false, or null until chosen (no default, owner's decision)
+  devtools: true, // turned off unless they choose otherwise (owner's decision, 2026-12-30)
   report: null,
   error: null,
   details: null,
@@ -310,7 +310,7 @@ async function load() {
   } else {
     ui.browsers = found;
     ui.protections = new Set(ui.overview.protections.map(p => p.id).filter(id => id !== 'devtools'));
-    ui.devtools = null;
+    ui.devtools = true;
     ui.dns = null;
   }
   const managed = ui.overview.status?.managedBy;
@@ -422,7 +422,7 @@ const screens = {
       go('review');
     }, 'primary');
     const update = () => {
-      const problem = ui.devtools === null ? S.protections.devtoolsMissing : passwordProblem();
+      const problem = passwordProblem();
       next.disabled = Boolean(problem);
       hint.hidden = !problem;
       hint.textContent = problem ?? '';

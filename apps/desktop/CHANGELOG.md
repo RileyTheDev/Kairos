@@ -6,7 +6,7 @@ Kairos Locker has its own version numbers; its releases are tagged `desktop-vX.Y
 
 ### Added
 
-- Locks Kairos into Chrome, Edge, Brave and Firefox on Windows and Linux, so it can't be removed or turned off, with the protections you choose: no private windows, no guest mode or new profiles, no Firefox Troubleshoot Mode, `about:config` or profile manager, and (your choice, no default) no developer tools.
+- Locks Kairos into Chrome, Edge, Brave and Firefox on Windows and Linux, so it can't be removed or turned off, with the protections you choose: no private windows, no guest mode or new profiles, no Firefox Troubleshoot Mode, `about:config` or profile manager, and no developer tools (all on unless you turn them off).
 - Finds the browsers on the computer, including ones it can't cover (Flatpak browsers, Vivaldi, Opera and others), and lists the accounts, flagging administrators.
 - Shows exactly what it will change before asking for the administrator password, and what it changed afterwards.
 - Undo removes only what Kairos Locker set and puts back what was there before, including an existing Firefox `policies.json`, exactly. Values someone changed since are left as they are and listed.

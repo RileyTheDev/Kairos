@@ -50,7 +50,6 @@ export default {
     devtoolsQuestion: 'Turn off developer tools?',
     devtoolsYes: 'Yes, turn them off',
     devtoolsNo: 'No, keep them',
-    devtoolsMissing: 'Choose whether to turn off developer tools.',
     only: family => (family === 'firefox' ? 'Firefox' : 'Chrome, Edge and Brave'),
     always: 'Always on',
   },
