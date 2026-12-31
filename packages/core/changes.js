@@ -241,7 +241,9 @@
     }
     if (change.type === 'reset') {
       const K = U.STORAGE_KEYS;
-      await api.storage.local.remove([K.TIME, K.HISTORY, K.BLOCKLIST, K.RESET, K.FAILS]);
+      // Under a locked copy of the settings, today's time can't be given back (see resetTime).
+      const time = U.settingsLocked(await readManaged(api)) ? [] : [K.TIME];
+      await api.storage.local.remove([...time, K.HISTORY, K.BLOCKLIST, K.RESET, K.FAILS]);
       await api.storage.session.remove([K.SESSION, K.INTENTS, K.VISITS, K.PAUSES, K.CREDITED]);
     }
     // 'resetTime' changes the time store, which only the background writes:

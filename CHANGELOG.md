@@ -24,6 +24,7 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ### Changed
 
+- Passwords are hashed with 600,000 rounds instead of 210,000. Yours is updated the next time you unlock settings.
 - The repository now has one folder per product: the extension is in `apps/extension/`, and the code every Kairos app will share is in `packages/` (`core` for the settings logic and site profiles, `blocklist`, `lockin` for the lock-in policies, `brand` for icons, the font and the colours). Commands still run from the root. The built extension is unchanged.
 
 - **Snapchat:** a new switch, on by default, hides "Up next" and the arrows beside a single Spotlight video, and stops the Up and Down keys from moving to the next one.

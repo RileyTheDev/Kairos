@@ -133,7 +133,7 @@ test('reset drops optional site grants, local counters and session visit data', 
   const session = { [K.SESSION]: { unlocked: true }, [K.INTENTS]: {}, [K.VISITS]: {}, [K.PAUSES]: {}, [K.CREDITED]: {}, other: 1 };
   const api = {
     permissions: { remove: async ({ origins }) => revoked.push(...origins) },
-    storage: { local: { remove: async keys => removed.push(...keys) }, session: { remove: async (keys) => { for (const k of [].concat(keys)) delete session[k]; } } },
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async keys => removed.push(...keys) }, session: { remove: async (keys) => { for (const k of [].concat(keys)) delete session[k]; } } },
   };
   await U.changeEffects({ type: 'reset' }, settings, api);
   assert.deepEqual(revoked.sort(), ['*://*.example.test/*', '*://example.test/*']);

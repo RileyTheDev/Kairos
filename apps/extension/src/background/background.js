@@ -79,7 +79,8 @@ async function loadTime() {
 async function isSessionUnlocked() {
   const [settings, result] = await Promise.all([loadSettings(), sessionArea.get(STORAGE_KEYS.SESSION)]);
   const session = result[STORAGE_KEYS.SESSION];
-  if (!session || !session.unlocked) return false;
+  // Unlocked with another password (Kairos Locker's has replaced it) doesn't count.
+  if (!session || !session.unlocked || (session.passwordHash || null) !== (settings.passwordHash || null)) return false;
   return Date.now() - session.timestamp < (settings.sessionTimeout || 5) * 60 * 1000;
 }
 
@@ -136,6 +137,7 @@ async function syncManaged() {
   const settings = U.normalizeSettings(saved);
   const next = U.withManaged(settings, managed);
   if (JSON.stringify(next) !== JSON.stringify(settings)) await saveSettings(next);
+  if (next.passwordHash !== settings.passwordHash) await sessionArea.remove(STORAGE_KEYS.SESSION);
   // A reset without the password would only bring this password back.
   await browser.storage.local.remove(STORAGE_KEYS.RESET);
 }
@@ -897,6 +899,8 @@ async function dismissSoft(siteId) {
 async function resetTime(siteId) {
   if (!(await isSessionUnlocked())) return { ok: false, error: 'locked' };
   if (U.committed(await loadSettings(), Date.now())) return { ok: false, error: 'committed' };
+  // More time today is less strict than the administrator's locked copy.
+  if (U.settingsLocked(await U.readManaged(browser))) return { ok: false, error: 'managed' };
   await updateTime((time) => { delete time.sites[siteId]; });
   return { ok: true };
 }

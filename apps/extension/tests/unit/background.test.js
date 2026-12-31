@@ -1007,7 +1007,7 @@ test('managed password: replaces the password, recovery code and waiting reset, 
   await flush();
   assert.equal(bg.store[S].passwordHash, HASH);
   assert.equal(bg.store[S].recoveryHash, null);
-  assert.equal(bg.store[S].enabled, false); // turned off with the password: still the owner's choice
+  assert.equal(bg.store[S].enabled, true); // turned off with another password, which no longer counts
   assert.equal(bg.store[S].sessionTimeout, 15);
   assert.equal(bg.store[U.STORAGE_KEYS.RESET], undefined);
   // Settings erased or the password swapped while running: put back.
@@ -1015,6 +1015,36 @@ test('managed password: replaces the password, recovery code and waiting reset, 
   await flush();
   assert.equal(bg.store[S].passwordHash, HASH);
   assert.equal(bg.store[S].enabled, true);
+});
+
+test('managed password: arriving late, it ends a session opened with another password', async () => {
+  const fake = fakeBrowser(on({ enabled: false, passwordHash: 'theirs' }), { passwordHash: HASH });
+  let answer;
+  fake.calls.managedWait = new Promise((resolve) => { answer = resolve; });
+  const bg = boot(null, { fake });
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [7], passwordHash: 'theirs' };
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal((await bg.msg({ type: 'resetTime', siteId: 'youtube' })).ok, true);
+  answer();
+  await flush(); await flush();
+  assert.equal(bg.store[S].enabled, true);
+  assert.equal(bg.session[U.STORAGE_KEYS.SESSION], undefined);
+  // One written back by a page that hadn't noticed.
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [7], passwordHash: 'theirs' };
+  assert.deepEqual(plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' })), { ok: false, error: 'locked' });
+});
+
+test('a locked copy of the settings: today’s time can’t be reset, even unlocked', async () => {
+  const settings = JSON.stringify({ kairosSettings: 1, ...U.normalizeSettings({}), passwordHash: undefined });
+  for (const settingsLocked of [1, 0]) {
+    const bg = boot(null, { fake: fakeBrowser({ [U.STORAGE_KEYS.TIME]: { sites: { youtube: { seconds: 60 } } } }, { passwordHash: HASH, settings, settingsLocked }) });
+    await flush();
+    bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [7], passwordHash: HASH };
+    const res = plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' }));
+    assert.deepEqual(res, settingsLocked ? { ok: false, error: 'managed' } : { ok: true });
+    await U.changeEffects({ type: 'reset' }, bg.store[S], { ...bg.browser });
+    assert.equal(U.STORAGE_KEYS.TIME in bg.store, !!settingsLocked);
+  }
 });
 
 test('a browser slow to give managed values (Brave): blocks and checks in at once, and catches up later', async () => {

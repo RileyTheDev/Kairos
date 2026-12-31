@@ -589,6 +589,76 @@ test('a locked copy is the least Kairos may do', () => {
   assert.deepEqual(U.belowManaged({ ...s, enabled: false }, { ...managed, settingsLocked: 0 }), []);
 });
 
+test('a locked copy tightens only what is looser, and keeps everything else', () => {
+  const day = 86400000;
+  const week = d => { const x = new Date(Date.now() - d * day); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  const copy = U.normalizeSettings({
+    enabled: true, onboardingComplete: true, unlockDelayMinutes: 5,
+    siteOverrides: {
+      youtube: { timeLimit: { enabled: true, dailyMinutes: 60, stepMinutes: 10, goalMinutes: 30, stepFrom: week(8), lockBehavior: 'hard' }, interventions: { enableGrace: false } },
+      reddit: { timeLimit: { enabled: true, dailyMinutes: 20, gracePeriodMinutes: 5 }, interventions: { maxVisitsPerDay: 5, entryPauseSeconds: 10, askIntent: true, maxGracePerWeek: 1 } },
+    },
+    customSites: [{ id: 'site-kick-com', name: 'Kick', hosts: ['kick.com'] }],
+    customRules: { youtube: [{ id: 'r1', label: 'x', selector: '#x', enabled: true }] },
+    budget: { enabled: true, dailyMinutes: 90, lockBehavior: 'hard', scope: { mode: 'only', sites: ['reddit', 'site-kick-com'] } },
+    schedules: [{ id: 's1', name: 'Night', enabled: true, slots: Array(7).fill('1'.repeat(12)), scope: { mode: 'except', sites: [] } }],
+    contentFilter: { explicit: true, safeSearch: { google: true }, words: ['casino'], blockedDomains: ['bet.example'], accounts: { reddit: ['bad'] }, allowOnly: { youtube: ['good', 'fine'] } },
+  });
+  const mine = {
+    enabled: true, onboardingComplete: true,
+    customPresets: { mine: { name: 'Mine', site: 'snapchat', blockList: ['blockSpotlight'] } }, websitePresets: { snapchat: 'mine' },
+    customSites: [{ id: 'site-own', name: 'Own', hosts: ['own.example'] }, { id: 'site-other', name: 'Kick again', hosts: ['kick.com'] }],
+    siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 55, stepMinutes: 5, stepFrom: week(0) } }, reddit: { timeLimit: { enabled: true, dailyMinutes: 10 } } },
+    siteEnabled: { tiktok: false },
+    schedules: [{ id: 's1', name: 'Work', enabled: true, slots: Array(7).fill('0'.repeat(20) + '1111'), scope: { mode: 'only', sites: ['reddit'] } }],
+    contentFilter: { explicit: false, words: ['mine'], blockedDomains: ['own-block.example'], allowedDomains: ['bet.example'], allowOnly: { youtube: ['good', 'loose'] } },
+    reminders: { words: [{ text: 'Go outside' }] },
+  };
+  const loose = U.normalizeSettings(mine);
+  assert.ok(U.loosenings(copy, loose).length > 10);
+  const s = U.tightenTo(copy, loose);
+  assert.deepEqual(U.loosenings(copy, s), []);
+  assert.deepEqual(U.tightenTo(copy, s), s); // settled
+  assert.deepEqual(U.loosenings(loose, s).filter(x => !/resets|removing Kick/.test(x)), [], 'nothing of theirs got looser');
+  // Theirs stays.
+  assert.equal(s.customPresets.mine.name, 'Mine');
+  assert.equal(s.websitePresets.snapchat, 'mine');
+  assert.equal(s.customSites.find(x => x.id === 'site-own').name, 'Own');
+  assert.deepEqual(s.contentFilter.words, ['casino', 'mine']);
+  assert.deepEqual(s.contentFilter.blockedDomains, ['bet.example', 'own-block.example']);
+  assert.deepEqual(s.contentFilter.allowOnly.youtube, ['good']);
+  assert.equal(s.reminders.words[0].text, 'Go outside');
+  assert.deepEqual(s.schedules.map(x => x.name), ['Night', 'Work']);
+  assert.equal(U.getEffectiveConfig(s, 'reddit').timeLimit.dailyMinutes, 10);
+  assert.equal(limit(s).dailyMinutes, 50);
+  // With nothing of its own, it becomes at least the copy.
+  assert.deepEqual(U.loosenings(copy, U.tightenTo(copy, onboarded())), []);
+  assert.deepEqual(U.tightenTo(copy, copy), copy);
+});
+
+test('a locked copy: an update’s new switch, or a gradual limit going down, erases nothing', () => {
+  // The preset was saved before the update added hideMoreSpotlights, on by default.
+  const managed = { passwordHash: ADMIN_HASH, settings: exported({}), settingsLocked: 1 };
+  let s = U.withManaged(U.normalizeSettings({}), managed);
+  const on = U.getEffectiveConfig(s, 'snapchat').toggles;
+  s = U.applyChange(s, { type: 'savePreset', site: 'snapchat', id: 'custom-1', preset: { name: 'Mine', blockList: Object.keys(on).filter(k => on[k] && k !== 'hideMoreSpotlights') } });
+  s = U.normalizeSettings(U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'casino.example' }));
+  assert.ok(U.belowManaged(s, managed).length);
+  const after = U.withManaged(s, managed);
+  assert.deepEqual(U.belowManaged(after, managed), []);
+  assert.equal(U.getEffectiveConfig(after, 'snapchat').toggles.hideMoreSpotlights, true);
+  assert.equal(Object.values(after.customPresets)[0].name, 'Mine');
+  assert.deepEqual(after.contentFilter.blockedDomains, ['casino.example']);
+});
+
+test('a password from before the administrator’s doesn’t keep protection off', () => {
+  const managed = { passwordHash: ADMIN_HASH };
+  const s = U.withManaged(onboarded({ enabled: false, passwordHash: 'theirs', sessionTimeout: 15 }), managed);
+  assert.equal(s.enabled, true);
+  assert.equal(s.sessionTimeout, 15);
+  assert.equal(U.withManaged({ ...s, enabled: false }, managed).enabled, false); // turned off with the administrator's
+});
+
 test('a copy that can’t be read, or comes without a password, is ignored', () => {
   const fresh = U.normalizeSettings({});
   for (const settings of ['', 'nonsense', '{}', '[1]', '{"kairosSettings":1,"customSites":3}', 7]) {

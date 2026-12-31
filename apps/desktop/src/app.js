@@ -118,7 +118,11 @@ function dnsSection() {
 
 // ── Kairos's password in the locked browsers ─────────────
 
-const PASSWORD_MIN = 8; // the hash can be read on this computer, so not too short to guess
+// The hash can be read on this computer, so nothing that's quickly guessed.
+const PASSWORD_MIN = 8;
+const COMMON = /^(pass(word|wort)?|qwert[yz]\w*|asdf\w*|abc|letmein|welcome|admin(istrator)?|iloveyou|kairos(locker)?|football|baseball|monkey|dragon|sunshine|princess|trustno|computer|internet|superman|batman)$/;
+const easyPassword = pw => !/\D/.test(pw) || new Set(pw).size < 4
+  || COMMON.test(pw.toLowerCase().replace(/[^a-z]+$|^[^a-z]+/g, ''));
 
 const passwordSet = () => Boolean(ui.overview.status?.locked?.selection.password);
 
@@ -126,6 +130,7 @@ const passwordSet = () => Boolean(ui.overview.status?.locked?.selection.password
 function passwordProblem() {
   if (!ui.password && !ui.passwordAgain && (ui.passwordHash || passwordSet())) return null;
   if (ui.password.length < PASSWORD_MIN) return S.password.short(PASSWORD_MIN);
+  if (easyPassword(ui.password)) return S.password.easy;
   return ui.password === ui.passwordAgain ? null : S.password.mismatch;
 }
 

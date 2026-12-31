@@ -51,6 +51,10 @@ export async function commit(change, message = 'Saved') {
       toast(`Kept until ${new Date(before.commitUntil).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}: today’s time can’t be reset.`);
       return false;
     }
+    if (change.type === 'resetTime' && U.settingsLocked(state.managed)) {
+      toast('Kept by this computer’s administrator: today’s time can’t be reset.');
+      return false;
+    }
     if (!recovery && !(await sessionValid())) {
       location.reload();
       throw new Error('Unlock settings to save changes.');
@@ -97,6 +101,7 @@ export async function finishPassword(expectedHash, fields, unlock) {
     if (fields?.passwordHash && passwordManaged()) return false;
     if (fields) await save({ ...current, ...fields }, null);
     if (unlock) await writeSession(true);
+    else if (fields?.passwordHash) await updateSession({ passwordHash: fields.passwordHash }); // still unlocked, with the new one
     return true;
   });
 }
@@ -153,7 +158,17 @@ export function cancelReset() {
 export async function sessionValid() {
   const r = await browser.storage.session.get(STORAGE_KEYS.SESSION);
   const s = r[STORAGE_KEYS.SESSION];
-  return !!(s && s.unlocked && Date.now() - s.timestamp < state.settings.sessionTimeout * 60000);
+  return isOpen(s);
+}
+
+/** Unlocked, not too long ago, and with the password that counts now (Kairos Locker's may have replaced it). */
+const isOpen = s => !!s?.unlocked && (s.passwordHash || null) === (state.settings.passwordHash || null)
+  && Date.now() - s.timestamp < state.settings.sessionTimeout * 60000;
+
+async function updateSession(values) {
+  const key = STORAGE_KEYS.SESSION;
+  const session = (await browser.storage.session.get(key))[key];
+  if (session) await browser.storage.session.set({ [key]: { ...session, ...values } });
 }
 
 const currentTab = browser.tabs.getCurrent();
@@ -162,7 +177,7 @@ async function writeSession(unlocked) {
   if (!unlocked) return browser.storage.session.remove(STORAGE_KEYS.SESSION);
   const tab = await currentTab;
   const tabs = [tab.id];
-  await browser.storage.session.set({ [STORAGE_KEYS.SESSION]: { unlocked: true, timestamp: Date.now(), tabs } });
+  await browser.storage.session.set({ [STORAGE_KEYS.SESSION]: { unlocked: true, timestamp: Date.now(), tabs, passwordHash: state.settings.passwordHash } });
 }
 
 // Remember every settings tab admitted to the shared session. Opening another
@@ -172,7 +187,7 @@ export function joinSession() {
     const tab = await currentTab;
     const key = STORAGE_KEYS.SESSION;
     const session = (await browser.storage.session.get(key))[key];
-    if (!session?.unlocked || Date.now() - session.timestamp >= state.settings.sessionTimeout * 60000) return false;
+    if (!isOpen(session)) return false;
     if (!tab || session.tabs.includes(tab.id)) return true;
     // A reopened tab can arrive before the browser delivers the close event.
     const alive = await Promise.all(session.tabs.map(id => browser.tabs.get(id).then(() => true, () => false)));
@@ -191,7 +206,7 @@ export function refreshSession() {
   return U.withSettingsLock(async () => {
     const key = STORAGE_KEYS.SESSION;
     const session = (await browser.storage.session.get(key))[key];
-    if (!session?.unlocked || Date.now() - session.timestamp >= state.settings.sessionTimeout * 60000) return false;
+    if (!isOpen(session)) return false;
     await browser.storage.session.set({ [key]: { ...session, timestamp: Date.now() } });
     return true;
   });

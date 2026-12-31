@@ -134,15 +134,20 @@
    *
    * The administrator's copy of the settings, when there is one, is used once:
    * in a Kairos that has never used it (new, or erased) and when it changes.
-   * After that Kairos's own settings count, unless the copy is locked and they
-   * allow something it doesn't.
+   * After that Kairos's own settings count. Where they allow something a locked
+   * copy doesn't (Kairos's files were replaced, an update added a switch, a
+   * gradual limit went down), only those parts are tightened.
+   *
+   * A password that isn't the administrator's yet was made before Locker's
+   * arrived, so having protection off with it doesn't count either.
    */
   function withManaged(settings, managed) {
     const hash = managedPassword(managed);
     if (!hash) return settings;
-    const fresh = !settings.onboardingComplete;
+    const taken = !settings.onboardingComplete || settings.passwordHash !== hash;
     const copy = managedSettings(managed);
     const mark = copy ? textMark(managed.settings) : null;
+    if (copy && settings.managedCopy === mark && belowManaged(settings, managed).length) settings = tightenTo(copy, settings);
     if (copy && (settings.managedCopy !== mark || belowManaged(settings, managed).length)) {
       settings = { ...importSettings(settings, copy), enabled: true };
     }
@@ -152,7 +157,7 @@
       passwordHash: hash,
       recoveryHash: null,
       onboardingComplete: true,
-      enabled: fresh ? true : settings.enabled,
+      enabled: taken ? true : settings.enabled,
     };
   }
 
@@ -1118,6 +1123,98 @@
     return out;
   }
 
+  /**
+   * `settings`, made as strict as `copy` wherever loosenings(copy, settings)
+   * finds them looser; everything else in them stays. The two go together: a
+   * new kind of loosening needs its tightening here.
+   */
+  function tightenTo(copy, settings, now = Date.now()) {
+    let s = clone(settings);
+    s.enabled = s.enabled || copy.enabled;
+    s.unlockDelayMinutes = Math.max(s.unlockDelayMinutes || 0, copy.unlockDelayMinutes || 0);
+
+    const cf = s.contentFilter, from = copy.contentFilter;
+    // The copy's come first: a list that's full drops its last entries.
+    const union = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+    cf.explicit = cf.explicit || from.explicit;
+    for (const [k, on] of Object.entries(from.safeSearch)) if (on) cf.safeSearch[k] = true;
+    cf.words = union(from.words, cf.words);
+    cf.blockedDomains = union(from.blockedDomains, cf.blockedDomains);
+    cf.allowedDomains = cf.allowedDomains.filter(d => from.allowedDomains.includes(d));
+    for (const [id, names] of Object.entries(from.accounts)) cf.accounts[id] = union(names, cf.accounts[id]);
+    for (const [id, names] of Object.entries(from.allowOnly)) {
+      cf.allowOnly[id] = cf.allowOnly[id] ? cf.allowOnly[id].filter(n => names.includes(n)) : names.slice();
+    }
+
+    for (const site of copy.customSites) {
+      if (s.customSites.some(x => x.id === site.id)) continue;
+      // Added again under another id: the copy's settings are for this one.
+      s.customSites = s.customSites.map(x => ({ ...x, hosts: x.hosts.filter(h => !site.hosts.includes(h)) })).filter(x => x.hosts.length);
+      s.customSites.push(clone(site));
+    }
+
+    if (copy.budget.enabled) {
+      const own = s.budget.enabled ? s.budget.dailyMinutes : Infinity;
+      s.budget.enabled = true;
+      s.budget.dailyMinutes = Math.min(own, copy.budget.dailyMinutes);
+      if (copy.budget.lockBehavior === 'hard') s.budget.lockBehavior = 'hard';
+    }
+
+    let hours = false;
+    for (const { id } of getProfiles(copy)) {
+      const b = getEffectiveConfig(copy, id, now);
+      if (!b.active) continue;
+      delete s.siteEnabled[id];
+      const set = (group, key, value) => { s = setOverride(s, id, group, key, value); };
+      for (const rule of copy.customRules[id] || []) {
+        if (rule.enabled === false) continue;
+        const list = s.customRules[id] = s.customRules[id] || [];
+        const own = list.find(r => r.id === rule.id);
+        if (own) own.enabled = true;
+        else list.push(clone(rule));
+      }
+      const a = getEffectiveConfig(s, id, now);
+      if (!a) continue;
+      for (const [key, on] of Object.entries(b.toggles)) if (on && !a.toggles[key] && !key.startsWith('rule:')) set('toggles', key, true);
+
+      const bt = b.timeLimit, at = a.timeLimit, bi = b.interventions, ai = a.interventions;
+      if (bt.enabled) {
+        if (!at.enabled || at.dailyMinutes > bt.dailyMinutes) {
+          set('timeLimit', 'enabled', true);
+          set('timeLimit', 'dailyMinutes', bt.startMinutes || bt.dailyMinutes);
+          for (const k of ['stepMinutes', 'goalMinutes', 'stepFrom']) set('timeLimit', k, bt[k]);
+        } else if (bt.stepMinutes > 0 && (at.stepMinutes < bt.stepMinutes || at.goalMinutes > bt.goalMinutes)) {
+          set('timeLimit', 'stepMinutes', Math.max(at.stepMinutes, bt.stepMinutes));
+          set('timeLimit', 'goalMinutes', Math.min(at.goalMinutes, bt.goalMinutes));
+          if (!at.stepFrom) set('timeLimit', 'stepFrom', localDateKey(now));
+        }
+        if (bt.lockBehavior === 'hard') set('timeLimit', 'lockBehavior', 'hard');
+        set('timeLimit', 'resetMode', bt.resetMode);
+        if (!bi.enableGrace) set('interventions', 'enableGrace', false);
+        set('timeLimit', 'gracePeriodMinutes', Math.min(at.gracePeriodMinutes, bt.gracePeriodMinutes));
+        set('interventions', 'maxGracePerWeek', Math.min(ai.maxGracePerWeek, bi.maxGracePerWeek));
+        set('interventions', 'graceCostMultiplier', Math.max(ai.graceCostMultiplier, bi.graceCostMultiplier));
+      }
+      if (bi.maxVisitsPerDay) set('interventions', 'maxVisitsPerDay', Math.min(ai.maxVisitsPerDay || Infinity, bi.maxVisitsPerDay));
+      set('interventions', 'entryPauseSeconds', Math.max(ai.entryPauseSeconds || 0, bi.entryPauseSeconds || 0));
+      if (bi.askIntent) set('interventions', 'askIntent', true);
+
+      if (budgetCovers(copy, id) && !budgetCovers(s, id)) {
+        const scope = s.budget.scope;
+        scope.sites = scope.mode === 'only' ? union(scope.sites, [id]) : scope.sites.filter(x => x !== id);
+      }
+      const need = siteSlots(copy, id), have = siteSlots(s, id);
+      if (need && need.some((row, d) => [...row].some((c, i) => c === '1' && (!have || have[d][i] !== '1')))) hours = true;
+    }
+    if (hours) {
+      const theirs = copy.schedules.filter(x => x.enabled && scheduleHours(x));
+      const same = x => theirs.some(t => t.id === x.id && t.name === x.name && JSON.stringify(t.scope) === JSON.stringify(x.scope)
+        && x.slots.every((row, d) => [...row].every((c, i) => c !== '1' || t.slots[d][i] === '1')));
+      s.schedules = [...clone(theirs), ...s.schedules.filter(x => scheduleHours(x) && !same(x))];
+    }
+    return normalizeSettings(s);
+  }
+
   /** Built-in profiles, plus the user's custom sites when settings are given. */
   function getProfiles(settings) {
     const list = PROFILES.slice();
@@ -1970,6 +2067,7 @@
     allowOnlyCss,
     committed,
     loosenings,
+    tightenTo,
     FILTER_LISTS,
     MAX_FILTER_ENTRIES,
     normalizeFilterWord,

@@ -66,9 +66,9 @@ The window asks for a password for Kairos in the locked browsers and hashes it w
 | Chrome, Edge, Brave | `3rdparty\extensions\<id>\policy` → `passwordHash` | `3rdparty` → `extensions` → `<id>` in `kairos.json` |
 | Firefox | `3rdparty\Extensions\<id>` → `passwordHash` | `3rdparty` → `Extensions` → `<id>` in `policies.json`, beside other extensions' |
 
-While it's there, the extension uses that password and no other (`withManaged` in `packages/core/core.js`). A Kairos whose data was erased, or one in a new profile, starts set up, locked and on instead of at the welcome page. Changing the password, recovery codes and the 24-hour reset are off; an administrator changes the password in Locker.
+While it's there, the extension uses that password and no other (`withManaged` in `packages/core/core.js`). A Kairos whose data was erased, or one in a new profile, starts set up, locked and on instead of at the welcome page. So does one with any other password: when Locker's replaces it, protection goes on and an open settings page locks (Brave hands the password over up to half a minute late, so the welcome page also waits for it). Changing the password, recovery codes and the 24-hour reset are off; an administrator changes the password in Locker.
 
-Anyone using the computer can read the hash and try guesses against it, so Locker asks for at least 8 characters. After undo, Firefox keeps the password as an ordinary one.
+Anyone using the computer can read the hash and try guesses against it, so Locker asks for at least 8 characters and refuses numbers only and the most common passwords. After undo, Firefox keeps the password as an ordinary one.
 
 ## A copy of Kairos's settings
 
@@ -76,7 +76,7 @@ Without one, an erased Kairos comes back locked and on, but with Default setting
 
 `withManaged` uses the copy once: in a Kairos that has never used it (new or erased) and again when it changes (`managedCopy` in the settings remembers which one was used). It's applied like an imported file, with protection always on. After that Kairos's own settings count, and changes made there aren't added to the copy.
 
-**Never allow less than this copy** also sets `settingsLocked`. Then every change is compared with the copy (`loosenings`, as for a commitment) and refused if it allows more, even with Kairos's password, and Kairos checks its stored settings each time it starts, so replacing its files with looser ones doesn't last. It's on by default (owner's decision, 2026-12-27); every loosening then takes the administrator password and a new file. Turned off, it stays off for that computer until it's turned on again or the copy is removed.
+**Never allow less than this copy** also sets `settingsLocked`. Then every change is compared with the copy (`loosenings`, as for a commitment) and refused if it allows more, even with Kairos's password, and Kairos checks its stored settings each time it starts, so replacing its files with looser ones doesn't last. Only what's looser is tightened (`tightenTo`); the person's own sites, words and presets stay. Today's time can't be reset, and a full reset keeps it. It's on by default (owner's decision, 2026-12-27); every loosening then takes the administrator password and a new file. Turned off, it stays off for that computer until it's turned on again or the copy is removed.
 
 **Limits.** Anyone using the computer can read the copy, including blocked sites and the person's own words; Locker says so. The time already used today isn't in it, so erasing Kairos's data still gives today's time back. A site someone added needs the browser's permission again in a new profile. With this turned off, replacing Kairos's files with looser settings from another computer still works.
 

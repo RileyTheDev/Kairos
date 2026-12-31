@@ -48,6 +48,13 @@ $('setup-form').addEventListener('submit', async (e) => {
   const err = $('setup-error');
   if (pw.length < 4) return showError(err, 'Use at least 4 characters.');
   if (pw !== $('setup-confirm').value) return showError(err, "The passwords don't match.");
+  // Brave takes up to half a minute to say whether Kairos Locker already set a password: that one counts.
+  const btn = $('setup-button');
+  btn.disabled = true;
+  btn.textContent = 'One moment…';
+  await U.readManaged(browser, undefined, 60 * 1000);
+  btn.disabled = false;
+  btn.textContent = 'Create password';
   const fields = { passwordHash: await C.hashPassword(pw), onboardingComplete: true, enabled: $('setup-enable').checked };
   if (!await finishPassword(null, fields, true)) return location.reload();
   showSettings(); // starts the introduction tour

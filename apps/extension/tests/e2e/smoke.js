@@ -164,7 +164,7 @@ async function urlOf(context) {
   await waitFor(ext, `browser.storage.local.get('kairos_settings').then(r => r.kairos_settings.tourComplete)`);
   const s = JSON.parse(await evaluate(ext, `browser.storage.local.get('kairos_settings').then(r => JSON.stringify(r.kairos_settings))`));
   check('protection on, tour done, history opted in', s.enabled && s.tourComplete && s.analytics.enabled);
-  check('password stored as PBKDF2', /^pbkdf2\$210000\$/.test(s.passwordHash));
+  check('password stored as PBKDF2', /^pbkdf2\$600000\$/.test(s.passwordHash));
 
   for (const id of ['general', 'filter', 'schedule', 'insights', 'youtube', 'facebook', 'tiktok', 'custom-sites', 'about']) {
     await evaluate(ext, `document.getElementById('tab-${id}').click()`);

@@ -138,6 +138,7 @@ export default {
     first: 'Password',
     again: 'Password again',
     short: n => `Use at least ${n} characters for Kairos’s password.`,
+    easy: 'That password is too easy to guess. Use a few words, not only numbers or a common password.',
     mismatch: 'The two passwords don’t match.',
     review: 'The new password, in every browser above',
     reviewKept: 'The password already set, unchanged',

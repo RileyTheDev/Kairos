@@ -12,7 +12,7 @@
 'use strict';
 
 (function (root) {
-  const ITERATIONS = 210000;
+  const ITERATIONS = 600000; // OWASP's figure for PBKDF2 with SHA-256
   const enc = new TextEncoder();
 
   const toHex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
