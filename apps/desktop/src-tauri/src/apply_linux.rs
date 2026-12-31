@@ -2,7 +2,10 @@
 //! `root` ("/" normally, a temporary folder in tests).
 //!
 //! Chromium-family browsers: Kairos Locker owns `kairos.json` in each managed/
-//! folder; an existing one is recorded and put back on undo. Firefox: one
+//! folder; an existing one is recorded and put back on undo. Of a policy set in
+//! several files, these browsers use only the last file's, so other files'
+//! extension lists are added to Kairos Locker's, under a name that comes last
+//! if one of theirs would (LAST). Firefox: one
 //! policies.json, merged key by key, other policies untouched, with a copy of
 //! the original kept as policies.json.kairos-locker-backup.
 
@@ -10,15 +13,96 @@ use crate::dns;
 use crate::fsutil::{read_opt, remove_opt, write_atomic};
 use crate::lockin::Selection;
 use crate::plan::{self, FileChange};
-use crate::state::{Entry, State};
+use crate::state::{undo_plan, Entry, State, Undo};
 use crate::{Report, Result};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
 pub const BACKUP_SUFFIX: &str = ".kairos-locker-backup";
 
+/// The real file, so that a link keeps pointing at it.
 fn at(root: &Path, path: &str) -> PathBuf {
-    root.join(path.trim_start_matches('/'))
+    let p = root.join(path.trim_start_matches('/'));
+    std::fs::canonicalize(&p).unwrap_or(p)
+}
+
+const USUAL: &str = "/policies/managed/kairos.json";
+const LAST: &str = "/policies/managed/zz-kairos.json";
+const LIST: &str = "ExtensionInstallForcelist";
+
+/// The other name a Chromium-family file may get.
+pub fn last_name(path: &str) -> String {
+    path.replace(USUAL, LAST)
+}
+
+/// The policies other files in the same folder set, by file name, in the order
+/// the browser reads them.
+fn others(root: &Path, path: &str, mine: &Map<String, Value>) -> Result<Vec<(String, Map<String, Value>)>> {
+    let folder = root.join(path.trim_start_matches('/')).parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut out = vec![];
+    for f in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if [USUAL, LAST].iter().any(|n| n.ends_with(&format!("/{name}"))) || name.contains("kairos-locker-tmp") || !f.path().is_file() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&std::fs::read(f.path()).map_err(|e| format!("Couldn't read {}: {e}", f.path().display()))?).into_owned();
+        match serde_json::from_str(&text) {
+            Ok(Value::Object(m)) => out.push((name, m)),
+            // The browser may be less strict about it.
+            _ if mine.keys().any(|k| k != MANAGED_STORAGE && text.contains(&format!("\"{k}\""))) => {
+                return Err(format!("{} sets browser policies but isn't valid JSON. Fix or remove it, then try again.", f.path().display()));
+            }
+            _ => {}
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+fn overrides(theirs: &Map<String, Value>, mine: &Map<String, Value>) -> bool {
+    mine.keys().any(|k| k != MANAGED_STORAGE && theirs.contains_key(k))
+}
+
+/// Kairos Locker's file, so that it counts and other files' extensions stay.
+fn beside_others(root: &Path, path: String, contents: String) -> Result<(String, String)> {
+    if !path.ends_with(USUAL) {
+        return Ok((path, contents));
+    }
+    let Ok(Value::Object(mut mine)) = serde_json::from_str(&contents) else { return Ok((path, contents)) };
+    let others = others(root, &path, &mine)?;
+    let after = |name: &str| others.iter().filter(|(n, m)| n.as_str() > name && overrides(m, &mine)).map(|o| o.0.clone()).next_back();
+    let path = if after("kairos.json").is_some() { last_name(&path) } else { path };
+    if let Some(n) = after("zz-kairos.json") {
+        let dir = path.trim_end_matches("/zz-kairos.json");
+        return Err(format!("{dir}/{n} would override Kairos's policies. Rename it so it comes earlier in the alphabet, or remove it, then try again."));
+    }
+    // Of theirs, only the last list counted until now.
+    if let (Some(Value::Array(list)), Some(theirs)) =
+        (mine.get_mut(LIST), others.iter().filter_map(|(_, m)| m.get(LIST)?.as_array()).next_back())
+    {
+        let id = |v: &Value| v.as_str().unwrap_or_default().split(';').next().unwrap_or_default().to_string();
+        for x in theirs {
+            if !list.iter().any(|y| id(y) == id(x)) {
+                list.push(x.clone());
+            }
+        }
+    }
+    Ok((path, plan::chromium_json(&mine)))
+}
+
+/// Does another file now override this one, or list extensions it lacks?
+fn overridden(root: &Path, path: &str, written: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let Ok(Value::Object(mine)) = serde_json::from_str(written) else { return false };
+    if ![USUAL, LAST].iter().any(|n| path.ends_with(n)) {
+        return false;
+    }
+    let Ok(others) = others(root, path, &mine) else { return true };
+    let list = |m: &Map<String, Value>| m.get(LIST).and_then(Value::as_array).cloned().unwrap_or_default();
+    let last = others.iter().rev().map(|o| list(&o.1)).find(|l| !l.is_empty()).unwrap_or_default();
+    let id = |v: &Value| v.as_str().unwrap_or_default().split(';').next().unwrap_or_default().to_string();
+    others.iter().any(|(n, m)| n.as_str() > name && overrides(m, &mine))
+        || last.iter().any(|x| !list(&mine).iter().any(|y| id(y) == id(x)))
 }
 
 /// Reads policies.json; an empty file counts as no policies. A file that
@@ -112,26 +196,28 @@ pub fn prepare(root: &Path, selection: &Selection, has_command: &dyn Fn(&str) ->
     if let Some(o) = old {
         state.created = o.created.clone();
     }
-    let earlier = |e: &Entry| old.and_then(|o| o.entries.iter().find(|x| x.target() == e.target()).cloned());
     for change in plan::linux(selection, has_command, dns::manager(root)) {
-        let file = at(root, change.path());
         match change {
             FileChange::Own { browser, path, contents } => {
-                let mut e = Entry::File { browser, path, written: contents, previous: read_opt(&file)? };
-                if let (Some(Entry::File { previous: p0, .. }), Entry::File { previous, .. }) = (earlier(&e), &mut e) {
-                    *previous = p0;
-                }
-                state.entries.push(e);
+                let (path, contents) = beside_others(root, path, contents)?;
+                let current = read_opt(&at(root, &path))?;
+                // What was there before Kairos Locker, if its own is there now.
+                let ours = |e: &Entry| matches!(e, Entry::File { written, .. } if Some(written) == current.as_ref());
+                let previous = match old.and_then(|o| o.still_ours(&format!("file:{path}"), ours)) {
+                    Some(Entry::File { previous, .. }) => previous.clone(),
+                    _ => current,
+                };
+                state.entries.push(Entry::File { browser, path, written: contents, previous });
             }
             FileChange::FirefoxMerge { browser, path, policies } => {
-                let doc = read_policies(&file)?;
+                let doc = read_policies(&at(root, &path))?;
                 if doc.is_none() && !state.created.contains(&path) {
                     state.created.push(path.clone());
                 }
                 let doc = doc.unwrap_or_else(|| Value::Object(Map::new()));
                 for (policy, value) in policies {
                     let subs: Vec<(Option<String>, Value)> = match (&*policy, &value) {
-                        ("ExtensionSettings", Value::Object(m)) => m.iter().map(|(k, v)| (Some(k.clone()), v.clone())).collect(),
+                        ("ExtensionSettings" | "Preferences", Value::Object(m)) => m.iter().map(|(k, v)| (Some(k.clone()), v.clone())).collect(),
                         (MANAGED_STORAGE, Value::Object(m)) => {
                             let ids = m.get("Extensions").and_then(Value::as_object).cloned().unwrap_or_default();
                             ids.into_iter().map(|(k, v)| (Some(k), v)).collect()
@@ -148,10 +234,11 @@ pub fn prepare(root: &Path, selection: &Selection, has_command: &dyn Fn(&str) ->
                             written,
                             previous,
                         };
-                        if let (Some(Entry::FirefoxPolicy { previous: p0, .. }), Entry::FirefoxPolicy { previous, .. }) =
-                            (earlier(&e), &mut e)
-                        {
-                            *previous = p0;
+                        let target = e.target();
+                        let Entry::FirefoxPolicy { previous, .. } = &mut e else { unreachable!() };
+                        let ours = |e: &Entry| matches!(e, Entry::FirefoxPolicy { written, .. } if Some(written) == previous.as_ref());
+                        if let Some(Entry::FirefoxPolicy { previous: p0, .. }) = old.and_then(|o| o.still_ours(&target, ours)) {
+                            *previous = p0.clone();
                         }
                         state.entries.push(e);
                     }
@@ -229,19 +316,23 @@ pub fn undo(root: &Path, state: &State) -> Result<Report> {
 
 /// `created`: files that didn't exist before; removed if nothing else is in them.
 fn undo_entries(root: &Path, entries: &[Entry], created: &[String], report: &mut Report) -> Result<()> {
-    for e in entries {
-        let Entry::File { path, written, previous, .. } = e else { continue };
-        let file = at(root, path);
-        if e.already_set() {
-            report.already.push(e.describe());
-        } else if read_opt(&file)?.as_deref() != Some(written.as_str()) {
-            report.left_alone.push(e.describe());
-        } else {
-            match previous {
-                Some(p) => write_atomic(&file, p.as_bytes())?,
-                None => remove_opt(&file)?,
+    let plan = undo_plan(entries.iter().filter(|e| matches!(e, Entry::File { .. })), |e| {
+        let Entry::File { path, written, .. } = e else { return Ok(false) };
+        Ok(read_opt(&at(root, path))?.as_ref() == Some(written))
+    })?;
+    for u in plan {
+        match u {
+            Undo::Already(e) => report.already.push(e.describe()),
+            Undo::LeaveAlone(e) => report.left_alone.push(e.describe()),
+            Undo::Restore(e) => {
+                let Entry::File { path, previous, .. } = e else { continue };
+                let file = at(root, path);
+                match previous {
+                    Some(p) => write_atomic(&file, p.as_bytes())?,
+                    None => remove_opt(&file)?,
+                }
+                report.changed.push(e.describe());
             }
-            report.changed.push(e.describe());
         }
     }
     for path in firefox_paths(entries) {
@@ -253,15 +344,19 @@ fn undo_entries(root: &Path, entries: &[Entry], created: &[String], report: &mut
             continue;
         };
         let before = doc.clone();
-        for e in entries.iter().filter(|e| matches!(e, Entry::FirefoxPolicy { path: p, .. } if *p == path)) {
-            let Entry::FirefoxPolicy { policy, sub, written, previous, .. } = e else { continue };
-            if e.already_set() {
-                report.already.push(e.describe());
-            } else if get_policy(&doc, policy, sub.as_deref()) != Some(written) {
-                report.left_alone.push(e.describe());
-            } else {
-                set_policy(&mut doc, policy, sub.as_deref(), previous.as_ref());
-                report.changed.push(e.describe());
+        let plan = undo_plan(entries.iter().filter(|e| matches!(e, Entry::FirefoxPolicy { path: p, .. } if *p == path)), |e| {
+            let Entry::FirefoxPolicy { policy, sub, written, .. } = e else { return Ok(false) };
+            Ok(get_policy(&doc, policy, sub.as_deref()) == Some(written))
+        })?;
+        for u in plan {
+            match u {
+                Undo::Already(e) => report.already.push(e.describe()),
+                Undo::LeaveAlone(e) => report.left_alone.push(e.describe()),
+                Undo::Restore(e) => {
+                    let Entry::FirefoxPolicy { policy, sub, previous, .. } = e else { continue };
+                    set_policy(&mut doc, policy, sub.as_deref(), previous.as_ref());
+                    report.changed.push(e.describe());
+                }
             }
         }
         let empty = doc.get("policies").and_then(Value::as_object).is_none_or(|p| p.is_empty())
@@ -300,7 +395,9 @@ pub fn check(root: &Path, state: &State) -> Result<Vec<String>> {
     let mut changed = Vec::new();
     for e in &state.entries {
         let ok = match e {
-            Entry::File { path, written, .. } => read_opt(&at(root, path))?.as_deref() == Some(written.as_str()),
+            Entry::File { path, written, .. } => {
+                read_opt(&at(root, path))?.as_deref() == Some(written.as_str()) && !overridden(root, path, written)
+            }
             Entry::FirefoxPolicy { path, policy, sub, written, .. } => {
                 let doc = read_policies(&at(root, path)).ok().flatten();
                 doc.as_ref().and_then(|d| get_policy(d, policy, sub.as_deref())) == Some(written)
@@ -370,6 +467,61 @@ mod tests {
     }
 
     const FF: &str = "etc/firefox/policies/policies.json";
+
+    fn scratch() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("kairos-locker-files-{}", crate::ops::new_run_id()));
+        std::fs::create_dir_all(root.join("etc/opt/chrome/policies/managed")).unwrap();
+        root
+    }
+
+    #[test]
+    fn other_files_keep_their_extensions_and_do_not_override_kairos() {
+        let (theirs, id) = ("aaaabbbbccccddddeeeeffffgggghhhh;https://example.com", "jfgfnaajlfliffbgoonabobnpghkkknp");
+        for (other, name) in [("a.json", "kairos.json"), ("other.json", "zz-kairos.json")] {
+            let root = scratch();
+            let dir = root.join("etc/opt/chrome/policies/managed");
+            std::fs::write(dir.join(other), format!(r#"{{"ExtensionInstallForcelist":["{theirs}","{id};x"]}}"#)).unwrap();
+            std::fs::write(dir.join("zzz-unrelated.json"), r#"{"HomepageLocation":"https://example.com"}"#).unwrap();
+            let s = prepare(&root, &sel(&["chrome"], &[]), &|_| false, None).unwrap();
+            s.validate().unwrap();
+            write(&root, &s, None).unwrap();
+            let mine: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap();
+            let list = mine[LIST].as_array().unwrap();
+            assert_eq!((list.len(), list[1].as_str()), (2, Some(theirs)), "{other}");
+            assert!(check(&root, &s).unwrap().is_empty());
+            // Asking again changes nothing.
+            let again = prepare(&root, &sel(&["chrome"], &[]), &|_| false, Some(&s)).unwrap();
+            assert_eq!(again.entries, s.entries);
+            // A file added later that overrides it, or adds an extension, shows.
+            std::fs::write(dir.join("zzz.json"), r#"{"ExtensionInstallForcelist":[]}"#).unwrap();
+            assert_eq!(check(&root, &s).unwrap().len(), 1);
+            assert!(prepare(&root, &sel(&["chrome"], &[]), &|_| false, Some(&s)).unwrap_err().contains("zzz.json"));
+            std::fs::write(dir.join("zzz.json"), "{ExtensionInstallForcelist").unwrap();
+            assert!(check(&root, &s).unwrap().is_empty());
+            std::fs::write(dir.join("zzz.json"), "{\"ExtensionInstallForcelist\":").unwrap();
+            assert!(prepare(&root, &sel(&["chrome"], &[]), &|_| false, None).is_err());
+            std::fs::remove_file(dir.join("zzz.json")).unwrap();
+            undo(&root, &s).unwrap();
+            assert!(!dir.join(name).exists() && dir.join(other).exists());
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_linked_policies_file_stays_a_link() {
+        let root = scratch();
+        let (dir, real) = (root.join("etc/firefox/policies"), root.join("real.json"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&real, r#"{"policies":{"X":1}}"#).unwrap();
+        std::os::unix::fs::symlink(&real, dir.join("policies.json")).unwrap();
+        let s = prepare(&root, &sel(&["firefox"], &[]), &|_| false, None).unwrap();
+        write(&root, &s, None).unwrap();
+        assert!(std::fs::read_to_string(&real).unwrap().contains("force_installed"));
+        undo(&root, &s).unwrap();
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), r#"{"policies":{"X":1}}"#);
+        assert!(std::fs::symlink_metadata(dir.join("policies.json")).unwrap().is_symlink());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn fresh_apply_writes_what_packages_lockin_writes_and_undo_removes_it() {

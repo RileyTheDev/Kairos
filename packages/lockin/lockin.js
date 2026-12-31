@@ -103,6 +103,13 @@
     },
   };
 
+  // Firefox's own default (161): the sites of Mozilla's where no extension runs.
+  const FIREFOX_RESTRICTED = [
+    'accounts-static.cdn.mozilla.net', 'accounts.firefox.com', 'addons.cdn.mozilla.net', 'addons.mozilla.org',
+    'api.accounts.firefox.com', 'content.cdn.mozilla.net', 'discovery.addons.mozilla.org', 'oauth.accounts.firefox.com',
+    'profile.accounts.firefox.com', 'support.mozilla.org', 'sync.services.mozilla.com',
+  ].join(',');
+
   const ORDER = Object.keys(BROWSERS);
 
   function normalize(selection = {}) {
@@ -140,6 +147,12 @@
             install_url: STORES.firefox.installUrl,
             private_browsing: true,
           },
+        };
+        // A person can put preferences in their profile that keep every
+        // extension, or this one, off chosen sites. Locked, those don't count.
+        p.Preferences = {
+          'extensions.webextensions.restrictedDomains': { Value: FIREFOX_RESTRICTED, Status: 'locked' },
+          [`extensions.quarantineIgnoredByUser.${STORES.firefox.id}`]: { Value: true, Status: 'locked' },
         };
       }
       if (on.has('private')) p.DisablePrivateBrowsing = true;
@@ -210,15 +223,15 @@
 
   /**
    * The .reg that removes what toReg writes: each value it set ("name"=-), and
-   * Kairos's own Firefox ExtensionSettings key ([-key]). Other values, such as
-   * other extensions in a forcelist, stay.
+   * the Firefox keys that are Kairos's own ([-key]). Other values stay, but a
+   * .reg can't look first: what was under the same names before is gone.
    */
   function toUndoReg(selection) {
     const lines = ['Windows Registry Editor Version 5.00', ''];
     for (const browser of normalize(selection).browsers) {
       lines.push(`; ${BROWSERS[browser].name}`);
       for (const [key, values] of registryFor(browser, selection)) {
-        if (key.endsWith('\\ExtensionSettings\\' + STORES.firefox.id)) {
+        if (key.includes('\\Preferences\\') || key.endsWith('\\ExtensionSettings\\' + STORES.firefox.id)) {
           lines.push(`[-${key}]`);
         } else {
           lines.push(`[${key}]`);
@@ -248,7 +261,8 @@
    * removes them. Chromium-family browsers get their own kairos.json in each
    * managed/ folder, so other policy files are untouched. Firefox has a single
    * policies.json: an existing one is kept as policies.json.kairos-backup and
-   * merged with Kairos's policies (python3), and --undo puts it back.
+   * merged with Kairos's policies (python3). --undo takes out only what is
+   * still Kairos's, and puts back what was there under the same names.
    */
   function toLinuxScript(selection) {
     const { browsers } = normalize(selection);
@@ -262,6 +276,15 @@
       'if [ "$(id -u)" -ne 0 ]; then echo "Run this with sudo." >&2; exit 1; fi',
       'umask 022',
       'undo=0; [ "${1:-}" = "--undo" ] && undo=1',
+      '# These browsers use the extension list of the last file only.',
+      'check() {',
+      '  for f in "$1"/*; do',
+      '    case "$f" in */kairos.json) continue ;; esac',
+      '    if grep -qs ExtensionInstallForcelist "$f"; then',
+      '      echo "Warning: $f also installs extensions, and the browser follows only one of the two files. Put both lists in $1/kairos.json, and take the list out of the other file." >&2',
+      '    fi',
+      '  done',
+      '}',
       '',
     ];
     for (const b of browsers.filter(x => BROWSERS[x].family === 'chromium')) {
@@ -274,6 +297,7 @@
           `${cond} mkdir -p ${q(dir)} && cat > ${file} <<'KAIROS_JSON'`,
           toChromiumJson(b, selection).trimEnd(),
           'KAIROS_JSON',
+          `check ${q(dir)}`,
           'fi',
         );
       }
@@ -284,38 +308,56 @@
       lines.push(
         '# Firefox (every package but Flatpak reads this folder)',
         `ff=${q(dir + '/policies.json')}`,
-        'if [ "$undo" = 1 ]; then',
-        '  if [ -f "$ff.kairos-backup" ]; then mv "$ff.kairos-backup" "$ff"',
-        '  elif [ -f "$ff.kairos" ]; then rm -f "$ff"; fi',
-        '  rm -f "$ff.kairos"',
-        'else',
-        `  mkdir -p ${q(dir)}`,
-        '  if [ -f "$ff" ] && [ ! -f "$ff.kairos" ]; then',
-        '    command -v python3 >/dev/null 2>&1 || { echo "$ff already exists, and python3 is needed to add Kairos to it. Add the policies by hand (see the lock-in guide)." >&2; exit 1; }',
-        '    cp -p "$ff" "$ff.kairos-backup"',
+        'if [ -f "$ff" ] && ! { [ -f "$ff.kairos" ] && cmp -s "$ff" "$ff.kairos"; } && ! command -v python3 >/dev/null 2>&1; then',
+        '  if [ "$undo" = 0 ] || [ -f "$ff.kairos" ]; then',
+        '    echo "python3 is needed to change $ff, which has other policies too. Change it by hand (see the lock-in guide)." >&2; exit 1',
         '  fi',
+        'fi',
+        "merge() { python3 - \"$1\" \"$ff\" \"$ff.kairos\" \"$ff.kairos-backup\" <<'KAIROS_PY'",
+        'import json, os, sys',
+        'step, out, mine, backup = sys.argv[1:]',
+        'def load(path):',
+        '    text = open(path).read() if os.path.exists(path) else ""',
+        '    return json.loads(text) if text.strip() else {}',
+        'data, old = load(out), load(backup)',
+        'ours, before = load(mine)["policies"], old.get("policies", {})',
+        'pol = data.setdefault("policies", {})',
+        'def change(now, new, was):',
+        '    for k, v in new.items():',
+        '        if step == "add":',
+        '            now[k] = v',
+        '        elif now.get(k) == v:',
+        '            if k in was: now[k] = was[k]',
+        '            else: del now[k]',
+        'for k in ("ExtensionSettings", "Preferences"):',
+        '    new = ours.pop(k, {})',
+        '    if step == "add" or k in pol:',
+        '        change(pol.setdefault(k, {}), new, before.get(k, {}))',
+        '        if not pol[k] and k not in before: del pol[k]',
+        'change(pol, ours, before)',
+        'if step == "undo" and not pol and "policies" not in old: del data["policies"]',
+        'if step == "undo" and data == old:',
+        '    if os.path.exists(backup): os.replace(backup, out)',
+        '    else: os.remove(out)',
+        'else:',
+        '    with open(out, "w") as f:',
+        '        json.dump(data, f, indent=2)',
+        '        f.write("\\n")',
+        'KAIROS_PY',
+        '}',
+        '# Take out what an earlier run put in.',
+        'if [ -f "$ff.kairos" ]; then',
+        '  if [ -f "$ff" ]; then',
+        '    if cmp -s "$ff" "$ff.kairos" && [ ! -f "$ff.kairos-backup" ]; then rm -f "$ff"; else merge undo; fi',
+        '  fi',
+        '  rm -f "$ff.kairos" "$ff.kairos-backup"',
+        'fi',
+        'if [ "$undo" = 0 ]; then',
+        `  mkdir -p ${q(dir)}`,
         "  cat > \"$ff.kairos\" <<'KAIROS_JSON'",
         toFirefoxJson(selection).trimEnd(),
         'KAIROS_JSON',
-        '  if [ -f "$ff.kairos-backup" ]; then',
-        '    python3 - "$ff.kairos-backup" "$ff.kairos" "$ff" <<\'KAIROS_PY\'',
-        'import json, sys',
-        'base, mine, out = sys.argv[1:]',
-        'text = open(base).read().strip()',
-        'data = json.loads(text) if text else {}',
-        'pol = data.setdefault("policies", {})',
-        'for k, v in json.load(open(mine))["policies"].items():',
-        '    if k == "ExtensionSettings":',
-        '        pol.setdefault(k, {}).update(v)',
-        '    else:',
-        '        pol[k] = v',
-        'with open(out, "w") as f:',
-        '    json.dump(data, f, indent=2)',
-        '    f.write("\\n")',
-        'KAIROS_PY',
-        '  else',
-        '    cp "$ff.kairos" "$ff"',
-        '  fi',
+        '  if [ -f "$ff" ]; then cp -p "$ff" "$ff.kairos-backup"; merge add; else cp "$ff.kairos" "$ff"; fi',
         'fi',
         '',
       );

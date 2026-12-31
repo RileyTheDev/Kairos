@@ -47,4 +47,6 @@ pub struct Report {
     pub left_alone: Vec<String>,
     /// What the person still has to do, in plain words.
     pub warnings: Vec<String>,
+    /// After undo: browsers where something else still locks Kairos in.
+    pub still_locked: Vec<String>,
 }

@@ -32,6 +32,7 @@ const FILES = {
 
 const STEPS = {
   windows: [
+    'If a program or an organization already sets browser policies here, use Kairos Locker or the lock-in guide instead: this file replaces the first extension they install, and the undo file removes it.',
     'Open the downloaded kairos-lock-in.reg, and accept with the administrator password.',
     'Restart your browsers.',
     'Check chrome://policy, edge://policy, brave://policy or about:policies.',

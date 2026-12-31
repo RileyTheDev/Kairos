@@ -9,15 +9,15 @@
 use crate::lockin::Selection;
 use crate::plan::{self, RegChange, RegData};
 use crate::registry::Registry;
-use crate::state::{Entry, State};
+use crate::state::{undo_plan, Entry, State, Undo};
 use crate::{Report, Result};
 
 /// Reads the registry and works out every entry, without writing anything.
-/// `old` is an earlier setup being changed: its record of previous values is
-/// kept, so undo still restores what was there before Kairos Locker.
+/// `old` is an earlier setup being changed: where its values are still there,
+/// its record of previous values is kept, so undo still restores what was there
+/// before Kairos Locker.
 pub fn prepare(reg: &dyn Registry, selection: &Selection, old: Option<&State>) -> Result<State> {
     let mut state = State::new("windows", selection.clone());
-    let old_entry = |target: &str| old.and_then(|o| o.entries.iter().find(|e| e.target() == target));
     if let Some(o) = old {
         state.created = o.created.clone();
     }
@@ -43,7 +43,9 @@ pub fn prepare(reg: &dyn Registry, selection: &Selection, old: Option<&State>) -
                 // the lowest free number.
                 let earlier = old.and_then(|o| {
                     o.entries.iter().find_map(|e| match e {
-                        Entry::Reg { key: k2, name, written, .. } if k2.eq_ignore_ascii_case(&key) && *written == want => {
+                        Entry::Reg { key: k2, name, written, .. }
+                            if k2.eq_ignore_ascii_case(&key) && *written == want && values.contains(&(name.clone(), want.clone())) =>
+                        {
                             Some(name.clone())
                         }
                         _ => None,
@@ -64,9 +66,10 @@ pub fn prepare(reg: &dyn Registry, selection: &Selection, old: Option<&State>) -
         let current = reg.get(&key, &name)?;
         let mut entry = Entry::Reg { browser: change.browser().to_string(), key, name, written: data, previous: current };
         // Changing an earlier setup: what was there before Kairos Locker.
-        if let (Some(Entry::Reg { previous: earlier, .. }), Entry::Reg { previous, .. }) =
-            (old_entry(&entry.target()), &mut entry)
-        {
+        let target = entry.target();
+        let Entry::Reg { previous, .. } = &mut entry else { unreachable!() };
+        let ours = |e: &Entry| matches!(e, Entry::Reg { written, .. } if Some(written) == previous.as_ref());
+        if let Some(Entry::Reg { previous: earlier, .. }) = old.and_then(|o| o.still_ours(&target, ours)) {
             *previous = earlier.clone();
         }
         state.entries.push(entry);
@@ -120,16 +123,23 @@ fn remove_empty(reg: &mut dyn Registry, created: &[String]) -> Result<()> {
 
 fn undo_entries(reg: &mut dyn Registry, entries: &[Entry], report: &mut Report) -> Result<()> {
     let mut lists = Vec::new();
-    for e in entries {
-        let Entry::Reg { key, name, written, previous, .. } = e else { continue };
-        if e.already_set() {
-            report.already.push(e.describe());
-            continue;
-        }
-        if reg.get(key, name)?.as_ref() != Some(written) {
-            report.left_alone.push(e.describe());
-            continue;
-        }
+    let plan = undo_plan(entries.iter().filter(|e| matches!(e, Entry::Reg { .. })), |e| {
+        let Entry::Reg { key, name, written, .. } = e else { return Ok(false) };
+        Ok(reg.get(key, name)?.as_ref() == Some(written))
+    })?;
+    for u in plan {
+        let e = match u {
+            Undo::Restore(e) => e,
+            Undo::Already(e) => {
+                report.already.push(e.describe());
+                continue;
+            }
+            Undo::LeaveAlone(e) => {
+                report.left_alone.push(e.describe());
+                continue;
+            }
+        };
+        let Entry::Reg { key, name, previous, .. } = e else { continue };
         match previous {
             Some(p) => reg.set(key, name, p)?,
             None => reg.delete(key, name)?,
@@ -203,6 +213,25 @@ mod tests {
         state.validate().unwrap();
         write(reg, &state, old).unwrap();
         state
+    }
+
+    #[test]
+    fn what_someone_else_put_there_since_is_kept() {
+        let list = format!("{CHROME}\\ExtensionInstallForcelist");
+        let other = RegData::Sz("aaaabbbbccccddddeeeeffffgggghhhh;https://example.com".into());
+        let mut reg = MemRegistry::default();
+        let first = prepare(&reg, &sel(&["chrome"], &["private"]), None).unwrap();
+        write(&mut reg, &first, None).unwrap();
+        // Another tool takes number 1 and sets a policy its own way.
+        reg.set(&list, "1", &other).unwrap();
+        reg.set(CHROME, "IncognitoModeAvailability", &RegData::Dword(2)).unwrap();
+        let second = prepare(&reg, &sel(&["chrome"], &["private", "devtools"]), Some(&first)).unwrap();
+        write(&mut reg, &second, Some(&first)).unwrap();
+        assert_eq!(reg.get(&list, "1").unwrap(), Some(other.clone()));
+        assert!(matches!(reg.get(&list, "2").unwrap(), Some(RegData::Sz(s)) if s.starts_with("jfgf")));
+        undo(&mut reg, &second).unwrap();
+        assert_eq!(reg.values(&list).unwrap(), [("1".to_string(), other)]);
+        assert_eq!(reg.values(CHROME).unwrap(), [("incognitomodeavailability".to_string(), RegData::Dword(2))]);
     }
 
     #[test]

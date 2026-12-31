@@ -28,7 +28,7 @@ test('Chrome and Edge IDs match the store links in the README', () => {
 test('force-install is always on, whatever is selected', () => {
   for (const b of Object.keys(L.BROWSERS)) {
     const p = L.policiesFor(b, { protections: [] });
-    assert.deepEqual(Object.keys(p), [b === 'firefox' ? 'ExtensionSettings' : 'ExtensionInstallForcelist'], b);
+    assert.deepEqual(Object.keys(p), b === 'firefox' ? ['ExtensionSettings', 'Preferences'] : ['ExtensionInstallForcelist'], b);
   }
 });
 
@@ -43,6 +43,13 @@ test('each protection maps to the browser’s own policy names', () => {
   assert.equal(L.policiesFor('firefox', { protections: ['devtools'] }).DisableDeveloperTools, true);
   assert.equal(L.policiesFor('firefox', { protections: ['profiles'] }).BlockAboutProfiles, undefined);
   assert.equal(L.policiesFor('chrome', { protections: ['firefoxExtras'] }).DisableSafeMode, undefined);
+});
+
+test('Firefox: the preferences that could keep Kairos off a site are locked', () => {
+  const p = L.policiesFor('firefox', { protections: [] }).Preferences;
+  assert.ok(Object.values(p).every(x => x.Status === 'locked'));
+  assert.ok(!/youtube|\*/.test(p['extensions.webextensions.restrictedDomains'].Value));
+  assert.equal(p['extensions.quarantineIgnoredByUser.kairos@rileyeldridge.com'].Value, true);
 });
 
 test('every protection says what it does; developer tools is a question', () => {
@@ -67,7 +74,7 @@ test('undo .reg removes every value it set and leaves other forcelist entries', 
   const undo = L.toUndoReg(ALL);
   for (const b of Object.keys(L.BROWSERS)) {
     for (const [key, values] of L.registryFor(b, ALL)) {
-      if (key.includes('ExtensionSettings')) { assert.ok(undo.includes(`[-${key}]`), key); continue; }
+      if (/ExtensionSettings|Preferences/.test(key)) { assert.ok(undo.includes(`[-${key}]`), key); continue; }
       assert.ok(undo.includes(`[${key}]`), key);
       for (const [name] of values) assert.ok(undo.includes(`"${name}"=-`), `${key} ${name}`);
     }
@@ -167,7 +174,46 @@ test('Linux script: an empty existing policies.json, and none at all', { skip: !
   assert.ok(!fs.existsSync(f2));
 });
 
-test('Linux script: both Chromium folders, only when Chromium is installed', { skip: !has('sh') && 'needs sh' }, () => {
+test('Linux script: policies added since stay, and only Kairos’s go', { skip: !(has('sh') && has('python3')) && 'needs sh and python3' }, () => {
+  for (const first of [null, { policies: { Homepage: { URL: 'https://a.example' }, DisablePrivateBrowsing: false } }]) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lockin-'));
+    const ff = path.join(root, 'etc/firefox/policies/policies.json');
+    if (first) {
+      fs.mkdirSync(path.dirname(ff), { recursive: true });
+      fs.writeFileSync(ff, JSON.stringify(first));
+    }
+    const read = () => JSON.parse(fs.readFileSync(ff, 'utf8'));
+    runScript(root);
+    const later = read();
+    later.policies.DisableTelemetry = true;
+    later.policies.BlockAboutConfig = false; // someone's own choice since
+    later.policies.ExtensionSettings['other@example.com'] = { installation_mode: 'allowed' };
+    fs.writeFileSync(ff, JSON.stringify(later));
+    runScript(root); // again: theirs isn't lost
+    assert.equal(read().policies.DisableTelemetry, true);
+    assert.equal(read().policies.BlockAboutConfig, true);
+    runScript(root, ['--undo']);
+    assert.deepEqual(read(), { policies: {
+      ...(first?.policies || {}), DisableTelemetry: true, BlockAboutConfig: false,
+      ExtensionSettings: { 'other@example.com': { installation_mode: 'allowed' } },
+    } });
+    runScript(root, ['--undo']);
+    assert.ok(fs.existsSync(ff), 'undoing twice removes nothing more');
+  }
+});
+
+test('Linux script: warns when another file has an extension list too', { skip: !has('sh') && 'needs sh' }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lockin-'));
+  const dir = path.join(root, 'etc/opt/chrome/policies/managed');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'other.json'), '{"ExtensionInstallForcelist":["x;y"]}');
+  runScript(root);
+  const r = spawnSync('sh', [path.join(root, 'lock-in.sh')], { encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.equal(r.stderr.match(/Warning: .*other\.json also installs extensions/g).length, 1);
+});
+
+test('Linux script: both Chromium folders, only when Chromium is installed', { skip: (process.platform === 'win32' || !has('sh')) && 'needs a Unix sh' }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lockin-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lockin-bin-'));
   const folders = ['etc/chromium', 'etc/chromium-browser'].map(d => path.join(root, d, 'policies/managed/kairos.json'));

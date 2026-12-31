@@ -118,6 +118,7 @@ export default {
     restartNow: 'Restart your browsers now.',
     confirm: 'Undo',
     doneTitle: 'Kairos is no longer locked in',
+    partTitle: 'Kairos Locker’s changes are undone',
   },
 
   failed: {

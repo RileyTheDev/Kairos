@@ -1,12 +1,6 @@
-# Auto detect text files and perform LF normalization
-* text=auto
-
-# Explicitly declare text files to normalize
-*.js text
-*.html text
-*.css text
-*.md text
-*.json text
+# Text files have LF line endings everywhere, also when checked out on Windows:
+# tests compare generated files byte for byte.
+* text=auto eol=lf
 
 # Denote all files that are truly binary
 *.png binary

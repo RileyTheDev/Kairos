@@ -186,7 +186,8 @@ fn by_key(changes: &[RegChange]) -> Vec<KeyValues> {
 fn reg_file(changes: &[RegChange], undo: bool) -> String {
     let mut lines = vec!["Windows Registry Editor Version 5.00".to_string(), String::new()];
     let mut last_browser = String::new();
-    let ff_key = format!("\\ExtensionSettings\\{}", firefox_id());
+    // Keys of its own in Firefox's policies.
+    let own = |key: &str| key.contains("\\Preferences\\") || key.ends_with(&format!("\\ExtensionSettings\\{}", firefox_id()));
     for (browser, key, values) in by_key(changes) {
         // The base key always gets its browser's heading, even when a list
         // subkey comes first (it never does with today's data).
@@ -196,7 +197,7 @@ fn reg_file(changes: &[RegChange], undo: bool) -> String {
             last_browser = browser;
         }
         let full = format!("HKEY_LOCAL_MACHINE\\{key}");
-        if undo && key.ends_with(&ff_key) {
+        if undo && own(&key) {
             lines.push(format!("[-{full}]"));
         } else {
             lines.push(format!("[{full}]"));
@@ -369,7 +370,7 @@ mod tests {
     fn firefox_settings_are_a_subkey_on_windows() {
         let sel = Selection { browsers: vec!["firefox".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 }.normalized().unwrap();
         let w = windows(&sel);
-        assert!(w.iter().all(|c| c.key().ends_with("\\ExtensionSettings\\kairos@rileyeldridge.com")));
+        assert!(w.iter().all(|c| c.key().ends_with("\\ExtensionSettings\\kairos@rileyeldridge.com") || c.key().contains("\\Preferences\\extensions.")));
         assert!(w.contains(&RegChange::Value {
             browser: "firefox".into(),
             key: "SOFTWARE\\Policies\\Mozilla\\Firefox\\ExtensionSettings\\kairos@rileyeldridge.com".into(),

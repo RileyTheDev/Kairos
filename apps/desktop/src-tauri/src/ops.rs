@@ -174,8 +174,12 @@ fn other_policies(ctx: &Ctx, st: Option<&State>) -> Result<Vec<String>> {
             let doc: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
             doc.get("policies").and_then(|p| p.as_object()).is_some_and(|p| {
                 p.iter().any(|(k, v)| match v.as_object() {
-                    Some(m) if k == "ExtensionSettings" => {
+                    Some(m) if k == "ExtensionSettings" || k == "Preferences" => {
                         m.keys().any(|id| !ours.contains(&format!("ff:{path}:{k}:{id}")))
+                    }
+                    Some(m) if k == "3rdparty" => {
+                        let ids = m.get("Extensions").and_then(|x| x.as_object());
+                        ids.is_some_and(|x| x.keys().any(|id| !ours.contains(&format!("ff:{path}:{k}:{id}"))))
                     }
                     _ => !ours.contains(&format!("ff:{path}:{k}:")),
                 })
@@ -223,6 +227,7 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
         return Err(managed::REFUSED.into());
     }
     prepare_state_folder(&file)?;
+    let _one = one_at_a_time(&file);
     let old = state::load(&file)?;
     // Changing a setup without naming a new password keeps the one it has.
     let mut selection = selection;
@@ -238,13 +243,12 @@ pub fn apply(ctx: &Ctx, selection: &Selection) -> Result<Report> {
     if selection.settings.is_some() && selection.password.is_none() {
         return Err("Keeping Kairos's settings needs a password for Kairos.".into());
     }
-    // The record is saved before anything changes (with any entries this
-    // change drops, until they're undone), so a failure part-way can be undone.
+    // The record is saved before anything changes (with the entries it
+    // replaces, which may still be there), so a failure part-way can be undone.
     let pending = |new: &State| {
         let mut p = new.clone();
         if let Some(o) = &old {
-            let keep: Vec<String> = new.entries.iter().map(Entry::target).collect();
-            p.entries.extend(o.entries.iter().filter(|e| !keep.contains(&e.target())).cloned());
+            p.entries.extend(o.entries.iter().filter(|e| !new.entries.contains(e)).cloned());
         }
         p
     };
@@ -313,6 +317,7 @@ pub fn remove(ctx: &Ctx) -> Result<Report> {
     }
     check_rights(ctx)?;
     let file = state::path(&ctx.root);
+    let _one = one_at_a_time(&file);
     let st = state::load(&file)?.ok_or("Kairos Locker hasn't locked Kairos in on this computer, so there's nothing to undo.")?;
     let mut report = if os() == "windows" {
         with_registry(|reg| apply_windows::undo(reg, &st)).map(with_guard(false))?
@@ -321,9 +326,67 @@ pub fn remove(ctx: &Ctx) -> Result<Report> {
         if ctx.is_test_root() { report } else { with_guard(false)(report) }
     };
     state::delete(&file)?;
+    report.still_locked = still_locked(ctx, &st.selection.browsers)?;
+    if !report.still_locked.is_empty() {
+        report.warnings.push(format!(
+            "Other policies on this computer still lock Kairos into {}: a lock-in file from Kairos's settings, or another program's. Undo those where they came from.",
+            report.still_locked.join(", ")
+        ));
+    }
     refresh_dns(ctx, &mut report);
     changelog::add(&file, "undid the lock-in", now(), &report);
     Ok(report)
+}
+
+/// Of these browsers, the ones where a policy still installs Kairos.
+fn still_locked(ctx: &Ctx, browsers: &[String]) -> Result<Vec<String>> {
+    let mut out = vec![];
+    for id in browsers {
+        let (Some(b), Some(kairos)) = (lockin::browser(id), lockin::extension_id(id)) else { continue };
+        let there = if os() == "windows" {
+            with_registry(|reg| {
+                if b.family == "firefox" {
+                    return reg.key_exists(&format!("{}\\ExtensionSettings\\{kairos}", b.windows));
+                }
+                let list = reg.values(&format!("{}\\ExtensionInstallForcelist", b.windows))?;
+                Ok(list.iter().any(|(_, d)| matches!(d, plan::RegData::Sz(s) if s.split(';').next() == Some(&kairos))))
+            })?
+        } else {
+            b.linux.iter().any(|d| {
+                let dir = ctx.root.join(d.dir.trim_start_matches('/'));
+                std::fs::read_dir(dir).into_iter().flatten().flatten().any(|f| {
+                    let v: serde_json::Value = std::fs::read(f.path()).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+                    if b.family == "firefox" {
+                        return f.file_name() == "policies.json" && v["policies"]["ExtensionSettings"][&kairos].is_object();
+                    }
+                    let list = v["ExtensionInstallForcelist"].as_array();
+                    list.is_some_and(|l| l.iter().any(|x| x.as_str().is_some_and(|s| s.split(';').next() == Some(&kairos))))
+                })
+            })
+        };
+        if there {
+            out.push(b.name);
+        }
+    }
+    Ok(out)
+}
+
+/// Two Kairos Lockers changing things at once would mix up their records, so
+/// the second waits. Not for ever: anyone who can open the file could hold it.
+fn one_at_a_time(state: &Path) -> Option<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    std::fs::create_dir_all(state.parent()?).ok()?;
+    let f = opts.open(state.with_file_name("lock")).ok()?;
+    for _ in 0..300 {
+        if f.try_lock().is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Some(f)
 }
 
 /// %ProgramData%\Kairos: only administrators and the system can change it,
@@ -354,6 +417,8 @@ pub struct RunResult {
     pub left_alone: Vec<String>,
     #[serde(default)]
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub still_locked: Vec<String>,
 }
 
 impl RunResult {
@@ -367,6 +432,7 @@ impl RunResult {
                 already: rep.already.clone(),
                 left_alone: rep.left_alone.clone(),
                 warnings: rep.warnings.clone(),
+                still_locked: rep.still_locked.clone(),
             },
             Err(e) => RunResult {
                 run_id: run_id.into(),
@@ -376,12 +442,13 @@ impl RunResult {
                 already: vec![],
                 left_alone: vec![],
                 warnings: vec![],
+                still_locked: vec![],
             },
         }
     }
     pub fn into_result(self) -> Result<Report> {
         if self.ok {
-            Ok(Report { changed: self.changed, already: self.already, left_alone: self.left_alone, warnings: self.warnings })
+            Ok(Report { changed: self.changed, already: self.already, left_alone: self.left_alone, warnings: self.warnings, still_locked: self.still_locked })
         } else {
             Err(self.error.unwrap_or_else(|| "Something went wrong.".into()))
         }
@@ -466,7 +533,8 @@ mod tests {
         assert!(s.locked.is_none());
         assert_eq!(s.other_policies, ["Chrome"]);
 
-        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password: None, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
+        let password = Some(format!("pbkdf2$600000${}${}", "a".repeat(32), "b".repeat(64)));
+        let sel = Selection { browsers: vec!["chrome".into(), "firefox".into()], protections: vec![], dns: None, password, settings: None, settings_locked: false, guard: false, guard_first_run: 5 };
         apply(&ctx, &sel).unwrap();
         let s = status(&ctx).unwrap();
         assert!(s.other_policies.is_empty(), "{:?}", s.other_policies);
@@ -475,6 +543,59 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "{}");
         assert!(status(&ctx).unwrap().locked.is_none());
         assert!(remove(&ctx).is_err());
+    }
+
+    #[test]
+    fn an_interrupted_change_can_still_be_undone() {
+        if crate::elevate::is_admin() || os() != "linux" {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("kairos-locker-ops-{}", new_run_id()));
+        let ctx = Ctx { root: root.clone() };
+        let chrome = root.join("etc/opt/chrome/policies/managed/kairos.json");
+        let firefox = root.join("etc/firefox/policies/policies.json");
+        let hash = |c: &str| Some(format!("pbkdf2$600000${}${}", c.repeat(32), c.repeat(64)));
+        let sel = |c: &str| Selection { browsers: vec!["chrome".into(), "firefox".into()], password: hash(c), ..Default::default() };
+        for step in 0..3 {
+            apply(&ctx, &sel("a")).unwrap();
+            let before = (std::fs::read(&chrome).unwrap(), std::fs::read(&firefox).unwrap());
+            // The record as it is during the change to another password.
+            let old = state::load(&state::path(&root)).unwrap().unwrap();
+            apply(&ctx, &sel("b")).unwrap();
+            let mut pending = state::load(&state::path(&root)).unwrap().unwrap();
+            pending.entries.extend(old.entries.iter().filter(|e| !pending.entries.contains(e)).cloned().collect::<Vec<_>>());
+            state::save(&state::path(&root), &pending).unwrap();
+            // The power went off before, between or after the two files.
+            if step < 2 {
+                std::fs::write(&firefox, &before.1).unwrap();
+            }
+            if step < 1 {
+                std::fs::write(&chrome, &before.0).unwrap();
+            }
+            let r = remove(&ctx).unwrap();
+            assert!(r.left_alone.is_empty() && r.still_locked.is_empty(), "{step}: {r:?}");
+            assert!(!chrome.exists() && !firefox.exists(), "{step}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn undo_says_when_something_else_still_locks_kairos_in() {
+        if crate::elevate::is_admin() || os() != "linux" {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("kairos-locker-ops-{}", new_run_id()));
+        let ctx = Ctx { root: root.clone() };
+        let sel = Selection { browsers: vec!["chrome".into()], ..Default::default() };
+        let f = root.join("etc/opt/chrome/policies/managed/kairos.json");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        // The lock-in script's file.
+        std::fs::write(&f, r#"{"ExtensionInstallForcelist":["jfgfnaajlfliffbgoonabobnpghkkknp;x"]}"#).unwrap();
+        apply(&ctx, &sel).unwrap();
+        let r = remove(&ctx).unwrap();
+        assert_eq!(r.still_locked, ["Chrome"]);
+        assert_eq!(r.warnings.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

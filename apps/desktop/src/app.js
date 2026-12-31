@@ -606,7 +606,7 @@ const screens = {
 
   undone() {
     show(-1, [
-      el('h1', {}, S.undo.doneTitle),
+      el('h1', {}, ui.report?.stillLocked?.length ? S.undo.partTitle : S.undo.doneTitle),
       el('p', { class: 'lead' }, S.undo.restartNow),
       warnings(ui.report),
       leftAlone(ui.report),

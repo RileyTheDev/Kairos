@@ -3,7 +3,7 @@
 
 use crate::guard::{self, CommandLine, Found, Opened, Proc, Processor, Running};
 use crate::guard_loop::{self, seen_path, send, Event, Processes, System};
-use crate::winsys::{admin_owned, system_tool};
+use crate::winsys::{admin_owned, program_files, system_tool};
 use crate::Result;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -533,7 +533,7 @@ fn sc(args: &[&str]) -> Option<i32> {
 
 /// Its own folder, so uninstalling Kairos Locker leaves it with the lock-in.
 fn folder() -> PathBuf {
-    std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files")).join("Kairos Guard")
+    program_files().join("Kairos Guard")
 }
 
 /// Lets the guard run in Safe Mode with Networking, which anyone at the

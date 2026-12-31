@@ -8,9 +8,9 @@ on:
   push:
     branches: [main]
     tags: ['desktop-v*']
-    paths: ['apps/desktop/**', 'packages/**', 'apps/extension/src/utils/crypto.js', '.github/workflows/desktop.yml']
+    paths: &paths ['apps/desktop/**', 'packages/**', 'apps/extension/src/utils/crypto.js', 'apps/extension/manifest.json', 'README.md', 'docs/LOCK_IN.md', 'docs/ROUTER_AND_TV.md', '.gitattributes', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['apps/desktop/**', 'packages/**', 'apps/extension/src/utils/crypto.js', '.github/workflows/desktop.yml']
+    paths: *paths
   workflow_dispatch:
 
 permissions:

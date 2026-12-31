@@ -92,7 +92,7 @@ fn listen(sys: Arc<impl System>, listener: TcpListener) {
         *freed.wait_while(busy.lock().unwrap(), |n| *n >= TOGETHER).unwrap() += 1;
         let (sys, mine) = (sys.clone(), slots.clone());
         let started = std::thread::Builder::new().stack_size(256 << 10).spawn(move || {
-            // Also if it panics.
+            // However it ends.
             struct Slot(Arc<(Mutex<usize>, Condvar)>);
             impl Drop for Slot {
                 fn drop(&mut self) {

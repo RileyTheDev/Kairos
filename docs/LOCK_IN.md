@@ -85,11 +85,19 @@ Windows Registry Editor Version 5.00
 "installation_mode"="force_installed"
 "install_url"="https://addons.mozilla.org/firefox/downloads/latest/kairos@rileyeldridge.com/latest.xpi"
 "private_browsing"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Mozilla\Firefox\Preferences\extensions.webextensions.restrictedDomains]
+"Value"="accounts-static.cdn.mozilla.net,accounts.firefox.com,addons.cdn.mozilla.net,addons.mozilla.org,api.accounts.firefox.com,content.cdn.mozilla.net,discovery.addons.mozilla.org,oauth.accounts.firefox.com,profile.accounts.firefox.com,support.mozilla.org,sync.services.mozilla.com"
+"Status"="locked"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Mozilla\Firefox\Preferences\extensions.quarantineIgnoredByUser.kairos@rileyeldridge.com]
+"Value"=dword:00000001
+"Status"="locked"
 ```
 
-If the computer already force-installs other extensions, Kairos's entry `"1"` would replace the first of them: change it to the next free number instead.
+If the computer already force-installs other extensions, Kairos's entry `"1"` would replace the first of them: change it to the next free number instead, here **and in the undo file**.
 
-To undo it, save this as `kairos-undo.reg` and double-click it. It removes only what the first file added.
+To undo it, save this as `kairos-undo.reg` and double-click it. It removes every value named in the first file, including one that was there before under the same name.
 
 <!-- lockin:undo-reg -->
 ```reg
@@ -135,6 +143,10 @@ Windows Registry Editor Version 5.00
 "DisableSafeMode"=-
 
 [-HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Mozilla\Firefox\ExtensionSettings\kairos@rileyeldridge.com]
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Mozilla\Firefox\Preferences\extensions.webextensions.restrictedDomains]
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Mozilla\Firefox\Preferences\extensions.quarantineIgnoredByUser.kairos@rileyeldridge.com]
 ```
 
 On a Windows computer that isn't joined to a work domain, Chrome and Edge force-install only extensions from their own stores. Kairos is in both, so that's allowed.
@@ -186,6 +198,16 @@ Firefox reads `/etc/firefox/policies/policies.json` (the Snap and the distributi
         "installation_mode": "force_installed",
         "install_url": "https://addons.mozilla.org/firefox/downloads/latest/kairos@rileyeldridge.com/latest.xpi",
         "private_browsing": true
+      }
+    },
+    "Preferences": {
+      "extensions.webextensions.restrictedDomains": {
+        "Value": "accounts-static.cdn.mozilla.net,accounts.firefox.com,addons.cdn.mozilla.net,addons.mozilla.org,api.accounts.firefox.com,content.cdn.mozilla.net,discovery.addons.mozilla.org,oauth.accounts.firefox.com,profile.accounts.firefox.com,support.mozilla.org,sync.services.mozilla.com",
+        "Status": "locked"
+      },
+      "extensions.quarantineIgnoredByUser.kairos@rileyeldridge.com": {
+        "Value": true,
+        "Status": "locked"
       }
     },
     "DisablePrivateBrowsing": true,

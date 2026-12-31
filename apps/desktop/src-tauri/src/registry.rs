@@ -113,7 +113,8 @@ mod win {
             REG_DWORD if v.bytes.len() >= 4 => {
                 RegData::Dword(u32::from_le_bytes([v.bytes[0], v.bytes[1], v.bytes[2], v.bytes[3]]))
             }
-            REG_SZ | REG_EXPAND_SZ => {
+            // REG_EXPAND_SZ stays as it is below, so undo puts back the same kind.
+            REG_SZ => {
                 let wide: Vec<u16> = v.bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 RegData::Sz(String::from_utf16_lossy(&wide).trim_end_matches('\0').to_string())
             }

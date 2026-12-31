@@ -86,7 +86,51 @@ impl Entry {
     }
 }
 
+/// What undo does about one place.
+pub enum Undo<'a> {
+    /// It holds what this entry wrote: put back what was there before.
+    Restore(&'a Entry),
+    /// It was already set before Kairos Locker.
+    Already(&'a Entry),
+    /// Someone has changed it since.
+    LeaveAlone(&'a Entry),
+}
+
+/// One answer for each place in `entries`. A change that was interrupted leaves
+/// two entries for a place, the old value's and the new one's: either may be
+/// there. `is_there`: does the place hold what this entry wrote?
+pub fn undo_plan<'a>(entries: impl IntoIterator<Item = &'a Entry>, is_there: impl Fn(&Entry) -> Result<bool>) -> Result<Vec<Undo<'a>>> {
+    let mut places: Vec<(String, Vec<&Entry>)> = vec![];
+    for e in entries {
+        let target = e.target();
+        match places.iter_mut().find(|p| p.0 == target) {
+            Some(p) => p.1.push(e),
+            None => places.push((target, vec![e])),
+        }
+    }
+    places
+        .into_iter()
+        .map(|(_, group)| {
+            for e in &group {
+                if !e.already_set() && is_there(e)? {
+                    return Ok(Undo::Restore(e));
+                }
+            }
+            Ok(match group.iter().find(|e| e.already_set()) {
+                Some(e) => Undo::Already(e),
+                None => Undo::LeaveAlone(group[0]),
+            })
+        })
+        .collect()
+}
+
 impl State {
+    /// The entry of an earlier setup for the same place, if what it wrote is
+    /// still there. If not, what's there now is someone else's.
+    pub fn still_ours(&self, target: &str, is_there: impl Fn(&Entry) -> bool) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.target() == target && is_there(e))
+    }
+
     pub fn new(os: &str, selection: Selection) -> State {
         let applied_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -123,7 +167,7 @@ impl State {
         let files: Vec<String> = dns::MANAGERS
             .iter()
             .flat_map(|m| plan::linux(&all, &|_| true, Some(*m)))
-            .map(|c| c.path().to_string())
+            .flat_map(|c| [crate::apply_linux::last_name(c.path()), c.path().to_string()])
             .collect();
         let names: Vec<String> = plan::windows(&all)
             .iter()
@@ -163,11 +207,17 @@ impl State {
 /// Where the record lives. `root` is a test folder on Linux ("/" otherwise).
 pub fn path(root: &Path) -> PathBuf {
     if cfg!(windows) {
-        let base = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        base.join("Kairos").join("locker-state.json")
+        program_data().join("Kairos").join("locker-state.json")
     } else {
         root.join("var/lib/kairos-locker/state.json")
     }
+}
+
+#[cfg(windows)]
+use crate::winsys::program_data;
+#[cfg(not(windows))]
+fn program_data() -> PathBuf {
+    unreachable!("only on Windows")
 }
 
 pub fn load(file: &Path) -> Result<Option<State>> {

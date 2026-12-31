@@ -16,7 +16,9 @@ use windows_sys::Win32::Security::{
     IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
 };
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramData, FOLDERID_ProgramFiles, SHGetKnownFolderPath};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -35,6 +37,32 @@ pub fn system_tool(name: &str) -> std::process::Command {
     let mut c = std::process::Command::new(dir.join(name));
     c.creation_flags(CREATE_NO_WINDOW);
     c
+}
+
+/// One of Windows' own folders, from Windows itself: the person can set their
+/// own %ProgramFiles% and %ProgramData%, which a program run as administrator
+/// gets too.
+fn known_folder(id: &windows_sys::core::GUID, usual: &str) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: Windows allocates the text, which ends in 0; it's freed once.
+    unsafe {
+        let ok = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) == 0 && !p.is_null();
+        let dir = ok.then(|| {
+            let len = (0..).take_while(|i| *p.add(*i) != 0).count();
+            PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(p, len)))
+        });
+        CoTaskMemFree(p.cast());
+        dir.unwrap_or_else(|| PathBuf::from(usual))
+    }
+}
+
+pub fn program_files() -> PathBuf {
+    known_folder(&FOLDERID_ProgramFiles, r"C:\Program Files")
+}
+
+pub fn program_data() -> PathBuf {
+    known_folder(&FOLDERID_ProgramData, r"C:\ProgramData")
 }
 
 /// Is this a real file or folder (not a link or junction) that administrators
@@ -115,6 +143,15 @@ pub fn protect_folder(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_folders_do_not_come_from_the_environment() {
+        let before = (program_files(), program_data());
+        assert!(before.0.is_dir() && before.1.is_dir());
+        std::env::set_var("ProgramFiles", r"C:\Users\Public");
+        std::env::set_var("ProgramData", r"C:\Users\Public");
+        assert_eq!((program_files(), program_data()), before);
+    }
 
     /// Needs an administrator (as the build machines are); skipped otherwise.
     #[test]

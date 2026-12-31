@@ -5,7 +5,7 @@ description = "Locks Kairos into Chrome, Edge, Brave and Firefox through browser
 license = "MPL-2.0"
 repository = "https://github.com/RileyTheDev/Kairos"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.89"
 default-run = "kairos-locker"
 
 [lib]
@@ -46,6 +46,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_Storage_FileSystem",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Com",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_System_Console",
