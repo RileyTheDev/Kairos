@@ -153,8 +153,23 @@ fn data_dirs(pid: u32, uid: u32, browser: &str, line: &CommandLine) -> Vec<PathB
 /// One of a browser's helper processes? Their rewritten command lines count
 /// only below a browser: anyone can start one under a name that looks like it.
 fn is_helper(pid: u32, browser: &str, line: &CommandLine) -> bool {
-    line.is_helper(browser)
-        && (!line.rewritten || stat(pid).and_then(|(parent, _)| browser_at(parent)) == Some(browser))
+    let parent = |p| stat(p).map(|(parent, _)| parent);
+    // Only an administrator can install a program that starts as root.
+    let sandbox = |p| std::fs::metadata(proc_file(p, "exe")).is_ok_and(|m| m.uid() == 0 && m.mode() & libc::S_ISUID != 0);
+    line.is_helper(browser) && (!line.rewritten || is_below(pid, browser, parent, browser_at, sandbox))
+}
+
+/// Did this browser start the process? Where Chromium can't make its sandbox
+/// itself, its chrome-sandbox program comes in between.
+fn is_below(
+    pid: u32,
+    browser: &str,
+    parent: impl Fn(u32) -> Option<u32>,
+    at: impl Fn(u32) -> Option<&'static str>,
+    sandbox: impl Fn(u32) -> bool,
+) -> bool {
+    let Some(above) = parent(pid) else { return false };
+    at(above) == Some(browser) || (sandbox(above) && parent(above).and_then(at) == Some(browser))
 }
 
 fn browser_at(pid: u32) -> Option<&'static str> {
@@ -474,6 +489,16 @@ pub fn set_installed(on: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_helper_can_be_below_the_browsers_sandbox_program() {
+        // 10 Chrome → 20 chrome-sandbox → 30 helper; 10 → 21 someone's script → 31; 1 → 22 chrome-sandbox → 32.
+        let parent = |p| Some(match p { 30 => 20, 31 => 21, 32 => 22, 40 | 20 | 21 => 10, _ => 1 });
+        let at = |p| (p == 10).then_some("chrome");
+        let below = |pid, browser| is_below(pid, browser, parent, at, |p| p == 20 || p == 22);
+        assert!(below(40, "chrome") && below(30, "chrome"));
+        assert!(!below(31, "chrome") && !below(32, "chrome") && !below(30, "brave"));
+    }
 
     #[test]
     fn it_reads_the_kernels_tables() {

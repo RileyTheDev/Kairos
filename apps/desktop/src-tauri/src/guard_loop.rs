@@ -229,8 +229,9 @@ pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
                 sys.gone(r.proc, r.session);
             }
             for (parent, it) in starts.drain(..) {
-                // Started by a browser: one of its own helpers.
-                if !all.contains_key(&parent) {
+                // Started by a browser, or still running as one of its helpers.
+                let helper = all.contains_key(&parent) || (all.contains_key(&it.pid) && !sys.is_main(it.pid));
+                if !helper {
                     g.opened(now, &it, processor);
                 }
             }
