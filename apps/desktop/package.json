@@ -8,7 +8,7 @@
   "scripts": {
     "sync": "node scripts/sync-packages.js",
     "test": "cargo test --no-default-features --manifest-path src-tauri/Cargo.toml",
-    "check:windows": "cargo check --no-default-features --target x86_64-pc-windows-gnu --manifest-path src-tauri/Cargo.toml",
+    "check:windows": "cargo check --all-targets --no-default-features --target x86_64-pc-windows-gnu --manifest-path src-tauri/Cargo.toml",
     "cli": "cargo run --no-default-features --manifest-path src-tauri/Cargo.toml --",
     "dev": "node scripts/sync-packages.js && cargo run --manifest-path src-tauri/Cargo.toml",
     "build": "node scripts/sync-packages.js && cargo tauri build"

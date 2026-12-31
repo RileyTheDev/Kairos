@@ -507,6 +507,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_linked_policies_file_stays_a_link() {
         let root = scratch();

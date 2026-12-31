@@ -29,12 +29,7 @@ pub fn is_admin() -> bool {
 pub fn run_elevated(args: &[String]) -> Result<i32> {
     let pkexec = crate::detect::which("pkexec")
         .ok_or("pkexec isn't installed, so Kairos Locker can't ask for the administrator password. Run it with sudo instead.")?;
-    // In an AppImage, current_exe is inside a mount only this user can see;
-    // the AppImage file itself is what root can run.
-    let exe = std::env::var_os("APPIMAGE")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::current_exe().ok())
-        .ok_or("Couldn't find this program's own file.")?;
+    let exe = std::env::current_exe().map_err(|_| "Couldn't find this program's own file.")?;
     let status = std::process::Command::new(pkexec)
         .arg(exe)
         .args(args)

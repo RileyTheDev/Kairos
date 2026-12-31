@@ -58,7 +58,7 @@ jobs:
         include:
           # The older Ubuntu, so the packages also run on older systems.
           - os: ubuntu-22.04
-            bundles: deb,rpm,appimage
+            bundles: deb,rpm
           - os: windows-latest
             bundles: msi
     runs-on: ${{ matrix.os }}
@@ -88,7 +88,7 @@ jobs:
       - name: Checksums
         run: |
           mkdir installers
-          find apps/desktop/src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' \) -exec cp {} installers/ \;
+          find apps/desktop/src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.msi' \) -exec cp {} installers/ \;
           cd installers && sha256sum -- * | tee "SHA256SUMS-$RUNNER_OS.txt"
       - uses: actions/upload-artifact@v4
         with:

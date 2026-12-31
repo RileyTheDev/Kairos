@@ -131,7 +131,7 @@ After locking in, the window offers to close the locked browsers this person has
 
 ## Privilege model
 
-The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux (an AppImage passes its own file), `ShellExecuteExW` with `runas` on Windows. Nothing is setuid, and nothing stays running except the guard, when it's on.
+The window and the CLI run as the person at the computer. Apply and remove run in a short-lived copy of the same program started through the system's prompt: `pkexec` on Linux, `ShellExecuteExW` with `runas` on Windows. Nothing is setuid, and nothing stays running except the guard, when it's on.
 
 The elevated copy is given only browser and protection names, the hash of Kairos's password and whether the guard is on and its time for a new browser, on its command line. It checks them against the policy data and works out every change itself, so nothing it is handed can make it write another key or file. The state record is checked against the same allow-list before undo, so an edited record can't either. Its result goes to `last-run.json` beside the state record, tagged with a run id, for the window or CLI that started it (Windows doesn't pass an elevated process's output back). `--root` (a test folder for the Linux file changes) is refused when running as administrator.
 
@@ -145,9 +145,9 @@ Family-safe DNS sends the computer's own lookups to the chosen service; Locker s
 
 ## Installers
 
-`tauri.conf.json` builds `.deb`, `.rpm`, AppImage and, on Windows, `.msi` from the same program. The NSIS `.exe` installer is left out for now: Windows Defender blocks the unsigned one. Its settings and hooks stay for when that changes.
+`tauri.conf.json` builds `.deb`, `.rpm` and, on Windows, `.msi` from the same program. There is no AppImage: it would run as administrator from wherever the person keeps it, where any of their programs could replace it first. The NSIS `.exe` installer is left out for now: Windows Defender blocks the unsigned one. Its settings and hooks stay for when that changes.
 
-- **Polkit:** the `.deb` and `.rpm` install `com.kairosblocker.locker.policy`, with an action each for `apply` and `remove` (matched by `exec.path` and `exec.argv1`), so the prompt says what the password is for. Both are `auth_admin`, never `auth_admin_keep`. An AppImage has no fixed path, so it gets polkit's generic prompt. It also runs as administrator from wherever the person keeps it, where any of their programs could replace it first; `.deb` and `.rpm` don't have that weakness, so recommend those.
+- **Polkit:** the `.deb` and `.rpm` install `com.kairosblocker.locker.policy`, with an action each for `apply` and `remove` (matched by `exec.path` and `exec.argv1`), so the prompt says what the password is for. Both are `auth_admin`, never `auth_admin_keep`.
 - **Uninstalling keeps Kairos locked in,** so removing Locker can't quietly remove the protection. Linux packages can't ask questions: they say that Kairos is still locked in and how to undo it, and leave the state record for a later install to use. The Windows (NSIS) uninstaller asks, with **No** as the default and for silent uninstalls; if the undo fails, it stops instead of uninstalling. The MSI doesn't ask, and leaves the lock-in.
 
 ## Building and testing

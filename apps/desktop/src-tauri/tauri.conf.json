@@ -26,7 +26,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "rpm", "appimage", "msi"],
+    "targets": ["deb", "rpm", "msi"],
     "publisher": "Kairos",
     "category": "Utility",
     "shortDescription": "Locks Kairos into your browsers so it can't be removed or turned off.",
