@@ -43,8 +43,8 @@ The policy data has one source, `packages/lockin/lockin.js`. Its generated `lock
 | System | Where | How |
 |---|---|---|
 | Windows | `HKLM\SOFTWARE\Policies\Google\Chrome`, `…\Microsoft\Edge`, `…\BraveSoftware\Brave`, `…\Mozilla\Firefox` | One value at a time. Chrome-family forcelists are numbered values: Kairos reuses its own entry or takes the lowest free number. Firefox's `ExtensionSettings` is a subkey per extension. |
-| Linux | `/etc/opt/chrome`, `/etc/chromium` (if installed), `/etc/opt/edge`, `/etc/brave` → `policies/managed/kairos.json` | A file Locker owns whole: Chromium-family browsers read every file in `managed/`. |
-| Linux | `/etc/firefox/policies/policies.json` | Merged key by key; other policies and other extensions' `ExtensionSettings` stay. The original is copied to `policies.json.kairos-locker-backup` until undo puts it back. |
+| Linux | `/etc/opt/chrome`, `/etc/chromium` (if installed), `/etc/opt/edge`, `/etc/brave` → `policies/managed/kairos.json` | A file Locker owns whole. Chromium-family browsers read every file in `managed/`, but of a policy set in several they use only the last file's, by name. So Locker adds the extensions another file installs to its own list, and calls its file `zz-kairos.json` when another would come after `kairos.json` and override it. If one still would, it refuses and names it. The status shows a file that overrides Kairos, or adds extensions, later. |
+| Linux | `/etc/firefox/policies/policies.json` | Merged key by key; other policies and other extensions' `ExtensionSettings` stay. `Preferences` locks two that a person could otherwise set in their profile's `user.js` to keep Kairos off chosen sites: `extensions.webextensions.restrictedDomains` (Firefox's own default) and `extensions.quarantineIgnoredByUser.<Kairos's ID>`. The original is copied to `policies.json.kairos-locker-backup` until undo puts it back. |
 | Windows, with family-safe DNS | `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{…}` | One Name Resolution Policy rule for every name (`.`). Adapter settings aren't touched. |
 | Linux, with family-safe DNS | `/etc/systemd/resolved.conf.d/kairos-locker.conf` or `/etc/NetworkManager/conf.d/kairos-locker.conf` | A file Locker owns whole, for whichever is in charge of `/etc/resolv.conf`. |
 
@@ -88,13 +88,15 @@ Policy can't stop every way of running Chrome, Edge or Brave with extensions off
 - **Extensions certainly off** (command line or profile): a message at once, then the browser closes after 30 seconds.
 - **No check-in:** a message, and 30 seconds later the browser closes, unless Kairos checks in first (owner's decision, 2026-12-28). The message comes 15 seconds after the browser starts: until then a missing Kairos can't be told from one still starting, which usually takes 3 to 6 seconds.
 - **More time, in three cases.** While Kairos isn't in the profile in use (`has_kairos`), it's being downloaded or can't be: the message comes 30 seconds after the start instead of 15 (owner's decision, 2026-12-28), or once Kairos has arrived, 15 seconds later if it doesn't check in. A browser started once with extensions off deletes its copy, so the next start downloads it again. While the processor is saturated (under 20% idle), the wait goes on for up to 2 minutes: a busy computer took a minute to start Kairos in a test. And a browser whose folder is under 10 minutes old, or a Chrome on Windows whose `Local State` lacks `first_run_finished`, gets 5 minutes (the administrator can choose none, 2, 5 or 10: `guard_first_run`), because browsers hold extensions back during their first-run pages and signing in there takes a while. Neither applies with extensions certainly off, and `--no-first-run` cancels the last.
-- **Only once Kairos has checked in** in that browser on this computer (`guard.json`) does the guard insist on a check-in, because an older Kairos can't check in. A Kairos that isn't installed at all is noticed either way. Browsers already open when the guard starts are left alone until they restart.
+- **Only once Kairos has checked in** in that browser, for that person (`guard.json`), does the guard insist on a check-in, because an older Kairos can't check in. A Kairos that isn't installed at all is noticed either way. Browsers already open when the guard starts are left alone until they restart, except with extensions certainly off.
 - **Preloaded browsers** (Edge and Chrome can start at sign-in with no window, `--no-startup-window`) are left alone until someone opens them, which shows as another start of the program from outside the browser.
+- **Judged by whole arguments.** A command line is split as the browser splits it, so a switch's name inside an address means nothing (`CommandLine`).
+- **A taken port.** If another program has 47631, the guard keeps trying for it every 5 seconds and meanwhile closes only browsers with extensions certainly off or without Kairos installed. Check-ins are answered side by side, and a connection that isn't a locked browser's is dropped at once, so one program can't hold up another person's.
 - **Asleep otherwise.** The system reports program starts: event tracing on Windows, the kernel's process connector on Linux, each filtered to that one event. The guard looks at the browsers 1 second after one starts. If the system can't report starts, it looks every 15 seconds instead. It has no window, sends nothing and logs nothing.
 - **Hard to stop.** It runs as SYSTEM from `%ProgramFiles%\Kairos Guard`, or as root from `/usr/local/libexec/kairos-guard` with few capabilities and a read-only system, so a standard account can't stop, change or delete it. It's a copy, so uninstalling Locker leaves it with the lock-in; undo removes it.
 
 - **Closing:** Linux browsers are asked to quit, and stopped 5 seconds later if they haven't. A Windows service can't reach the person's windows, so the browser is ended there and offers to restore its pages next time. The message is a system message box on Windows and a desktop notification on Linux.
-- **It reads files the person controls** (a browser profile's `Preferences`) with administrator rights, so it only reads: plain files up to 64 MB, no links or pipes on Linux, no network shares on Windows.
+- **It reads files the person controls** (a browser profile's `Preferences`) with administrator rights, so it only reads: plain files, no links or pipes, no network shares on Windows. It stops at 128 MB or 2,000 folders for a browser and then treats extensions as off, because no real browser has that much.
 
 `src/guard.rs` decides (and has the tests), `src/guard_loop.rs` waits, and `src/guard_windows.rs` and `src/guard_linux.rs` ask the system.
 
@@ -104,13 +106,15 @@ Policy can't stop every way of running Chrome, Edge or Brave with extensions off
 
 ## State record and undo
 
-`%ProgramData%\Kairos\locker-state.json` on Windows (the folder is reset to Administrators and SYSTEM full, Users read), `/var/lib/kairos-locker/state.json` on Linux (root, 0644).
+`%ProgramData%\Kairos\locker-state.json` on Windows (the folder's place comes from Windows, not from the environment, which the person can change; it is reset to Administrators and SYSTEM full, Users read), `/var/lib/kairos-locker/state.json` on Linux (root, 0644).
 
-- **Read before writing.** Every value's previous content (or "absent") is recorded, and the record is saved *before* anything changes, so a failure part-way can still be undone.
+- **Read before writing.** Every value's previous content (or "absent") is recorded, and the record is saved *before* anything changes, so a failure part-way can still be undone. During a change the record holds both the old and the new values, and undo accepts either.
 - **Already set is left alone.** A value that already matches is recorded as such, and undo doesn't touch it.
 - **Changed since is left alone.** Undo restores a previous value only if the current one is still what Locker wrote; otherwise it reports it.
+- **Undone isn't always unlocked.** If the lock-in file from Kairos's settings, or another program, set Kairos up first, undo puts that back and says Kairos is still locked in.
+- **One at a time.** A second Locker waits up to 30 seconds for the first (`lock` beside the record).
 - **Created is removed.** Registry keys and files that didn't exist are deleted on undo when they're empty again. A forcelist with a gap after undo is renumbered in order, since Chrome stops reading at the first missing number.
-- **Changing a setup** keeps the original previous values; entries the new selection drops are undone.
+- **Changing a setup** keeps the original previous values where Locker's own are still in place (what someone else put there since is recorded instead); entries the new selection drops are undone.
 - Firefox's `policies.json` gets its original text back when its content matches the backup again.
 
 ## The change log
@@ -143,7 +147,7 @@ Family-safe DNS sends the computer's own lookups to the chosen service; Locker s
 
 `tauri.conf.json` builds `.deb`, `.rpm`, AppImage and, on Windows, `.msi` from the same program. The NSIS `.exe` installer is left out for now: Windows Defender blocks the unsigned one. Its settings and hooks stay for when that changes.
 
-- **Polkit:** the `.deb` and `.rpm` install `com.kairosblocker.locker.policy`, with an action each for `apply` and `remove` (matched by `exec.path` and `exec.argv1`), so the prompt says what the password is for. Both are `auth_admin`, never `auth_admin_keep`. An AppImage has no fixed path, so it gets polkit's generic prompt.
+- **Polkit:** the `.deb` and `.rpm` install `com.kairosblocker.locker.policy`, with an action each for `apply` and `remove` (matched by `exec.path` and `exec.argv1`), so the prompt says what the password is for. Both are `auth_admin`, never `auth_admin_keep`. An AppImage has no fixed path, so it gets polkit's generic prompt. It also runs as administrator from wherever the person keeps it, where any of their programs could replace it first; `.deb` and `.rpm` don't have that weakness, so recommend those.
 - **Uninstalling keeps Kairos locked in,** so removing Locker can't quietly remove the protection. Linux packages can't ask questions: they say that Kairos is still locked in and how to undo it, and leave the state record for a later install to use. The Windows (NSIS) uninstaller asks, with **No** as the default and for silent uninstalls; if the undo fails, it stops instead of uninstalling. The MSI doesn't ask, and leaves the lock-in.
 
 ## Building and testing

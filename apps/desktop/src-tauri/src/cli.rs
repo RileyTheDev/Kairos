@@ -379,6 +379,8 @@ pub fn run(argv: &[String]) -> i32 {
             };
             let done = if apply {
                 "Kairos is locked in. Restart your browsers, then check chrome://policy, edge://policy, brave://policy or about:policies."
+            } else if !r.still_locked.is_empty() {
+                "Kairos Locker's changes are undone, but something else still locks Kairos in. Restart your browsers."
             } else {
                 "Kairos is no longer locked in. Restart your browsers."
             };

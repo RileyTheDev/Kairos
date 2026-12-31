@@ -27,6 +27,7 @@
     ${IfNot} ${FileExists} "$R0\Kairos\locker-state.json"
       Delete "$R0\Kairos\last-run.json"
       Delete "$R0\Kairos\changes.log"
+      Delete "$R0\Kairos\lock"
       RMDir "$R0\Kairos"
     ${EndIf}
   ${EndIf}
