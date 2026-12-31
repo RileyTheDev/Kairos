@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// A browser's own processes follow it within moments; look once they're
@@ -23,6 +23,8 @@ pub enum Event {
     /// A process of a locked browser started, by this parent.
     Started { parent: u32, it: Opened },
     CheckIn(Running),
+    /// The guard has its port at last.
+    Listening,
     Stop,
 }
 
@@ -69,8 +71,53 @@ fn save_seen(s: &Seen) {
     }
 }
 
+/// Check-ins answered at once. More wait their turn.
+const TOGETHER: usize = 64;
+/// Before trying again for a port another program has.
+const RETRY: Duration = Duration::from_secs(5);
+
+fn bind() -> std::io::Result<TcpListener> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, guard::PORT))
+}
+
+/// Each check-in gets its own thread, so one that says nothing holds up nobody.
+fn listen(sys: Arc<impl System>, listener: TcpListener) {
+    let slots = Arc::new((Mutex::new(0), Condvar::new()));
+    for s in listener.incoming() {
+        let Ok(s) = s else {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        };
+        let (busy, freed) = &*slots;
+        *freed.wait_while(busy.lock().unwrap(), |n| *n >= TOGETHER).unwrap() += 1;
+        let (sys, mine) = (sys.clone(), slots.clone());
+        let started = std::thread::Builder::new().stack_size(256 << 10).spawn(move || {
+            // Also if it panics.
+            struct Slot(Arc<(Mutex<usize>, Condvar)>);
+            impl Drop for Slot {
+                fn drop(&mut self) {
+                    *self.0 .0.lock().unwrap() -= 1;
+                    self.0 .1.notify_one();
+                }
+            }
+            let _slot = Slot(mine);
+            if let Some(r) = answer(&*sys, s) {
+                send(Event::CheckIn(r));
+            }
+        });
+        if started.is_err() {
+            *busy.lock().unwrap() -= 1;
+        }
+    }
+}
+
 fn answer(sys: &dyn System, mut s: TcpStream) -> Option<Running> {
     let peer = s.peer_addr().ok()?;
+    // The connection belongs to the browser or one of its helpers. Anyone
+    // else's is dropped before waiting for what it says.
+    let all = sys.processes();
+    let mut pid = sys.owner(peer, &all)?;
+    let browser = all.get(&pid)?.1.clone();
     let limit = Instant::now() + Duration::from_secs(2);
     s.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
     s.set_write_timeout(Some(Duration::from_millis(500))).ok()?;
@@ -84,10 +131,6 @@ fn answer(sys: &dyn System, mut s: TcpStream) -> Option<Running> {
     }
     let text = String::from_utf8_lossy(&buf[..n]);
     let origin = guard::origin_of(&text)?;
-    // The connection belongs to the browser or one of its helpers.
-    let all = sys.processes();
-    let mut pid = sys.owner(peer, &all)?;
-    let browser = all.get(&pid)?.1.clone();
     if !guard::is_kairos(origin, &browser) {
         return None;
     }
@@ -119,8 +162,8 @@ fn selection() -> Result<lockin::Selection> {
 /// Runs until `Event::Stop`.
 pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
     let sys = Arc::new(sys);
-    // Without this no check-in can arrive, so nothing may be closed either.
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, guard::PORT)).map_err(|e| e.to_string())?;
+    // Another program may have the port. Go on without it, and keep trying.
+    let listener = bind();
     let (tx, rx) = channel();
     let _ = EVENTS.set(tx);
     let watching = sys.watch();
@@ -132,18 +175,17 @@ pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
     };
     let mut g = Guard::new(seen, sys.running(&sys.processes()));
     g.first_run = Duration::from_secs(60 * u64::from(selection()?.guard_first_run));
+    g.deaf = listener.is_err();
     let listening = sys.clone();
     std::thread::spawn(move || {
-        for s in listener.incoming() {
-            match s {
-                Ok(s) => {
-                    if let Some(r) = answer(&*listening, s) {
-                        send(Event::CheckIn(r));
-                    }
-                }
-                Err(_) => std::thread::sleep(Duration::from_secs(1)),
+        let listener = listener.unwrap_or_else(|_| loop {
+            std::thread::sleep(RETRY);
+            if let Ok(l) = bind() {
+                send(Event::Listening);
+                break l;
             }
-        }
+        });
+        listen(listening, listener);
     });
     ready();
     // When to look at the running browsers.
@@ -165,6 +207,7 @@ pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
                 starts.push((parent, it));
                 look = look.or(Some(Instant::now() + SETTLE));
             }
+            Ok(Event::Listening) => g.deaf = false,
             Ok(Event::CheckIn(r)) => {
                 let (proc, person) = (r.proc, r.session);
                 if g.is_warned(proc) {
@@ -201,5 +244,59 @@ pub fn work(sys: impl System, ready: impl FnOnce()) -> Result<()> {
                 Action::Close { proc } => sys.close(proc),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake;
+    impl System for Fake {
+        fn processes(&self) -> Processes {
+            HashMap::from([(10, (1, "chrome".to_string()))])
+        }
+        fn running(&self, _: &Processes) -> Vec<Running> {
+            vec![]
+        }
+        fn details(&self, _: u32, _: &str) -> Option<Running> {
+            None
+        }
+        fn owner(&self, _: SocketAddr, _: &Processes) -> Option<u32> {
+            Some(10)
+        }
+        fn is_main(&self, _: u32) -> bool {
+            true
+        }
+        fn installed(&self, _: &Running) -> Option<bool> {
+            None
+        }
+        fn processor(&self) -> Option<Processor> {
+            None
+        }
+        fn watch(&self) -> bool {
+            true
+        }
+        fn warn(&self, _: Proc, _: &str, _: Duration) {}
+        fn close(&self, _: Proc) {}
+        fn trusted(&self, _: &Path) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn silent_connections_do_not_hold_up_a_check_in() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let to = listener.local_addr().unwrap();
+        std::thread::spawn(move || listen(Arc::new(Fake), listener));
+        let silent: Vec<_> = (0..100).map(|_| TcpStream::connect(to).unwrap()).collect();
+        let t = Instant::now();
+        let mut s = TcpStream::connect(to).unwrap();
+        s.write_all(b"POST /kairos HTTP/1.1\r\nOrigin: chrome-extension://jfgfnaajlfliffbgoonabobnpghkkknp\r\n\r\n").unwrap();
+        let mut b = [0; 12];
+        s.read_exact(&mut b).unwrap();
+        assert_eq!(&b, b"HTTP/1.1 204");
+        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+        drop(silent);
     }
 }

@@ -1,7 +1,7 @@
 //! The guard on Linux, as a systemd service. The kernel reports program starts
 //! through its process connector. See guard.rs and guard_loop.rs.
 
-use crate::guard::{self, Opened, Proc, Processor, Running};
+use crate::guard::{self, CommandLine, Found, Opened, Proc, Processor, Running};
 use crate::guard_loop::{self, seen_path, send, Event, Processes, System};
 use crate::Result;
 use std::collections::HashMap;
@@ -73,9 +73,8 @@ fn proc_file(pid: u32, name: &str) -> PathBuf {
     PathBuf::from(format!("/proc/{pid}/{name}"))
 }
 
-fn command_line(pid: u32) -> Option<String> {
-    let raw = std::fs::read(proc_file(pid, "cmdline")).ok()?;
-    Some(guard::join_arguments(raw.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned())))
+fn command_line(pid: u32) -> Option<CommandLine> {
+    Some(CommandLine::from_linux(&std::fs::read(proc_file(pid, "cmdline")).ok()?))
 }
 
 /// (parent, start time) from /proc/<pid>/stat. The name before them, in
@@ -113,22 +112,28 @@ fn home_of(uid: u32) -> Option<PathBuf> {
     }
 }
 
-/// Reads a file someone else controls: never a link, a pipe or something huge.
-fn read_plain(path: &Path) -> Option<Vec<u8>> {
-    const MOST: u64 = 64 << 20;
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
-    let m = f.metadata().ok()?;
-    if !m.is_file() || m.len() > MOST {
-        return None;
+/// Reads a file someone else controls: never a link, a pipe or more than `most`.
+fn read_plain(path: &Path, most: u64) -> Found {
+    let f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+        Ok(f) => f,
+        // What O_NOFOLLOW says about a link, and a socket's answer.
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ELOOP | libc::ENXIO)) => return Found::Odd,
+        Err(_) => return Found::Nothing,
+    };
+    let Ok(m) = f.metadata() else { return Found::Nothing };
+    if !m.is_file() || m.len() > most {
+        return Found::Odd;
     }
     let mut out = vec![];
-    f.take(MOST).read_to_end(&mut out).ok()?;
-    Some(out)
+    match f.take(most).read_to_end(&mut out) {
+        Ok(_) => Found::File(out),
+        Err(_) => Found::Odd,
+    }
 }
 
 /// Where this browser may keep its profiles.
-fn data_dirs(pid: u32, uid: u32, browser: &str, line: &str) -> Vec<PathBuf> {
-    let dirs: Vec<PathBuf> = match guard::user_data_dir(line) {
+fn data_dirs(pid: u32, uid: u32, browser: &str, line: &CommandLine) -> Vec<PathBuf> {
+    let dirs: Vec<PathBuf> = match line.user_data_dir() {
         Some(d) => vec![PathBuf::from(d)],
         None => {
             let Some(home) = home_of(uid) else { return vec![] };
@@ -145,26 +150,23 @@ fn data_dirs(pid: u32, uid: u32, browser: &str, line: &str) -> Vec<PathBuf> {
     dirs.into_iter().filter(|d| d.is_absolute()).collect()
 }
 
-/// Is any profile set to run without extensions?
-fn profiles_off(dirs: &[PathBuf]) -> bool {
-    dirs.iter().any(|dir| {
-        std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|p| read_plain(&p.path().join("Preferences")).is_some_and(|b| guard::prefs_turn_extensions_off(&b)))
-    })
+/// One of a browser's helper processes? Their rewritten command lines count
+/// only below a browser: anyone can start one under a name that looks like it.
+fn is_helper(pid: u32, browser: &str, line: &CommandLine) -> bool {
+    line.is_helper(browser)
+        && (!line.rewritten || stat(pid).and_then(|(parent, _)| browser_at(parent)) == Some(browser))
 }
 
-fn is_helper(line: &str) -> bool {
-    line.contains("--type=") || line.contains("-contentproc")
+fn browser_at(pid: u32) -> Option<&'static str> {
+    browser_of(&std::fs::read_link(proc_file(pid, "exe")).ok()?)
 }
 
 /// The socket behind a connection from this computer, from /proc/net/tcp.
-fn parse_socket(table: &str, port: u16, to: u16) -> Option<u64> {
+/// (its owner, its number)
+fn parse_socket(table: &str, port: u16, to: u16) -> Option<(u32, u64)> {
     let (local, remote) = (format!("0100007F:{port:04X}"), format!("0100007F:{to:04X}"));
     table.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).find_map(|f| {
-        (f.get(1) == Some(&local.as_str()) && f.get(2) == Some(&remote.as_str())).then(|| f.get(9)?.parse().ok())?
+        (f.get(1) == Some(&local.as_str()) && f.get(2) == Some(&remote.as_str())).then(|| Some((f.get(7)?.parse().ok()?, f.get(9)?.parse().ok()?)))?
     })
 }
 
@@ -254,21 +256,23 @@ impl System for Linux {
         Some(Running {
             proc: Proc { pid, started },
             browser: browser.into(),
-            extensions_off: browser != "firefox" && (guard::turns_extensions_off(&line) || profiles_off(&dirs)),
-            preloaded: guard::is_preloaded(&line),
-            first_run: browser != "firefox" && !guard::skips_first_run(&line) && dirs.iter().filter_map(|d| guard::is_new(d)).all(|new| new),
+            extensions_off: browser != "firefox" && (line.turns_extensions_off() || guard::profiles_off(&dirs, read_plain)),
+            preloaded: browser != "firefox" && line.is_preloaded(),
+            first_run: browser != "firefox" && !line.skips_first_run() && dirs.iter().filter_map(|d| guard::is_new(d)).all(|new| new),
             session: uid,
+            person: uid.to_string(),
         })
     }
 
     fn owner(&self, peer: SocketAddr, all: &Processes) -> Option<u32> {
         let table = std::fs::read_to_string("/proc/net/tcp").ok()?;
-        let inode = parse_socket(&table, peer.port(), guard::PORT)?;
-        all.keys().copied().find(|pid| has_socket(*pid, inode))
+        let (uid, inode) = parse_socket(&table, peer.port(), guard::PORT)?;
+        all.keys().copied().find(|pid| user_of(*pid).is_some_and(|u| u.0 == uid) && has_socket(*pid, inode))
     }
 
     fn is_main(&self, pid: u32) -> bool {
-        command_line(pid).is_some_and(|c| !c.is_empty() && !is_helper(&c))
+        let Some(browser) = browser_at(pid) else { return false };
+        command_line(pid).is_some_and(|c| !c.is_empty() && !is_helper(pid, browser, &c))
     }
 
     fn installed(&self, r: &Running) -> Option<bool> {
@@ -480,7 +484,7 @@ mod tests {
             0: 0100007F:BA0F 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 111 1\n\
             1: 0100007F:BA0F 0100007F:9C40 01 00000000:00000000 00:00000000 00000000     0        0 222 1\n\
             2: 0100007F:9C40 0100007F:BA0F 01 00000000:00000000 00:00000000 00000000  1000        0 333 1\n";
-        assert_eq!(parse_socket(table, 40000, guard::PORT), Some(333), "the browser's end, not the guard's");
+        assert_eq!(parse_socket(table, 40000, guard::PORT), Some((1000, 333)), "the browser's end, not the guard's");
         assert_eq!(parse_socket(table, 40001, guard::PORT), None);
         assert_eq!(message_id("12\n").as_deref(), Some("12"));
         assert_eq!(message_id("(uint32 7,)\n").as_deref(), Some("7"));
@@ -507,9 +511,12 @@ mod tests {
         let (file, link) = (dir.join("a"), dir.join("b"));
         std::fs::write(&file, "x").unwrap();
         std::os::unix::fs::symlink(&file, &link).unwrap();
-        assert_eq!(read_plain(&file).as_deref(), Some(&b"x"[..]));
-        assert_eq!(read_plain(&link), None);
-        assert_eq!(read_plain(&dir), None);
+        assert!(matches!(read_plain(&file, 9), Found::File(b) if b == b"x"));
+        assert!(matches!(read_plain(&file, 0), Found::Odd));
+        assert!(matches!(read_plain(&link, 9), Found::Odd));
+        assert!(matches!(read_plain(&dir, 9), Found::Odd));
+        assert!(matches!(read_plain(&dir.join("c"), 9), Found::Nothing));
+        assert!(matches!(read_plain(&file.join("c"), 9), Found::Nothing));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

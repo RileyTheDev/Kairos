@@ -1,7 +1,7 @@
 //! The guard on Windows, as a service. Windows reports program starts through
 //! event tracing. See guard.rs and guard_loop.rs.
 
-use crate::guard::{self, Opened, Proc, Processor, Running};
+use crate::guard::{self, CommandLine, Found, Opened, Proc, Processor, Running};
 use crate::guard_loop::{self, seen_path, send, Event, Processes, System};
 use crate::winsys::{admin_owned, system_tool};
 use crate::Result;
@@ -66,7 +66,7 @@ fn started(h: &Handle) -> Option<u64> {
     (ok != 0).then(|| (t[0].dwHighDateTime as u64) << 32 | t[0].dwLowDateTime as u64)
 }
 
-fn command_line(h: &Handle) -> Option<String> {
+fn command_line(h: &Handle) -> Option<CommandLine> {
     let mut buf = vec![0u64; 8200]; // 64 KB: the longest command line, aligned
     let mut len = 0;
     // SAFETY: the buffer's own length is passed. Windows fills in a
@@ -80,7 +80,7 @@ fn command_line(h: &Handle) -> Option<String> {
         if s.Buffer.is_null() {
             return None;
         }
-        Some(String::from_utf16_lossy(std::slice::from_raw_parts(s.Buffer, s.Length as usize / 2)))
+        Some(CommandLine::from_windows(&String::from_utf16_lossy(std::slice::from_raw_parts(s.Buffer, s.Length as usize / 2))))
     }
 }
 
@@ -117,7 +117,7 @@ fn details(pid: u32, browser: &str) -> Option<Running> {
     let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     let line = command_line(&h).unwrap_or_default();
     let dir = if browser == "firefox" { None } else { data_dir(&h, browser, &line) };
-    let extensions_off = browser != "firefox" && (guard::turns_extensions_off(&line) || dir.as_deref().is_some_and(profiles_off));
+    let extensions_off = browser != "firefox" && (line.turns_extensions_off() || dir.as_ref().is_some_and(|d| guard::profiles_off(std::slice::from_ref(d), read_plain)));
     let mut session = 0;
     // SAFETY: a valid place for the answer.
     unsafe { ProcessIdToSessionId(pid, &mut session) };
@@ -125,9 +125,10 @@ fn details(pid: u32, browser: &str) -> Option<Running> {
         proc: Proc { pid, started: started(&h)? },
         browser: browser.into(),
         extensions_off,
-        preloaded: guard::is_preloaded(&line),
-        first_run: !guard::skips_first_run(&line) && dir.is_some_and(|d| first_run(&d, browser)),
+        preloaded: browser != "firefox" && line.is_preloaded(),
+        first_run: !line.skips_first_run() && dir.is_some_and(|d| first_run(&d, browser)),
         session,
+        person: home_of(&h).map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default(),
     })
 }
 
@@ -141,7 +142,7 @@ fn running(all: &Processes) -> Vec<Running> {
         }
         let page = open(*pid, PROCESS_QUERY_LIMITED_INFORMATION)
             .and_then(|h| command_line(&h))
-            .is_some_and(|c| c.contains("--type=renderer") || c.contains("-contentproc"));
+            .is_some_and(|c| c.is_page(browser));
         if page {
             mains.push(*parent);
         }
@@ -150,8 +151,8 @@ fn running(all: &Processes) -> Vec<Running> {
 }
 
 /// Where this browser keeps its profiles.
-fn data_dir(h: &Handle, browser: &str, line: &str) -> Option<PathBuf> {
-    let dir = guard::user_data_dir(line).map(PathBuf::from).or_else(|| {
+fn data_dir(h: &Handle, browser: &str, line: &CommandLine) -> Option<PathBuf> {
+    let dir = line.user_data_dir().map(PathBuf::from).or_else(|| {
         let local = home_of(h)?.join(r"AppData\Local");
         Some(local.join(match browser {
             "chrome" => r"Google\Chrome\User Data",
@@ -165,24 +166,25 @@ fn data_dir(h: &Handle, browser: &str, line: &str) -> Option<PathBuf> {
     dir.filter(|d| on_a_drive(d))
 }
 
-fn read_plain(f: &Path) -> Option<Vec<u8>> {
-    std::fs::metadata(f).ok().filter(|m| m.is_file() && m.len() < 64 << 20)?;
-    std::fs::read(f).ok()
-}
-
-/// Is any profile set to run without extensions?
-fn profiles_off(dir: &Path) -> bool {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|p| read_plain(&p.path().join("Preferences")).is_some_and(|b| guard::prefs_turn_extensions_off(&b)))
+/// Reads a file someone else controls: never a link or more than `most`.
+fn read_plain(path: &Path, most: u64) -> Found {
+    use std::io::Read;
+    let Ok(m) = std::fs::symlink_metadata(path) else { return Found::Nothing };
+    if !m.is_file() || m.len() > most {
+        return Found::Odd;
+    }
+    let mut out = vec![];
+    match std::fs::File::open(path).and_then(|f| f.take(most).read_to_end(&mut out)) {
+        Ok(_) => Found::File(out),
+        // The browser may be writing it.
+        Err(_) => Found::Nothing,
+    }
 }
 
 /// May this browser still be showing its first-run pages?
 fn first_run(dir: &Path, browser: &str) -> bool {
     guard::is_new(dir).unwrap_or(true)
-        || (browser == "chrome" && read_plain(&dir.join("Local State")).is_some_and(|b| guard::first_run_unfinished(&b)))
+        || (browser == "chrome" && matches!(read_plain(&dir.join("Local State"), 64 << 20), Found::File(b) if guard::first_run_unfinished(&b)))
 }
 
 fn on_a_drive(p: &Path) -> bool {
@@ -276,10 +278,10 @@ fn owner(peer: SocketAddr) -> Option<u32> {
 }
 
 /// Not one of a browser's helper processes.
-fn is_main(pid: u32) -> bool {
+fn is_main(pid: u32, browser: &str) -> bool {
     open(pid, PROCESS_QUERY_LIMITED_INFORMATION)
         .and_then(|h| command_line(&h))
-        .is_some_and(|c| !c.contains("--type=") && !c.contains("-contentproc"))
+        .is_some_and(|c| !c.is_helper(browser))
 }
 
 // ── Windows' own report of process starts ────────────────
@@ -427,7 +429,7 @@ impl System for Windows {
         owner(peer)
     }
     fn is_main(&self, pid: u32) -> bool {
-        is_main(pid)
+        browser_processes().get(&pid).is_some_and(|(_, b)| is_main(pid, b))
     }
     fn watch(&self) -> bool {
         start_trace()
@@ -593,6 +595,8 @@ pub fn set_installed(on: bool) -> Result<()> {
     sc(&["description", SERVICE, "Closes a browser that Kairos is locked into if it runs without Kairos. Turn it off in Kairos Locker."]);
     let _ = set_in_safe_mode(true);
     sc(&["failure", SERVICE, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/60000"]);
+    // Also when it ends with an error, not only when it crashes.
+    sc(&["failureflag", SERVICE, "1"]);
     if sc(&["start", SERVICE]) != Some(0) {
         return Err(failed("started"));
     }
