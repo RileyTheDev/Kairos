@@ -9,7 +9,7 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2027-01-01
 
 ### Added
 
