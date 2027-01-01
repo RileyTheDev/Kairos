@@ -193,10 +193,11 @@ browser.storage.onChanged.addListener(async (changes, area) => {
   }
   if (area === 'session' && changes[STORAGE_KEYS.SESSION] && !changes[STORAGE_KEYS.SESSION].newValue?.unlocked && !$('settings-screen').hidden) showLock();
   if (area !== 'local' || !changes[STORAGE_KEYS.SETTINGS]) return;
-  const incoming = U.normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue);
+  const incoming = U.withManaged(U.normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue), state.managed);
   if (canonical(incoming) === canonical(state.settings)) return;
   state.settings = incoming;
   if (!state.settings.onboardingComplete) return showSetup();
+  if (!$('setup-screen').hidden) return location.reload(); // Kairos Locker set the password after all
   if (!$('settings-screen').hidden) renderAll();
 });
 

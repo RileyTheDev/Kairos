@@ -1,0 +1,11 @@
+{
+  "name": "@kairos/lockin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The browser policies that lock Kairos in, and the .reg, JSON, shell-script and configuration-profile files that apply them. Used by the extension, the lock-in guide and Kairos Locker.",
+  "license": "MPL-2.0",
+  "main": "lockin.js",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

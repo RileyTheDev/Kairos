@@ -164,7 +164,7 @@ async function urlOf(context) {
   await waitFor(ext, `browser.storage.local.get('kairos_settings').then(r => r.kairos_settings.tourComplete)`);
   const s = JSON.parse(await evaluate(ext, `browser.storage.local.get('kairos_settings').then(r => JSON.stringify(r.kairos_settings))`));
   check('protection on, tour done, history opted in', s.enabled && s.tourComplete && s.analytics.enabled);
-  check('password stored as PBKDF2', /^pbkdf2\$210000\$/.test(s.passwordHash));
+  check('password stored as PBKDF2', /^pbkdf2\$600000\$/.test(s.passwordHash));
 
   for (const id of ['general', 'filter', 'schedule', 'insights', 'youtube', 'facebook', 'tiktok', 'custom-sites', 'about']) {
     await evaluate(ext, `document.getElementById('tab-${id}').click()`);
@@ -203,6 +203,29 @@ async function urlOf(context) {
     const row = [...document.querySelectorAll('#panel-youtube .toggle-row')].find(r => /^Comments/.test(r.querySelector('label').textContent));
     const input = row.querySelector('input[type=checkbox]'); input.checked = true; input.dispatchEvent(new Event('change')); return true; })()`);
   check('unlocked edits apply immediately', !!await waitFor(ext, `${getS}.then(s => s.siteOverrides.youtube?.toggles.hideComments === true)`));
+
+  // Time in the browser, and on other websites: off until chosen.
+  check('time on other websites is off', await evaluate(ext, `${getS}.then(s => s.analytics.websites === 'off') && document.getElementById('track-list').childElementCount === 0`));
+  await evaluate(ext, `(() => { document.getElementById('tab-general').click(); const s = document.getElementById('track-websites'); s.value = 'listed'; s.dispatchEvent(new Event('change')); return true; })()`);
+  await waitFor(ext, `!!document.querySelector('#track-list form')`);
+  await evaluate(ext, `(() => { document.querySelector('#track-list input').value = 'https://www.example.org/page'; document.querySelector('#track-list form').requestSubmit(); return true; })()`);
+  check('a chosen website is listed', !!await waitFor(ext, `${getS}.then(s => s.analytics.websites === 'listed' && s.analytics.websiteList.join() === 'example.org') && /example\.org/.test(document.querySelector('#track-list li')?.textContent || '')`));
+  const recorded = await evaluate(ext, `(async () => {
+    const before = await browser.storage.local.get('kairos_history');
+    const h = structuredClone(before.kairos_history || { days: {} });
+    const U = globalThis.Kairos;
+    U.recordHistory(h, 'youtube', 60, Date.now());
+    U.recordBrowserTime(h, 7200, Date.now(), 'example.org', 1800);
+    await browser.storage.local.set({ kairos_history: h });
+    document.getElementById('tab-insights').click();
+    for (let i = 0; i < 50 && !/2h/.test(document.getElementById('panel-insights').textContent); i++) await new Promise(r => setTimeout(r, 100));
+    const text = document.getElementById('panel-insights').textContent;
+    [...document.querySelectorAll('#panel-insights .seg-btn')][1].click();
+    const month = document.getElementById('panel-insights').textContent;
+    [...document.querySelectorAll('#panel-insights .seg-btn')][0].click();
+    return /2h( 0m)? this week/.test(text) && /example\.org/.test(text) && /Of 2h( 0m)? in the browser/.test(month) ? 'yes' : text.slice(0, 900) + ' | ' + month.slice(0, 200);
+  })()`);
+  check('Insights shows time in the browser and the website', recorded === 'yes', recorded);
 
   // Concurrent page edits share a storage lock with the background picker.
   const other = (await send('browsingContext.create', { type: 'tab' })).context;
@@ -354,11 +377,11 @@ async function urlOf(context) {
   await evaluate(ext, `document.querySelector('#panel-insights .hour-grid').scrollIntoView(); true`);
   await shot(ext, 'insights-hours');
   await evaluate(ext, `[...document.querySelectorAll('#panel-insights .seg-btn')].find(b => b.textContent === 'Month').click(); true`);
-  const todayRow = await waitFor(ext, `(() => { const cal = document.querySelector('#panel-insights .calendar'); const rows = cal ? [...cal.closest('.card').querySelectorAll('tbody tr')] : []; return rows.length && rows.at(-1).textContent; })()`);
+  const todayRow = await waitFor(ext, `(() => { const cal = document.querySelector('#panel-insights .calendar'); const rows = cal ? [...cal.closest('.card').querySelectorAll('tbody tr')] : []; return rows.length && rows.at(-1).cells[1].textContent; })()`);
   const calCells = await evaluate(ext, `document.querySelectorAll('#panel-insights .cal-day:not(.blank)').length`);
   const daysInMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
   check('insights: the month view has a square for every day', calCells === daysInMonth, calCells);
-  check('insights: today in the month table matches the history (10 min)', /10$/.test((todayRow || '').trim()), todayRow);
+  check('insights: today in the month table matches the history (10 min)', todayRow === '10', todayRow);
   await evaluate(ext, `window.scrollTo(0, 0); true`);
   await shot(ext, 'insights-month');
 
@@ -504,6 +527,30 @@ async function urlOf(context) {
   check('unlock delay: settings open when the minute is up', !!await waitFor(ext, `!document.getElementById('settings-screen').hidden`, 40000));
   await pickDelay(0);
   await waitFor(ext, `${S}.then(s => s.unlockDelayMinutes === 0)`);
+
+  // Lock Kairos in: status, and the policy file made for this computer.
+  check('lock-in: a temporary add-on isn\'t locked in', /can’t be removed/.test(await evaluate(ext, `document.getElementById('lockin-status').textContent`) || ''));
+  await evaluate(ext, `window.__dl = []; HTMLAnchorElement.prototype.click = function () {
+    if (this.download) fetch(this.href).then(r => r.text()).then(t => window.__dl.push([this.download, t]));
+  }; document.getElementById('lockin-open').click(); true`);
+  await waitFor(ext, `document.getElementById('lockin-dialog').open`);
+  check('lock-in: four browsers, all chosen', await evaluate(ext, `[...document.querySelectorAll('#lockin-browsers input')].map(i => i.value + i.checked).join() === 'chrometrue,edgetrue,bravetrue,firefoxtrue'`));
+  check('lock-in: this computer\'s system is chosen', await evaluate(ext, `document.querySelector('input[name="lockin-os"]:checked')?.value === ${JSON.stringify({ linux: 'linux', darwin: 'mac', win32: 'windows' }[process.platform])}`));
+  check('lock-in: developer tools are blocked by default', await evaluate(ext, `document.querySelector('input[name="lockin-devtools"]:checked')?.value === 'yes'`));
+  await evaluate(ext, `document.querySelector('input[name="lockin-devtools"][value="no"]').click();
+    document.querySelector('input[name="lockin-os"][value="windows"]').click(); document.getElementById('lockin-download').click(); true`);
+  const reg = JSON.parse(await waitFor(ext, `window.__dl.length === 1 && JSON.stringify(window.__dl[0])`) || 'null');
+  check('lock-in: Windows gets a .reg with Kairos force-installed in every browser', reg?.[0] === 'kairos-lock-in.reg'
+    && /Chrome\\ExtensionInstallForcelist\]\r\n"1"="jfgfnaajlfliffbgoonabobnpghkkknp;/.test(reg[1]) && reg[1].includes('ExtensionSettings\\kairos@rileyeldridge.com]'), reg?.[0]);
+  check('lock-in: "Keep developer tools" leaves them out', !!reg && !reg[1].includes('DeveloperTools'));
+  check('lock-in: Windows offers the undo file', await evaluate(ext, `!document.getElementById('lockin-undo').hidden`));
+  await evaluate(ext, `document.querySelector('#lockin-browsers input[value="edge"]').click();
+    document.querySelector('input[name="lockin-os"][value="mac"]').click(); document.getElementById('lockin-download').click(); true`);
+  const profile = JSON.parse(await waitFor(ext, `window.__dl.length === 2 && JSON.stringify(window.__dl[1])`) || 'null');
+  check('lock-in: macOS gets a profile without the browsers left out', profile?.[0] === 'kairos-lock-in.mobileconfig'
+    && profile[1].includes('<string>com.google.Chrome</string>') && !profile[1].includes('com.microsoft.Edge'), profile?.[0]);
+  check('lock-in: no undo file outside Windows', await evaluate(ext, `document.getElementById('lockin-undo').hidden`));
+  await evaluate(ext, `document.getElementById('lockin-cancel').click(); true`);
 
   // Recovery code: create it, then use it from the lock screen.
   await evaluate(ext, `document.getElementById('recovery-create').click(); true`);

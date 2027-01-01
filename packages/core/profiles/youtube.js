@@ -383,6 +383,8 @@
       ],
       // A video's page: the channel under the player.
       owner: 'ytd-watch-metadata #owner a[href], ytd-video-owner-renderer a[href], ytm-slim-owner-renderer a[href]',
+      // A channel opened by its id or an old-style address: the @name in its header.
+      ownerText: { pages: '^/(channel|c|user)/', selector: 'ytd-browse:not([hidden]) yt-content-metadata-view-model span, ytd-browse:not([hidden]) #channel-handle' },
       // Content filtering → Only these channels: videos, channels and
       // playlists in lists, kept only when they link to an allowed channel;
       // on ownerPages, a video whose channel isn't allowed (or can't be
@@ -390,7 +392,7 @@
       allowOnly: {
         items: ':is(ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-playlist-renderer, ytd-channel-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer)',
         links: ['a[href="/@{name}" i]', 'a[href^="/@{name}/" i]', 'a[href="/channel/{name}" i]', 'a[href="/c/{name}" i]', 'a[href="/user/{name}" i]'],
-        ownerPages: ['^/watch', '^/shorts/', '^/embed/', '^/live/'],
+        ownerPages: ['^/watch', '^/shorts/', '^/embed/', '^/live/', '^/(channel|c|user)/'],
       },
     },
     filterItems: ['ytd-rich-item-renderer', 'ytd-video-renderer', 'ytd-compact-video-renderer', 'ytd-grid-video-renderer', 'yt-lockup-view-model', 'ytd-reel-item-renderer', 'ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'ytm-rich-item-renderer'],

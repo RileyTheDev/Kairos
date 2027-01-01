@@ -41,6 +41,12 @@ export async function importPreset(profile) {
   const data = await pickJson();
   if (!data) return;
   if (!data.name || !Array.isArray(data.blockList)) return toast("That file isn't a Kairos preset.");
+  // Another site's preset names that site's switches; here it would hide nothing.
+  if (data.site !== profile.id) {
+    const other = data.site && U.getProfile(data.site, state.settings);
+    if (other) return toast(`That preset is for ${other.name}.`);
+    if (data.blockList.length && !data.blockList.some(k => profile.features[k])) return toast(`That preset isn’t for ${profile.name}.`);
+  }
   const preset = U.sanitizePreset({ ...data, site: profile.id });
   const id = freeId(preset.name, x => state.settings.customPresets[x]);
   await commit({ type: 'addPreset', id, preset }, `Imported "${preset.name}"`);

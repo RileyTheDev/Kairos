@@ -18,6 +18,39 @@ export function el(tag, attrs, children) {
   return node;
 }
 
+/**
+ * Before a card is redrawn: remember what's half-typed in it (fields marked
+ * `data-draft`), which one has the cursor, and which lists are open
+ * (`details[data-draft]`). Returns a function that puts it all back.
+ */
+export function keepDrafts(container) {
+  const drafts = [...container.querySelectorAll('[data-draft]')].map(n => ({
+    key: n.dataset.draft,
+    open: n.open,
+    value: n.value,
+    focused: n === document.activeElement,
+    selection: n === document.activeElement ? [n.selectionStart, n.selectionEnd] : null,
+  }));
+  return () => {
+    for (const d of drafts) {
+      const n = container.querySelector(`[data-draft="${CSS.escape(d.key)}"]`);
+      if (!n) continue;
+      if (n.tagName === 'DETAILS') { n.open = d.open; continue; }
+      if (d.value) n.value = d.value;
+      if (d.focused) {
+        n.focus({ preventScroll: true });
+        n.setSelectionRange(...d.selection);
+      }
+    }
+  };
+}
+
+/** Choose `value`, adding it to the list if it isn't there (an edited settings file). */
+export function setSelect(select, value, text = String(value)) {
+  if (![...select.options].some(o => o.value === String(value))) select.append(el('option', { value: String(value), text }));
+  select.value = String(value);
+}
+
 let uid = 0;
 
 export function switchEl(checked, onChange, label) {
@@ -52,7 +85,7 @@ export function numberRow(label, value, min, max, onChange) {
 export function selectRow(label, value, options, onChange, description) {
   const select = el('select', { class: 'select', id: `sel-${++uid}` });
   for (const [v, text] of options) select.append(el('option', { value: String(v), text }));
-  select.value = String(value);
+  setSelect(select, value);
   select.addEventListener('change', () => onChange(select.value));
   return el('div', { class: 'row toggle-row' }, [
     el('label', { for: select.id }, [
@@ -64,6 +97,7 @@ export function selectRow(label, value, options, onChange, description) {
 }
 
 export function showError(node, message) {
+  node.className = 'error';
   node.textContent = message;
   node.hidden = false;
 }
@@ -71,6 +105,12 @@ export function showError(node, message) {
 let toastTimer = null;
 export function toast(message) {
   const t = $('toast');
+  // An open dialog covers the rest of the page: show it in there, until the dialog closes.
+  const dialog = document.querySelector('dialog[open]');
+  if (dialog && t.parentElement !== dialog) {
+    dialog.append(t);
+    dialog.addEventListener('close', () => document.body.append(t), { once: true });
+  }
   t.textContent = message;
   t.hidden = false;
   clearTimeout(toastTimer);

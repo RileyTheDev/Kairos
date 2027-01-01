@@ -4,7 +4,7 @@
  * Import/export as a text file (one per line, "text — attribution") or JSON.
  */
 
-import { $, el, toast, download, pickFile } from './dom.js';
+import { $, el, toast, download, pickFile, keepDrafts } from './dom.js';
 import { state, commit } from './store.js';
 import { renderSitePanels } from './main.js';
 
@@ -28,11 +28,14 @@ async function saveWords(words, message) {
 export function renderWords() {
   const card = $('words-card');
   const { words, showOn } = state.settings.reminders;
+  const editing = editingId && words.find(w => w.id === editingId);
+  if (!editing) editingId = null;
+  const restore = keepDrafts(card);
   card.textContent = '';
 
-  const text = el('textarea', { rows: '2', maxlength: '400', placeholder: 'A note, a reason, a quote', 'aria-label': 'Text', required: '' });
-  const ref = el('input', { type: 'text', maxlength: '80', placeholder: 'Attribution (optional)', 'aria-label': 'Attribution' });
-  const editing = editingId && words.find(w => w.id === editingId);
+  // One draft per entry, so "Edit" and "Cancel" don't bring back other text.
+  const text = el('textarea', { 'data-draft': `text-${editingId}`, rows: '2', maxlength: '400', placeholder: 'A note, a reason, a quote', 'aria-label': 'Text', required: '' });
+  const ref = el('input', { 'data-draft': `ref-${editingId}`, type: 'text', maxlength: '80', placeholder: 'Attribution (optional)', 'aria-label': 'Attribution' });
   if (editing) { text.value = editing.text; ref.value = editing.ref; }
 
   const form = el('form', { class: 'stack wide words-form' }, [
@@ -49,6 +52,8 @@ export function renderWords() {
     if (!entry.text.trim()) return;
     if (!editing && words.length >= U.MAX_WORDS) return toast(`At most ${U.MAX_WORDS} entries.`);
     const next = editing ? words.map(w => (w.id === editing.id ? { ...entry, id: w.id } : w)) : [...words, entry];
+    if (next.length > U.normalizeWords(next).length) return toast('That text is already there.');
+    text.value = ref.value = '';
     editingId = null;
     await saveWords(next, editing ? 'Saved' : 'Added');
   });
@@ -89,6 +94,7 @@ export function renderWords() {
       words.length ? el('button', { class: 'btn', text: 'Export', onclick: exportWords }) : null,
     ]),
   ].filter(Boolean));
+  restore();
 }
 
 function exportWords() {

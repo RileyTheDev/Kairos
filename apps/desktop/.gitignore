@@ -1,0 +1,5 @@
+# Rust build output
+/src-tauri/target/
+/src-tauri/gen/
+# Copied from packages/ by scripts/sync-packages.js. Edit the originals.
+/src/shared/

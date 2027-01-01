@@ -13,6 +13,8 @@
 - **Recovery code**, if you made one (General → Security → **Create a recovery code**): it sets a new password, once. Kairos shows the code once, to copy, download or print; it keeps only a scrambled form of it. Keep it somewhere you won't see every day, or give it to someone you trust. **Make a new code** replaces the old one.
 - **Reset Kairos**, after a **24-hour wait** (or the wait before settings open, if that's longer). Until then everything stays on, and the lock screen, settings and the toolbar button say a reset is waiting; anyone can cancel it. When the wait is over, a notification says so, and the lock screen offers **Erase everything now**.
 
+If this computer's administrator set the password with Kairos Locker, neither of these is offered: ask them to change it there. They may also keep a copy of your settings, used if Kairos's data is erased, and may have chosen that Kairos can't be made looser than that copy.
+
 ### Wait before settings open
 
 General → Security → **Wait before settings open** (no wait, or 1 minute to 1 hour) makes you wait after entering the password, with the settings page open and one of your own words, if you have any. Closing the page starts the wait over, and changing the computer's clock doesn't shorten it. Turning the wait off needs the wait too. Adding restrictions from the toolbar button never waits.
@@ -23,7 +25,7 @@ General → Security → **Keep my settings until** commits you to your settings
 
 ### Making Kairos harder to remove
 
-The password can't stop anyone from removing the extension. The [lock-in guide](LOCK_IN.md) shows how to install Kairos through browser policies so it can't be removed or turned off, and turn off private windows. For phones, TVs and other devices at home, see [Beyond the browser: your router and TV](ROUTER_AND_TV.md).
+The password can't stop anyone from removing the extension. General → Security → **Lock Kairos in** makes a file for your computer (a `.reg` file for Windows, a configuration profile for macOS, a script for Linux) that installs Kairos through the browsers' policies, so it can't be removed or turned off, and can turn off private windows, guest windows and developer tools. Using it needs the computer's administrator password, so keep that password with someone other than the person Kairos is for. The file is made on your computer and sent nowhere. When an administrator has locked Kairos in, the same place says so. The [lock-in guide](LOCK_IN.md) explains each step and how to undo it. If a browser shows a message from Kairos and closes, Kairos Locker's guard found it running without Kairos: open the browser the usual way, and if it keeps happening, ask the person who manages the computer. For phones, TVs and other devices at home, see [Beyond the browser: your router and TV](ROUTER_AND_TV.md).
 
 Closing an unlocked settings tab locks settings across all tabs. You can switch between open tabs while unlocked. Settings also lock after five minutes of inactivity by default.
 
@@ -51,12 +53,12 @@ Hiding happens with CSS before the page draws; a small "Feed hidden by Kairos." 
 - **Facebook** — home feed, Reels, Stories, Video feed, "Suggested for you", "People you may know", sponsored posts, the Marketplace feed and link, right column.
 - **Instagram** — feed, Stories, Reels feed (shared Reels open as a normal post), Explore, suggested posts and accounts.
 - **X (Twitter)** — switches the home timeline to *Following*; hides trends, "Who to follow", promoted posts, Grok, Premium; Explore blocked; like/view counts.
-- **Reddit** — the home feed with its For You / Following tabs, r/popular and r/all (blocked), promoted posts, NSFW, recommended posts, trending searches.
+- **Reddit** — the home feed with its For You / Following tabs, r/popular, r/all and News (blocked), promoted posts, NSFW, recommended posts, trending searches.
 - **TikTok** — For You (blocked; single videos people send still open), Explore and LIVE, related videos, next-video arrows, Shop.
 - **Pinterest** — home feed, "More to explore", Explore/Today, promoted pins, shopping.
 - **LinkedIn** — feed, promoted and suggested posts, News, "People you may know", Premium upsells.
 - **Threads** — feed, suggestions, activity.
-- **Snapchat** — Spotlight and Discover.
+- **Snapchat** — Spotlight and Discover. A single Spotlight video still opens, without "Up next" or the arrows to the next one.
 - **Twitch** — the autoplaying front-page stream, front-page recommendations, recommended channels (followed channels stay), Browse, chat.
 - **Bluesky** — the home feed (Following included), Discover and other algorithmic feeds (the Following feed is selected if you keep it), the "Trending" box, the feed directory, like/repost counts.
 
@@ -73,7 +75,7 @@ Settings → **Content filtering** (under General) applies to **every website** 
 - **Blocked accounts:** pick a site and add a channel, person, page or community — `@name`, `r/name`, or just paste its address. Its pages are blocked ("This account is blocked on YouTube"), and its posts and videos are hidden in feeds and search where Kairos can recognise them. A YouTube video or Instagram post from a blocked account is blocked too.
 - **YouTube: only these channels:** only the channels you list can be watched. Other channels' pages and videos are blocked, and their videos are hidden on the home page, in search and beside videos. Add a channel's `@name`, or paste its address. A video whose channel Kairos can't find is blocked too, so a channel added by its `/channel/…` address may need its `@name` instead.
 - **Blocked words:** posts and videos on managed sites that contain one of these words or phrases are hidden. Whole words only; capitals don't matter.
-- **Your own blocked sites:** any website; its subdomains too. The toolbar button's **Block this site** adds the site you're on. **Always allow** is for a site Block Explicit Content blocks by mistake.
+- **Your own blocked sites:** any website; its subdomains too. The toolbar button's **Block this site** adds the site you're on, and closes tabs already open on it. **Always allow** is for a site Block Explicit Content blocks by mistake.
 
 Turning any of this off or removing an entry needs the password, like every other setting; turning it on from the toolbar never does.
 
@@ -157,9 +159,12 @@ Turn on **Keep usage history** (General → Insights, or during the introduction
 - time this week, compared with the same days last week,
 - progress toward a **weekly goal**, if one is set,
 - the last 7 days by site (with a table view),
+- **Time in the browser**: all your browsing, on any website, this week and each of the last 7 days. It counts while a browser window is in use, and stops when you switch to another program, lock the computer or leave it for 5 minutes (unless a video or music is playing in the open tab),
 - how often time was borrowed and how often a block applied,
 - **Month** (switch at the top): a calendar of the month, one square per day — brighter is more time — with the month's total compared with the same days of the month before, and where the time went; ‹ › go back up to 180 days,
 - **When the time goes**: the average minutes per hour of each weekday over the last 4 weeks, laid out like the Blocked hours grid, with a button to open Blocked hours. Time by hour is recorded from 0.3 on.
+
+**Time on other websites** (General → Insights, off by default) also records minutes on websites Kairos doesn't manage: **Every website**, or **Only websites I choose**. They then appear in "Where the time went". Kairos keeps the website's name, like `example.org`, never the page, and never one opened in a private window. Turning it off offers to delete the websites recorded so far.
 
 Every chart has a table view, and its squares can be explored with the arrow keys.
 
@@ -167,7 +172,7 @@ A **weekly summary** notification arrives on Sunday evening (can be turned off).
 
 ## The toolbar popup
 
-Shows the current site (preset, time left today), the quick actions above (and **Block this site** on a site Kairos doesn't manage), and today's time per site — for sites with a time limit, and for every site when usage history is on. **Turn on** and **Block Explicit Content → Turn it on** work from the popup; turning anything *off* needs the settings password.
+Shows the current site (preset, time left today), the quick actions above (and **Block this site** on a site Kairos doesn't manage), and today's time per site — for sites with a time limit, and for every site when usage history is on, with your time in the browser below. **Turn on** and **Block Explicit Content → Turn it on** work from the popup; turning anything *off* needs the settings password.
 
 ## Privacy
 

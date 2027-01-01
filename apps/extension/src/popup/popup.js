@@ -20,6 +20,9 @@ async function main() {
 
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   const tabUrl = tab && tab.url && /^https?:/.test(tab.url) ? tab.url : null;
+  // On Kairos's own blocked page: the site it stands in for.
+  const blockedSite = tab && tab.url && tab.url.startsWith(browser.runtime.getURL('src/pages/blocked.html'))
+    ? new URL(tab.url).searchParams.get('site') : null;
 
   async function loadSettings() {
     const r = await browser.storage.local.get(U.STORAGE_KEYS.SETTINGS);
@@ -70,8 +73,14 @@ async function main() {
       message('Unblocking it later needs your password.');
       return;
     }
-    await tighten({ type: 'filterAdd', list: 'blockedDomains', value: host });
-    await browser.tabs.reload(tab.id).catch(() => {});
+    try {
+      await tighten({ type: 'filterAdd', list: 'blockedDomains', value: host });
+    } catch (e) {
+      message(e.message, true);
+      return;
+    }
+    // Resolves once the block is in force and the site's open tabs are closed off.
+    await browser.runtime.sendMessage({ type: 'syncFilter' }).catch(() => {});
     window.close();
   });
 
@@ -90,17 +99,18 @@ async function main() {
     const host = U.normalizeHost(tabUrl);
     if (!host) return;
     const origins = [`*://${host}/*`, `*://*.${host}/*`];
+    // Chrome closes this popup when it shows its question, so the background
+    // adds the site once access is given. It needs to know which one.
+    browser.storage.session.set({ [U.STORAGE_KEYS.PENDING_SITE]: { host, tabId: tab.id, at: Date.now() } });
     browser.permissions.request({ origins }).then(async (granted) => {
-      if (!granted) { message('Kairos needs access to this site to manage it.', true); return; }
+      if (!granted) {
+        await browser.storage.session.remove(U.STORAGE_KEYS.PENDING_SITE);
+        message('Kairos needs access to this site to manage it.', true);
+        return;
+      }
       try {
-        await U.withSettingsLock(async () => {
-          const settings = await loadSettings();
-          const name = host.split('.').slice(0, -1).join('.') || host;
-          const { settings: next } = U.addCustomSite(settings, name.charAt(0).toUpperCase() + name.slice(1), host);
-          await saveSettings(next);
-        });
-        await browser.runtime.sendMessage({ type: 'syncCustomSites' });
-        await browser.tabs.reload(tab.id);
+        const r = await browser.runtime.sendMessage({ type: 'addPendingSite' });
+        if (r && r.error) throw new Error(r.error);
         message(`Added ${host}. Set what to hide, a time limit or a full block in settings.`);
         render();
       } catch (e) {
@@ -124,11 +134,11 @@ async function main() {
   }
 
   async function renderCurrent(settings) {
-    const profile = tabUrl && U.findProfileForUrl(tabUrl, settings);
-    show('current', !!tabUrl);
+    const profile = blockedSite ? U.getProfile(blockedSite, settings) : tabUrl && U.findProfileForUrl(tabUrl, settings);
+    show('current', !!(tabUrl || profile));
     show('current-time', false);
     show('current-bar', false);
-    if (!tabUrl) return null;
+    if (!tabUrl && !profile) return null;
 
     if (!profile) {
       $('current-name').textContent = U.normalizeHost(tabUrl) || 'This site';
@@ -140,7 +150,7 @@ async function main() {
     }
     show('add-site-btn', false);
     show('block-domain-btn', false);
-    show('pick-btn');
+    show('pick-btn', !!tabUrl);
     $('current-name').textContent = profile.name;
     const res = await browser.runtime.sendMessage({ type: 'getStatus', siteId: profile.id }).catch(() => null);
     if (res) {
@@ -182,7 +192,10 @@ async function main() {
     const history = settings.analytics.enabled
       ? (await browser.storage.local.get(U.STORAGE_KEYS.HISTORY))[U.STORAGE_KEYS.HISTORY]
       : null;
-    const todayFromHistory = history ? U.historyDays(history, 1, Date.now())[0].sites : null;
+    const today = history ? U.historyDays(history, 1, Date.now())[0] : null;
+    const todayFromHistory = today && today.sites;
+    $('today-browser').textContent = today ? `${U.formatMinutes(today.browser)} in the browser today` : '';
+    show('today-browser', !!today && today.browser >= 60);
     const statuses = await Promise.all(U.getProfiles(settings).map(profile =>
       browser.runtime.sendMessage({ type: 'getStatus', siteId: profile.id }).catch(() => null).then(res => ({ profile, res }))));
 
@@ -227,7 +240,7 @@ async function main() {
     if (!rows.length) {
       const li = document.createElement('li');
       li.className = 'empty';
-      li.textContent = total < 60 ? 'Nothing yet today.' : 'No other sites today.';
+      li.textContent = total < 30 ? 'Nothing yet today.' : 'No other sites today.';
       list.append(li);
     }
     $('today-total').textContent = U.formatMinutes(total);

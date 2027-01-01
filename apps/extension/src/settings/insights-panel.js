@@ -29,6 +29,7 @@ export async function renderInsights() {
     },
     onExport: () => download(`kairos-history-${U.localDateKey(Date.now())}.json`, { kairosHistory: 1, ...r[STORAGE_KEYS.HISTORY] }),
     onOpenSchedule: () => selectTab('schedule'),
-    siteName: id => (U.getProfile(id, state.settings) || { name: id }).name,
+    // A website Kairos doesn't manage is recorded under its own address.
+    siteName: id => (id.includes('.') ? id : (U.getProfile(id, state.settings) || { name: 'A site you removed' }).name),
   });
 }

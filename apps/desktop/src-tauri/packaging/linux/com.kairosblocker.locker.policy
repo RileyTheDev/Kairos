@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  The administrator prompt for Kairos Locker (pkexec, see src/elevate.rs).
+  pkexec picks the action whose exec.path and exec.argv1 match the command.
+  auth_admin, never auth_admin_keep: the password is asked for every time, so
+  an undo can't ride on a password typed a few minutes earlier.
+-->
+<policyconfig>
+  <vendor>Kairos</vendor>
+  <vendor_url>https://kairosblocker.com/</vendor_url>
+  <icon_name>kairos-locker</icon_name>
+
+  <action id="com.kairosblocker.locker.apply">
+    <description>Lock Kairos into this computer's browsers</description>
+    <message>Enter an administrator's password to lock Kairos into this computer's browsers.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/kairos-locker</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apply</annotate>
+  </action>
+
+  <action id="com.kairosblocker.locker.remove">
+    <description>Undo Kairos's lock-in on this computer</description>
+    <message>Enter an administrator's password to undo Kairos's lock-in, so Kairos can be removed or turned off.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/kairos-locker</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+  </action>
+</policyconfig>

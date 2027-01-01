@@ -122,7 +122,7 @@
   function optInCard(ctx) {
     return el('div', { class: 'card insights-empty' }, [
       el('h2', { text: 'Insights are off' }),
-      el('p', { class: 'muted', text: 'With usage history on, this page shows time per site for the last 7 days and compares this week with last week.' }),
+      el('p', { class: 'muted', text: 'With usage history on, this page shows your time in the browser and on each managed site for the last 7 days and compares this week with last week.' }),
       el('p', { class: 'muted small', text: 'Stored only in this browser. Can be exported or deleted at any time.' }),
       el('button', { class: 'btn btn-primary', text: 'Turn on Insights', onclick: ctx.onEnable }),
     ]);
@@ -139,7 +139,7 @@
       const pct = Math.round(((week.total - week.lastWeekSameSpan) / week.lastWeekSameSpan) * 100);
       const down = pct <= 0;
       children.push(el('div', { class: 'delta ' + (down ? 'good' : 'bad') }, [
-        el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
+        pct === 0 ? null : el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
         el('span', { text: pct === 0 ? 'Same as this point last week' : `${Math.abs(pct)}% ${down ? 'less' : 'more'} than this point last week` }),
       ]));
     } else {
@@ -179,8 +179,32 @@
     ]);
   }
 
+  /** Time using the browser at all, managed sites included. */
+  function browserCard(week, days7, ctx) {
+    const was = week.browserLastWeekSameSpan;
+    const today = days7[days7.length - 1];
+    // Days from before this was recorded don't pull the average down.
+    const counted = days7.filter(d => d.browser > 0);
+    const avg = counted.reduce((a, d) => a + d.browser, 0) / (counted.length || 1);
+    const pct = was > 0 ? Math.round(((week.browserTotal - was) / was) * 100) : null;
+    const facts = [
+      `Today ${fmt(today.browser)}`,
+      `${fmt(avg)} a day on average`,
+      pct === null ? null : pct === 0 ? 'the same as this point last week' : `${Math.abs(pct)}% ${pct < 0 ? 'less' : 'more'} than this point last week`,
+    ].filter(Boolean);
+    return dailyChart(days7.map(d => ({ ...d, total: d.browser, sites: { ...d.sites, ...d.web } })), ctx, {
+      title: 'Time in the browser',
+      lead: [
+        el('div', { class: 'stat-value', text: `${fmt(week.browserTotal)} this week` }),
+        el('p', { class: 'muted small', text: facts.join(' · ') }),
+      ],
+      note: 'Every website, while a browser window is in use. It stops when you switch to another program, lock the computer or leave it for 5 minutes.',
+      empty: 'No time recorded yet. Counting starts now.',
+    });
+  }
+
   /** Stacked columns: last 7 days, top sites + Other. */
-  function dailyChart(days7, ctx) {
+  function dailyChart(days7, ctx, { title = 'The last 7 days', lead = [], note = 'Minutes on managed sites each day.', empty: none = 'No time recorded yet.' } = {}) {
     const totals = {};
     for (const d of days7) for (const [s, v] of Object.entries(d.sites)) totals[s] = (totals[s] || 0) + v;
     const ranked = Object.entries(totals).sort((a, b) => b[1] - a[1]).map(([s]) => s);
@@ -252,22 +276,24 @@
 
     const empty = days7.every(d => d.total === 0);
     return el('div', { class: 'card' }, [
-      el('h3', { text: 'The last 7 days' }),
-      el('p', { class: 'muted small', text: 'Minutes on managed sites each day.' }),
-      empty ? el('p', { class: 'muted', text: 'No time recorded yet.' }) : null,
+      el('h3', { text: title }),
+      ...(empty ? [] : lead),
+      el('p', { class: 'muted small', text: note }),
+      empty ? el('p', { class: 'muted', text: none }) : null,
       empty ? null : plot,
       empty ? null : el('details', { class: 'table-view' }, [el('summary', { text: 'Show as a table (minutes)' }), table]),
     ]);
   }
 
   function topSites(week, ctx, title = 'Where the time went this week') {
-    const list = week.topSites.filter(s => s.seconds >= 60).slice(0, 6);
+    // With other websites recorded, they're ranked together with the managed ones.
+    const list = (week.hasWeb ? week.allSites : week.topSites).filter(s => s.seconds >= 60).slice(0, week.hasWeb ? 12 : 6);
     if (!list.length) return null;
     const max = list[0].seconds;
     return el('div', { class: 'card' }, [
       el('h3', { text: title }),
       el('div', { class: 'hbars' }, list.map(s => el('div', { class: 'hbar' }, [
-        el('span', { class: 'hbar-name', text: ctx.siteName(s.siteId) }),
+        el('span', { class: 'hbar-name', text: ctx.siteName(s.siteId), title: ctx.siteName(s.siteId) }),
         el('span', { class: 'hbar-track' }, [el('span', { class: 'hbar-fill', style: `width:${(s.seconds / max) * 100}%` })]),
         el('span', { class: 'hbar-value', text: fmt(s.seconds) }),
       ]))),
@@ -301,12 +327,13 @@
       const pct = Math.round(((m.total - m.previousTotal) / m.previousTotal) * 100);
       const down = pct <= 0;
       children.push(el('div', { class: 'delta ' + (down ? 'good' : 'bad') }, [
-        el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
+        pct === 0 ? null : el('span', { 'aria-hidden': 'true', text: down ? '▼ ' : '▲ ' }),
         el('span', { text: pct === 0 ? `The same as ${span} of the month before` : `${Math.abs(pct)}% ${down ? 'less' : 'more'} than ${span} of the month before` }),
       ]));
     } else {
       children.push(el('div', { class: 'delta muted', text: 'Nothing to compare with from the month before.' }));
     }
+    if (m.browserTotal >= 60) children.push(el('p', { class: 'muted', text: `Of ${fmt(m.browserTotal)} in the browser.` }));
     return el('div', { class: 'card hero' }, children);
   }
 
@@ -335,14 +362,17 @@
       const d = c._day;
       const date = new Date(d.date).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
       const top = Object.entries(d.sites).sort((a, b) => b[1] - a[1]).filter(([, v]) => v >= 60).slice(0, 3);
-      return [date, d.total ? `${fmt(d.total)}${top.length ? ' — ' + top.map(([s, v]) => `${ctx.siteName(s)} ${fmt(v)}`).join(', ') : ''}` : 'Nothing recorded'];
+      const inAll = d.browser >= 60 ? `${fmt(d.browser)} in the browser` : '';
+      if (!d.total) return [date, inAll || 'Nothing recorded'];
+      return [date, `${fmt(d.total)}${top.length ? ' — ' + top.map(([s, v]) => `${ctx.siteName(s)} ${fmt(v)}`).join(', ') : ''}${inAll ? ` (of ${inAll})` : ''}`];
     });
 
     const table = el('table', { class: 'data-table' }, [
-      el('thead', {}, [el('tr', {}, [el('th', { text: 'Day' }), el('th', { text: 'Minutes' })])]),
+      el('thead', {}, [el('tr', {}, [el('th', { text: 'Day' }), el('th', { text: 'Managed sites' }), el('th', { text: 'In the browser' })])]),
       el('tbody', {}, m.days.filter(d => !d.future).map(d => el('tr', {}, [
         el('td', { text: new Date(d.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) }),
         el('td', { text: String(minutes(d.total)) }),
+        el('td', { text: d.browser ? String(minutes(d.browser)) : '–' }),
       ]))),
     ]);
 
@@ -447,7 +477,7 @@
       const week = U.weekSummary(ctx.history, ctx.now);
       const days7 = U.historyDays(ctx.history, 7, ctx.now);
       const today = days7[days7.length - 1];
-      nodes = [heroCard(week, ctx), statTiles(week, today, days7), dailyChart(days7, ctx), topSites(week, ctx), hourHeatmap(ctx), dataCard(ctx)];
+      nodes = [heroCard(week, ctx), statTiles(week, today, days7), dailyChart(days7, ctx), browserCard(week, days7, ctx), topSites(week, ctx), hourHeatmap(ctx), dataCard(ctx)];
     }
     for (const node of nodes) if (node) container.append(node);
   }

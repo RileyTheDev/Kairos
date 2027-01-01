@@ -5,7 +5,8 @@
  *  - settings migration (v0.1 → v0.2)
  *  - navigation rules: blocked hours, whole-site blocks, Shorts/Reels/Explore redirects & blocks, hard time locks
  *  - per-site time tracking, warnings, grace periods
- *  - opt-in local usage history and the weekly report notification
+ *  - opt-in local usage history (managed sites, time in the browser, and
+ *    websites by name if chosen) and the weekly report notification
  *  - content scripts for the user's custom sites
  *  - rules added from the element picker
  *  - content filtering: the explicit-content blocklist, the user's own
@@ -78,7 +79,8 @@ async function loadTime() {
 async function isSessionUnlocked() {
   const [settings, result] = await Promise.all([loadSettings(), sessionArea.get(STORAGE_KEYS.SESSION)]);
   const session = result[STORAGE_KEYS.SESSION];
-  if (!session || !session.unlocked) return false;
+  // Unlocked with another password (Kairos Locker's has replaced it) doesn't count.
+  if (!session || !session.unlocked || (session.passwordHash || null) !== (settings.passwordHash || null)) return false;
   return Date.now() - session.timestamp < (settings.sessionTimeout || 5) * 60 * 1000;
 }
 
@@ -89,12 +91,21 @@ browser.storage.onChanged.addListener((changes, area) => {
   if (!before || JSON.stringify(before.customSites) !== JSON.stringify(settingsCache.customSites)) {
     syncCustomSiteScripts();
   }
+  const { oldValue } = changes[STORAGE_KEYS.SETTINGS];
   syncFilterRules();
+  if (before && JSON.stringify(before.analytics) !== JSON.stringify(settingsCache.analytics)) { lookAgain(); lookOften().catch(() => {}); }
+  if (oldValue && filterKey(U.normalizeSettings(oldValue)) !== filterKey(settingsCache)) syncFilter();
   if (!before || !before.contentFilter.explicitUpdates) updateBlocklist();
 });
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEYS.BLOCKLIST]) syncFilterRules();
+  // Kairos Locker changed the password, or settings were erased: put it (back) in place.
+  const settings = area === 'local' && changes[STORAGE_KEYS.SETTINGS];
+  if (area === 'managed') checkIn().catch(() => {});
+  if (area === 'managed' || (settings && settings.newValue?.passwordHash !== settings.oldValue?.passwordHash)) {
+    ready.then(() => U.withSettingsLock(syncManaged)).catch(e => console.error('[Kairos] Managed password:', e));
+  }
 });
 
 // ── Migration ──────────────────────────────────────────────
@@ -118,11 +129,47 @@ async function migrateIfNeeded() {
   }
 }
 
-const ready = U.withSettingsLock(migrateIfNeeded).catch(e => console.error('[Kairos] Migration failed:', e));
+/** Puts the administrator's password and settings (Kairos Locker's) in place, if there are any. */
+async function syncManaged() {
+  const managed = await U.readManaged(browser, () => U.withSettingsLock(syncManaged).catch(e => console.error('[Kairos] Managed password:', e)));
+  if (!U.managedPassword(managed)) return;
+  const saved = (await browser.storage.local.get(STORAGE_KEYS.SETTINGS))[STORAGE_KEYS.SETTINGS];
+  const settings = U.normalizeSettings(saved);
+  const next = U.withManaged(settings, managed);
+  if (JSON.stringify(next) !== JSON.stringify(settings)) await saveSettings(next);
+  if (next.passwordHash !== settings.passwordHash) await sessionArea.remove(STORAGE_KEYS.SESSION);
+  // A reset without the password would only bring this password back.
+  await browser.storage.local.remove(STORAGE_KEYS.RESET);
+}
+
+const ready = U.withSettingsLock(async () => { await migrateIfNeeded(); await syncManaged(); })
+  .catch(e => console.error('[Kairos] Migration failed:', e));
+
+// ── Kairos Locker's guard ──────────────────────────────────
+// The guard closes a locked browser that runs without Kairos, so say it's
+// here: once each time the browser starts, on this computer only, and only
+// when Kairos Locker asked for it. A miss is tried again, then again each time
+// the background wakes.
+
+const GUARD_TOLD = 'kairosGuardTold';
+
+// The guard warns after 15 seconds without word, so the tries come quickly.
+async function checkIn(waits = [1000, 2000, 5000, 10000, 20000]) {
+  const managed = await U.readManaged(browser, () => checkIn().catch(() => {}));
+  if (!managed.guard || (await sessionArea.get(GUARD_TOLD))[GUARD_TOLD]) return;
+  if (await U.tellGuard(managed, fetch)) await sessionArea.set({ [GUARD_TOLD]: true });
+  else if (waits.length) setTimeout(() => checkIn(waits.slice(1)).catch(() => {}), waits[0]);
+}
+
+// Listening for this is what starts the background with the browser.
+browser.runtime.onStartup.addListener(() => {});
+checkIn().catch(() => {});
 
 browser.runtime.onInstalled.addListener(async (details) => {
   await ready;
-  if (details.reason === 'install') browser.runtime.openOptionsPage();
+  if (details.reason !== 'install') return;
+  // Set up already by Kairos Locker: nothing to ask.
+  if (!U.managedPassword(await U.readManaged(browser, undefined, 60 * 1000))) browser.runtime.openOptionsPage();
 });
 
 // ── Navigation enforcement ─────────────────────────────────
@@ -326,11 +373,37 @@ function wantedFilterRules(settings, update) {
   return { explicit: on && cf.explicit, rules };
 }
 
+/**
+ * Close off tabs already open on a website Kairos blocks: the browser's rules
+ * only stop new loads. getFrame reads a tab's address without access to the site.
+ */
+async function closeFilteredTabs() {
+  const settings = await loadSettings();
+  if (!U.filterActive(settings)) return;
+  await Promise.all((await browser.tabs.query({})).map(async (tab) => {
+    const frame = await browser.webNavigation.getFrame({ tabId: tab.id, frameId: 0 }).catch(() => null);
+    if (!frame || !/^https?:/.test(frame.url)) return;
+    const reason = await filterReason(settings, frame.url);
+    if (reason) openInTab(tab.id, blockedPageUrl(reason, '', null), true);
+  }));
+}
+
+/** What decides which websites are blocked: when it changes, open tabs are checked too. */
+const filterKey = s => JSON.stringify([U.filterActive(s), s.contentFilter.explicit, s.contentFilter.blockedDomains, s.contentFilter.allowedDomains]);
+
 let filterSync = Promise.resolve();
 let appliedFilter = null;
 function syncFilterRules() {
   filterSync = filterSync.then(applyFilterRules, applyFilterRules);
   return filterSync;
+}
+
+/** Put the rules in force, then close off tabs already on a blocked website. */
+async function syncFilter() {
+  settingsCache = null; // the popup's change may not have been announced here yet
+  await syncFilterRules();
+  await closeFilteredTabs().catch(() => {});
+  return { ok: true };
 }
 
 async function applyFilterRules() {
@@ -610,8 +683,8 @@ function notify(id, title, message) {
 const updateCredited = mutator => updateKey(STORAGE_KEYS.CREDITED, () => ({}), mutator, sessionArea);
 
 /** Seconds to credit to each id for one report, wall-clock capped. */
-function creditSeconds(ids, seconds, now) {
-  seconds = Math.max(0, Math.min(Number(seconds) || 0, 60));
+function creditSeconds(ids, seconds, now, most = 60) {
+  seconds = Math.max(0, Math.min(Number(seconds) || 0, most));
   if (!seconds || !ids.length) return Promise.resolve(ids.map(() => 0));
   return updateCredited((last) => ids.map((id) => {
     const credit = last[id] === undefined ? seconds : Math.min(seconds, Math.max(0, (now - last[id]) / 1000));
@@ -625,6 +698,13 @@ async function handleHeartbeat(siteId, reported, tab) {
   const settings = await loadSettings();
   const config = U.getEffectiveConfig(settings, siteId);
   if (!config || !config.active) return { state: 'ok', tracking: false };
+  // Blocked hours that began while the page was open: normally the
+  // once-a-minute alarm sees to it, but Chrome's alarms can stall after the
+  // computer's clock has been moved.
+  if (tab && U.scheduleBlocksSite(settings, siteId, Date.now())) {
+    enforce(tab.id, tab.url, true);
+    return { state: 'ok', limited: false, tracking: false };
+  }
 
   const now = Date.now();
   if (reported > 0) await updateVisits(visits => {
@@ -634,7 +714,11 @@ async function handleHeartbeat(siteId, reported, tab) {
   // The budget counts wall-clock time: two of its sites open at once count once.
   const [seconds, budgetSeconds = 0] = await creditSeconds(inBudget ? [siteId, U.BUDGET_ID] : [siteId], reported, now);
   if (settings.analytics.enabled && seconds > 0) {
-    updateHistory(h => { U.recordHistory(h, siteId, seconds, now); });
+    const [browserSeconds] = await creditSeconds([BROWSER_ID], reported, now);
+    updateHistory(h => {
+      U.recordHistory(h, siteId, seconds, now);
+      U.recordBrowserTime(h, browserSeconds, now);
+    });
   }
   if (!config.timeLimit.enabled && !inBudget) return { state: 'ok', limited: false, tracking: false };
   const budget = U.budgetConfig(settings);
@@ -668,6 +752,98 @@ async function handleHeartbeat(siteId, reported, tab) {
   }
 
   return { ...limit, tracking: true };
+}
+
+// ── Time in the browser (part of usage history) ────────────
+// No page has to report it: the background looks whenever something changes
+// (another window or tab, the person leaving or coming back) and once a
+// minute, and counts the time since the last look if the browser was being
+// used then. That's when one of its windows has focus and the computer isn't
+// idle or locked; a video counts as use. Managed sites count a little more
+// (music in a background tab), so their reports add to it as well, and
+// creditSeconds keeps the same minute from counting twice.
+
+const BROWSER_ID = '@browser';
+const IDLE_SECONDS = 5 * 60;
+// Looks come a minute apart. A longer gap means the computer slept.
+const MOST_BETWEEN_LOOKS = 90;
+
+/** Is the browser being used right now, and on which website, if that's recorded? */
+async function lookAtBrowser(settings) {
+  const off = { on: false, host: null, win: null };
+  const win = await browser.windows.getLastFocused().catch(() => null);
+  if (!win || !win.focused) return off;
+  const [tab] = await browser.tabs.query({ active: true, windowId: win.id });
+  const idle = browser.idle ? await browser.idle.queryState(IDLE_SECONDS) : 'active';
+  if (idle === 'locked' || (idle === 'idle' && !(tab && tab.audible))) return off;
+  if (!tab || tab.incognito || settings.analytics.websites === 'off') return { on: true, host: null, win: win.id };
+  // getFrame reads a tab's address without access to the site.
+  const frame = await browser.webNavigation.getFrame({ tabId: tab.id, frameId: 0 }).catch(() => null);
+  return { on: true, host: U.websiteToRecord(settings, frame && frame.url), win: win.id };
+}
+
+/**
+ * `focused`: the window the browser just said has focus (-1: none of them; a
+ * query right then can still say otherwise). `idle`: the person's state just
+ * changed. Neither: the once-a-minute look, or another tab or page.
+ */
+async function countBrowserTime({ focused, idle } = {}) {
+  if (!browser.windows) return; // Firefox for Android
+  await ready;
+  const settings = await loadSettings();
+  await updateKey(STORAGE_KEYS.BROWSER, () => ({}), async (last) => {
+    const now = Date.now();
+    const next = settings.analytics.enabled && focused !== -1 ? await lookAtBrowser(settings) : { on: false, host: null, win: null };
+    let seconds = last.on ? Math.max(0, Math.min((now - last.at) / 1000, MOST_BETWEEN_LOOKS)) : 0;
+    // Chrome doesn't always say when its windows lose focus. Found out only
+    // now, by looking or because the same window has it again, it happened at
+    // some time since the last look: count half, which is right on average.
+    const unsaid = next.on ? focused !== undefined && focused === last.win : focused !== -1 && !idle;
+    if (unsaid) seconds /= 2;
+    if (settings.analytics.enabled && seconds > 0) {
+      const [credit] = await creditSeconds([BROWSER_ID], seconds, now, MOST_BETWEEN_LOOKS);
+      const host = settings.analytics.websites === 'off' ? null : last.host;
+      if (credit > 0 || host) await updateHistory((h) => { U.recordBrowserTime(h, credit, now, host, seconds); });
+    }
+    Object.assign(last, next, { at: now });
+  }, sessionArea);
+}
+const SETTLED = 500;
+// Chrome doesn't always say when it loses focus (on Linux never), so there look
+// twice as often: its shortest alarm.
+const LOOK = 'kairos-look';
+async function lookOften() {
+  if (!CAN_LOAD_REPLACE && (await loadSettings()).analytics.enabled) await ensureAlarm(LOOK, 0.5);
+  else await browser.alarms.clear(LOOK);
+}
+const lookAgain = why => countBrowserTime(why).catch(e => console.warn('[Kairos] Time in the browser:', e));
+
+if (browser.windows) {
+  browser.windows.onFocusChanged.addListener(async (id) => {
+    await lookAgain({ focused: id });
+    // Coming back to it, Chrome on Windows can say "no window" last.
+    if (id === -1) setTimeout(lookAgain, SETTLED);
+  });
+  if (browser.idle) {
+    browser.idle.setDetectionInterval(IDLE_SECONDS);
+    browser.idle.onStateChanged.addListener(() => lookAgain({ idle: true }));
+  }
+  // Which tab is open matters only while websites are recorded.
+  const lookAtTab = async () => {
+    if ((await loadSettings()).analytics.websites !== 'off') await lookAgain();
+  };
+  browser.tabs.onActivated.addListener(lookAtTab);
+  browser.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0) lookAtTab(); });
+  browser.alarms.onAlarm.addListener((alarm) => { if (alarm.name === 'kairos-schedule' || alarm.name === LOOK) return lookAgain(); });
+  ready.then(lookOften).catch(() => {});
+  lookAgain();
+}
+
+/** Forget the websites recorded so far; the totals stay. */
+async function forgetWebsites() {
+  if (!(await isSessionUnlocked())) return { ok: false, error: 'locked' };
+  await updateHistory((h) => { U.forgetWebsites(h); });
+  return { ok: true };
 }
 
 /** The config that a limit id refers to: a site's, or the budget's. */
@@ -723,6 +899,8 @@ async function dismissSoft(siteId) {
 async function resetTime(siteId) {
   if (!(await isSessionUnlocked())) return { ok: false, error: 'locked' };
   if (U.committed(await loadSettings(), Date.now())) return { ok: false, error: 'committed' };
+  // More time today is less strict than the administrator's locked copy.
+  if (U.settingsLocked(await U.readManaged(browser))) return { ok: false, error: 'managed' };
   await updateTime((time) => { delete time.sites[siteId]; });
   return { ok: true };
 }
@@ -782,6 +960,41 @@ const CUSTOM_SCRIPT_FILES = [
   '/src/content/tracker.js',
 ];
 
+/**
+ * Finish the toolbar's "Manage this site" once the browser has granted access
+ * to it. Called by the popup, and by the grant itself: Chrome closes the popup
+ * when it asks. Whichever comes first does it; the other finds nothing pending.
+ */
+const PENDING_SITE_MS = 5 * 60 * 1000;
+let addingSite = Promise.resolve();
+function addPendingSite() {
+  addingSite = addingSite.then(finishPendingSite, finishPendingSite);
+  return addingSite;
+}
+
+async function finishPendingSite() {
+  await ready;
+  const key = STORAGE_KEYS.PENDING_SITE;
+  const pending = (await sessionArea.get(key))[key];
+  if (!pending || !(Date.now() - pending.at < PENDING_SITE_MS)) return { ok: true };
+  if (!await browser.permissions.contains({ origins: [`*://${pending.host}/*`] })) return { ok: false };
+  await sessionArea.remove(key);
+  try {
+    const name = pending.host.split('.').slice(0, -1).join('.') || pending.host;
+    await U.withSettingsLock(async () => {
+      settingsCache = null;
+      const settings = await loadSettings();
+      if (!settings.onboardingComplete) return;
+      await saveSettings(U.addCustomSite(settings, name.charAt(0).toUpperCase() + name.slice(1), pending.host).settings);
+    });
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  await syncCustomSiteScripts();
+  await browser.tabs.reload(pending.tabId).catch(() => {});
+  return { ok: true };
+}
+
 let registration = Promise.resolve();
 function syncCustomSiteScripts() {
   registration = registration.then(registerCustomSites, registerCustomSites);
@@ -819,6 +1032,7 @@ async function registerCustomSites() {
 ready.then(syncCustomSiteScripts);
 if (browser.permissions && browser.permissions.onAdded) {
   browser.permissions.onAdded.addListener(syncCustomSiteScripts);
+  browser.permissions.onAdded.addListener(addPendingSite);
   browser.permissions.onRemoved.addListener(syncCustomSiteScripts);
 }
 
@@ -837,7 +1051,8 @@ async function ensureAlarm(name, periodInMinutes) {
 ensureAlarm('kairos-hourly', 60);
 browser.alarms.clear('kairos-weekly').catch(() => {});
 // Blocked hours: once a minute, close off tabs that were already open when
-// the blocked time began (navigation checks only see new page loads).
+// the blocked time began (navigation checks only see new page loads). Time in
+// the browser is counted then too.
 ensureAlarm('kairos-schedule', 1);
 
 browser.alarms.onAlarm.addListener(async (alarm) => {
@@ -862,7 +1077,7 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
   if (now.getDay() !== 0 || now.getHours() < 18) return;
   const weekKey = U.localDateKey(U.weekStart(now.getTime()));
 
-  // Sunday is the first day of a calendar week, so report the 7 days ending today.
+  // Weeks end on Sunday: the 7 days ending today are the whole week.
   const summary = await updateHistory((h) => {
     if (h.lastWeeklyReport === weekKey) return null;
     h.lastWeeklyReport = weekKey;
@@ -877,7 +1092,8 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
     change = pct === 0 ? ' — the same as the week before.'
       : pct < 0 ? ` — ${Math.abs(pct)}% less than the week before.` : ` — ${pct}% more than the week before.`;
   }
-  notify(NOTIFY.WEEKLY, 'Weekly summary', `${total} on managed sites in the last 7 days${change || '.'}`);
+  const inAll = summary.browserTotal >= 60 ? ` ${U.formatMinutes(summary.browserTotal)} in the browser altogether.` : '';
+  notify(NOTIFY.WEEKLY, 'Weekly summary', `${total} on managed sites in the last 7 days${change || '.'}${inAll}`);
 });
 
 // A reset started from the lock screen: say when its 24-hour wait is over
@@ -919,12 +1135,18 @@ browser.runtime.onMessage.addListener((message, sender) => {
       return sender.tab ? enforce(sender.tab.id, sender.tab.url, true) : Promise.resolve(null);
     case 'syncCustomSites':
       return syncCustomSiteScripts();
+    case 'addPendingSite':
+      return addPendingSite();
+    case 'syncFilter':
+      return syncFilter();
     case 'getStatus':
       return getStatus(message.siteId);
     case 'useGrace':
       return useGrace(message.siteId);
     case 'dismissSoft':
       return dismissSoft(message.siteId);
+    case 'forgetWebsites':
+      return forgetWebsites();
     case 'resetTime':
       return resetTime(message.siteId);
     case 'grantPass':

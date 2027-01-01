@@ -77,7 +77,9 @@
         else s.siteEnabled[site] = false;
         break;
       case 'preset':
-        s.websitePresets[site] = change.presetId;
+        // Default is what a site has when nothing is chosen.
+        if (change.presetId === (s.defaultPreset || 'default')) delete s.websitePresets[site];
+        else s.websitePresets[site] = change.presetId;
         delete s.siteOverrides[site];
         break;
       case 'discardOverrides':
@@ -90,7 +92,17 @@
       case 'savePreset':
         s.customPresets[change.id] = U.sanitizePreset(change.preset);
         s.websitePresets[site] = change.id;
-        delete s.siteOverrides[site];
+        {
+          // A preset doesn't hold a limit that's being lowered each week, so
+          // the site keeps that part as its own change instead of losing it.
+          const tl = s.siteOverrides[site]?.timeLimit;
+          delete s.siteOverrides[site];
+          if (tl && tl.stepMinutes > 0) {
+            const keep = {};
+            for (const k of ['dailyMinutes', 'stepMinutes', 'goalMinutes', 'stepFrom']) if (tl[k] !== undefined) keep[k] = tl[k];
+            s.siteOverrides[site] = { timeLimit: keep };
+          }
+        }
         break;
       case 'addPreset':
         s.customPresets[change.id] = U.sanitizePreset(change.preset);
@@ -166,6 +178,12 @@
           : change.list === 'words' ? U.normalizeFilterWord(change.value)
             : U.normalizeHost(change.value);
         if (!value) throw new Error(perSite ? 'That doesn’t look like an account name.' : change.list === 'words' ? 'Type a word or phrase.' : 'That doesn’t look like a website address.');
+        if (change.type === 'filterAdd' && change.list === 'blockedDomains') {
+          // Always allow wins over this list: blocking a site takes it off that one.
+          cf.allowedDomains = cf.allowedDomains.filter(d => d !== value);
+          const above = cf.allowedDomains.find(d => value.endsWith('.' + d));
+          if (above) throw new Error(`${above} is under Always allow, which wins. Remove it there first.`);
+        }
         const list = perSite ? (cf[change.list][site] || []) : cf[change.list];
         const next = list.filter(v => v !== value);
         if (change.type === 'filterAdd') {
@@ -197,17 +215,8 @@
         next = U.setOverride(next, site, 'timeLimit', 'goalMinutes', step ? goal : U.DEFAULT_TIME_LIMIT.goalMinutes);
         return U.setOverride(next, site, 'timeLimit', 'stepFrom', step ? U.localDateKey(now) : null);
       }
-      case 'import': {
-        const imported = U.normalizeSettings(change.settings);
-        imported.customPresets = Object.fromEntries(
-          Object.entries(imported.customPresets || {}).map(([id, p]) => [id, U.sanitizePreset(p)]));
-        imported.passwordHash = s.passwordHash;
-        imported.recoveryHash = s.recoveryHash; // never from a file
-        imported.commitUntil = s.commitUntil; // a file can't start, end or change a commitment
-        imported.onboardingComplete = true;
-        imported.tourComplete = true;
-        return imported;
-      }
+      case 'import':
+        return U.importSettings(s, change.settings);
       case 'reset':
         return U.normalizeSettings({});
       case 'resetTime':
@@ -232,12 +241,59 @@
     }
     if (change.type === 'reset') {
       const K = U.STORAGE_KEYS;
-      await api.storage.local.remove([K.TIME, K.HISTORY, K.BLOCKLIST, K.RESET, K.FAILS]);
+      // Under a locked copy of the settings, today's time can't be given back (see resetTime).
+      const time = U.settingsLocked(await readManaged(api)) ? [] : [K.TIME];
+      await api.storage.local.remove([...time, K.HISTORY, K.BLOCKLIST, K.RESET, K.FAILS]);
       await api.storage.session.remove([K.SESSION, K.INTENTS, K.VISITS, K.PAUSES, K.CREDITED]);
     }
     // 'resetTime' changes the time store, which only the background writes:
     // the settings page asks it to, the background applies it.
   }
 
-  Object.assign(U, { withSettingsLock, applyChange, changeEffects });
+  /**
+   * Tells Kairos Locker's guard, on this computer only, that Kairos is running
+   * in this browser. Only when managed storage names the guard's port. Resolves
+   * to whether the guard answered.
+   */
+  async function tellGuard(managed, send = globalThis.fetch) {
+    const port = managed?.guard;
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return false;
+    try {
+      return (await send(`http://127.0.0.1:${port}/kairos`, { method: 'POST', credentials: 'omit', cache: 'no-store' })).ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // Brave answers this only some 27 seconds after it starts, policy or not.
+  const MANAGED_WAIT = 300;
+
+  /**
+   * What Kairos Locker left in managed storage; {} when there's nothing there.
+   * If the browser is slow to say, it's what it said last time, and `late` gets
+   * the real answer once it comes.
+   */
+  async function readManaged(api = globalThis.browser, late = () => {}, wait = MANAGED_WAIT) {
+    const { MANAGED } = U.STORAGE_KEYS;
+    const kept = async () => (await api.storage.local.get(MANAGED))[MANAGED] || {};
+    const read = (async () => {
+      let managed;
+      try {
+        managed = (await api.storage.managed.get(['passwordHash', 'guard', 'settings', 'settingsLocked'])) || {};
+      } catch {
+        managed = {}; // Firefox rejects when no policy names this extension
+      }
+      if (JSON.stringify(managed) !== JSON.stringify(await kept())) await api.storage.local.set({ [MANAGED]: managed });
+      return managed;
+    })();
+    let timer;
+    const slow = new Promise((resolve) => { timer = setTimeout(resolve, wait); });
+    const managed = await Promise.race([read, slow]);
+    clearTimeout(timer);
+    if (managed) return managed;
+    read.then(late).catch(() => {});
+    return kept();
+  }
+
+  Object.assign(U, { withSettingsLock, applyChange, changeEffects, readManaged, tellGuard });
 })(globalThis.Kairos);

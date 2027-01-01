@@ -26,6 +26,8 @@
     BLOCKLIST: 'kairos_blocklist',
     // A reset started from the lock screen without the password: { startedAt, notified }.
     RESET: 'kairos_reset',
+    // Kairos Locker's values, as last read: see readManaged.
+    MANAGED: 'kairos_managed',
     // Session storage, emptied when the browser restarts and when Kairos is
     // updated (so the old mm_* names of the next three need no migration):
     // siteId -> { text, visitAt }, what the current visit is for.
@@ -34,8 +36,12 @@
     VISITS: 'kairos_visits',
     // tabId -> { siteId, url, issuedAt, seconds }, pause pages shown.
     PAUSES: 'kairos_pauses',
+    // { host, tabId, at }, the site "Manage this site" is asking access for.
+    PENDING_SITE: 'kairos_pending_site',
     // siteId or the budget -> when it was last credited time (counted once across tabs).
     CREDITED: 'kairos_credited',
+    // { at, on, host, win }: the last look at whether the browser is being used (time in the browser).
+    BROWSER: 'kairos_browser',
     // Wrong passwords or recovery codes in a row: { count, until }.
     FAILS: 'kairos_fails',
   };
@@ -63,6 +69,96 @@
     const wait = Math.max(RESET_WAIT_MS, ((settings && settings.unlockDelayMinutes) || 0) * 60000);
     const readyAt = Math.min(request.startedAt, now) + wait;
     return { state: now >= readyAt ? 'ready' : 'waiting', readyAt };
+  }
+
+  // ── A password set by this computer's administrator ───────
+  // Kairos Locker writes it to managed storage, which only an administrator
+  // can change. While it's there it is the password, so erasing Kairos's own
+  // storage, or starting a new browser profile, doesn't bring back the setup page.
+
+  const MANAGED_HASH = /^pbkdf2\$\d{6,7}\$[a-f0-9]{32}\$[a-f0-9]{64}$/;
+
+  /** The administrator's password hash, or null when there's none (or it's malformed). */
+  function managedPassword(managed) {
+    const hash = managed && managed.passwordHash;
+    return typeof hash === 'string' && MANAGED_HASH.test(hash) ? hash : null;
+  }
+
+  /**
+   * The administrator's copy of the settings (a settings export, as text, that
+   * Kairos Locker keeps beside the password), or null. Protection is always on
+   * in it.
+   */
+  function managedSettings(managed) {
+    if (!managedPassword(managed) || typeof managed.settings !== 'string' || !managed.settings) return null;
+    try {
+      return { ...importSettings(normalizeSettings({}), readSettingsBackup(JSON.parse(managed.settings))), enabled: true };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether settings may not go below the administrator's copy, even with the password. */
+  const settingsLocked = managed => !!(managed && managed.settingsLocked) && !!managedSettings(managed);
+
+  /** What `settings` allows that a locked administrator's copy doesn't (see loosenings). */
+  function belowManaged(settings, managed, now = Date.now()) {
+    return settingsLocked(managed) ? loosenings(managedSettings(managed), settings, now) : [];
+  }
+
+  /** A short mark for a text, to notice that it changed (not for secrets). */
+  function textMark(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    return `${text.length}-${h.toString(16)}`;
+  }
+
+  /** `imported` in place of `current`, which keeps its password and anything a file can't change. */
+  function importSettings(current, imported) {
+    const next = normalizeSettings(imported);
+    next.customPresets = Object.fromEntries(
+      Object.entries(next.customPresets || {}).map(([id, p]) => [id, sanitizePreset(p)]));
+    next.passwordHash = current.passwordHash;
+    next.recoveryHash = current.recoveryHash; // never from a file
+    next.commitUntil = current.commitUntil; // a file can't start, end or change a commitment
+    next.managedCopy = current.managedCopy;
+    next.onboardingComplete = true;
+    next.tourComplete = true;
+    return next;
+  }
+
+  /**
+   * Settings with the administrator's password in place. A Kairos that isn't
+   * set up yet starts set up and on. A recovery code would be a second way in
+   * that the administrator didn't give, so it goes.
+   *
+   * The administrator's copy of the settings, when there is one, is used once:
+   * in a Kairos that has never used it (new, or erased) and when it changes.
+   * After that Kairos's own settings count. Where they allow something a locked
+   * copy doesn't (Kairos's files were replaced, an update added a switch, a
+   * gradual limit went down), only those parts are tightened.
+   *
+   * A password that isn't the administrator's yet was made before Locker's
+   * arrived, so having protection off with it doesn't count either.
+   */
+  function withManaged(settings, managed) {
+    const hash = managedPassword(managed);
+    if (!hash) return settings;
+    const taken = !settings.onboardingComplete || settings.passwordHash !== hash;
+    const copy = managedSettings(managed);
+    const mark = copy ? textMark(managed.settings) : null;
+    if (copy && settings.managedCopy === mark && belowManaged(settings, managed).length) settings = tightenTo(copy, settings);
+    if (copy && (settings.managedCopy !== mark || belowManaged(settings, managed).length)) {
+      settings = { ...importSettings(settings, copy), enabled: true };
+    }
+    return {
+      ...settings,
+      managedCopy: mark,
+      passwordHash: hash,
+      recoveryHash: null,
+      onboardingComplete: true,
+      enabled: taken ? true : settings.enabled,
+    };
   }
 
   // One built-in preset; everything else is the user's own.
@@ -130,6 +226,8 @@
     unlockDelayWarned: false, // the first-time explanation was confirmed
     // Opt-in commitment: until this time (ms), nothing can be loosened, even with the password.
     commitUntil: null,
+    // Which copy of the settings from this computer's administrator was used last (see withManaged).
+    managedCopy: null,
     onboardingComplete: false,
     tourComplete: false,
     // Preset applied to any site without its own selection.
@@ -170,6 +268,9 @@
       enabled: false, // opt-in only (spec §7.2)
       weeklyReport: true,
       weeklyGoalMinutes: 0, // 0 = no goal
+      // Time on websites Kairos doesn't manage, by name: 'off', 'all' or 'listed' (opt-in).
+      websites: 'off',
+      websiteList: [], // the only ones recorded with 'listed'
     },
     showMigrationNotice: false,
     // Content filtering (Settings → Content filtering). Applies whenever
@@ -442,6 +543,9 @@
     if (accountForUrl(settings, profile, url)) return 'account';
     const allowed = profile && profile.accounts && profile.accounts.allowOnly ? allowOnlyList(settings, profile.id) : null;
     if (!allowed) return null;
+    // Pages whose address doesn't say whose they are (a video, a channel's id): the content script finds out.
+    const path = new URL(url, 'https://' + profile.hosts[0]).pathname;
+    if ((profile.accounts.allowOnly.ownerPages || []).some(p => new RegExp(p, 'i').test(path))) return null;
     const name = accountNameFromUrl(profile, url);
     return name && !allowed.includes(name) ? 'allowonly' : null;
   }
@@ -789,9 +893,11 @@
   function normalizeWords(list) {
     const out = [];
     const seen = new Set();
+    const texts = new Set();
     for (const w of Array.isArray(list) ? list : []) {
       const text = isPlainObject(w) && typeof w.text === 'string' ? w.text.trim().slice(0, MAX_WORD_TEXT) : '';
-      if (!text) continue;
+      if (!text || texts.has(text)) continue; // the same text once
+      texts.add(text);
       let id = typeof w.id === 'string' && w.id ? w.id : 'w' + hashString(text);
       while (seen.has(id)) id += 'x';
       seen.add(id);
@@ -930,7 +1036,7 @@
       custom: true,
       features: {},
       categories: [],
-      presetSpec: {},
+      presetSpec: { description: 'Nothing is hidden or limited until you say so below.' },
     });
   }
 
@@ -1017,6 +1123,98 @@
     return out;
   }
 
+  /**
+   * `settings`, made as strict as `copy` wherever loosenings(copy, settings)
+   * finds them looser; everything else in them stays. The two go together: a
+   * new kind of loosening needs its tightening here.
+   */
+  function tightenTo(copy, settings, now = Date.now()) {
+    let s = clone(settings);
+    s.enabled = s.enabled || copy.enabled;
+    s.unlockDelayMinutes = Math.max(s.unlockDelayMinutes || 0, copy.unlockDelayMinutes || 0);
+
+    const cf = s.contentFilter, from = copy.contentFilter;
+    // The copy's come first: a list that's full drops its last entries.
+    const union = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+    cf.explicit = cf.explicit || from.explicit;
+    for (const [k, on] of Object.entries(from.safeSearch)) if (on) cf.safeSearch[k] = true;
+    cf.words = union(from.words, cf.words);
+    cf.blockedDomains = union(from.blockedDomains, cf.blockedDomains);
+    cf.allowedDomains = cf.allowedDomains.filter(d => from.allowedDomains.includes(d));
+    for (const [id, names] of Object.entries(from.accounts)) cf.accounts[id] = union(names, cf.accounts[id]);
+    for (const [id, names] of Object.entries(from.allowOnly)) {
+      cf.allowOnly[id] = cf.allowOnly[id] ? cf.allowOnly[id].filter(n => names.includes(n)) : names.slice();
+    }
+
+    for (const site of copy.customSites) {
+      if (s.customSites.some(x => x.id === site.id)) continue;
+      // Added again under another id: the copy's settings are for this one.
+      s.customSites = s.customSites.map(x => ({ ...x, hosts: x.hosts.filter(h => !site.hosts.includes(h)) })).filter(x => x.hosts.length);
+      s.customSites.push(clone(site));
+    }
+
+    if (copy.budget.enabled) {
+      const own = s.budget.enabled ? s.budget.dailyMinutes : Infinity;
+      s.budget.enabled = true;
+      s.budget.dailyMinutes = Math.min(own, copy.budget.dailyMinutes);
+      if (copy.budget.lockBehavior === 'hard') s.budget.lockBehavior = 'hard';
+    }
+
+    let hours = false;
+    for (const { id } of getProfiles(copy)) {
+      const b = getEffectiveConfig(copy, id, now);
+      if (!b.active) continue;
+      delete s.siteEnabled[id];
+      const set = (group, key, value) => { s = setOverride(s, id, group, key, value); };
+      for (const rule of copy.customRules[id] || []) {
+        if (rule.enabled === false) continue;
+        const list = s.customRules[id] = s.customRules[id] || [];
+        const own = list.find(r => r.id === rule.id);
+        if (own) own.enabled = true;
+        else list.push(clone(rule));
+      }
+      const a = getEffectiveConfig(s, id, now);
+      if (!a) continue;
+      for (const [key, on] of Object.entries(b.toggles)) if (on && !a.toggles[key] && !key.startsWith('rule:')) set('toggles', key, true);
+
+      const bt = b.timeLimit, at = a.timeLimit, bi = b.interventions, ai = a.interventions;
+      if (bt.enabled) {
+        if (!at.enabled || at.dailyMinutes > bt.dailyMinutes) {
+          set('timeLimit', 'enabled', true);
+          set('timeLimit', 'dailyMinutes', bt.startMinutes || bt.dailyMinutes);
+          for (const k of ['stepMinutes', 'goalMinutes', 'stepFrom']) set('timeLimit', k, bt[k]);
+        } else if (bt.stepMinutes > 0 && (at.stepMinutes < bt.stepMinutes || at.goalMinutes > bt.goalMinutes)) {
+          set('timeLimit', 'stepMinutes', Math.max(at.stepMinutes, bt.stepMinutes));
+          set('timeLimit', 'goalMinutes', Math.min(at.goalMinutes, bt.goalMinutes));
+          if (!at.stepFrom) set('timeLimit', 'stepFrom', localDateKey(now));
+        }
+        if (bt.lockBehavior === 'hard') set('timeLimit', 'lockBehavior', 'hard');
+        set('timeLimit', 'resetMode', bt.resetMode);
+        if (!bi.enableGrace) set('interventions', 'enableGrace', false);
+        set('timeLimit', 'gracePeriodMinutes', Math.min(at.gracePeriodMinutes, bt.gracePeriodMinutes));
+        set('interventions', 'maxGracePerWeek', Math.min(ai.maxGracePerWeek, bi.maxGracePerWeek));
+        set('interventions', 'graceCostMultiplier', Math.max(ai.graceCostMultiplier, bi.graceCostMultiplier));
+      }
+      if (bi.maxVisitsPerDay) set('interventions', 'maxVisitsPerDay', Math.min(ai.maxVisitsPerDay || Infinity, bi.maxVisitsPerDay));
+      set('interventions', 'entryPauseSeconds', Math.max(ai.entryPauseSeconds || 0, bi.entryPauseSeconds || 0));
+      if (bi.askIntent) set('interventions', 'askIntent', true);
+
+      if (budgetCovers(copy, id) && !budgetCovers(s, id)) {
+        const scope = s.budget.scope;
+        scope.sites = scope.mode === 'only' ? union(scope.sites, [id]) : scope.sites.filter(x => x !== id);
+      }
+      const need = siteSlots(copy, id), have = siteSlots(s, id);
+      if (need && need.some((row, d) => [...row].some((c, i) => c === '1' && (!have || have[d][i] !== '1')))) hours = true;
+    }
+    if (hours) {
+      const theirs = copy.schedules.filter(x => x.enabled && scheduleHours(x));
+      const same = x => theirs.some(t => t.id === x.id && t.name === x.name && JSON.stringify(t.scope) === JSON.stringify(x.scope)
+        && x.slots.every((row, d) => [...row].every((c, i) => c !== '1' || t.slots[d][i] === '1')));
+      s.schedules = [...clone(theirs), ...s.schedules.filter(x => scheduleHours(x) && !same(x))];
+    }
+    return normalizeSettings(s);
+  }
+
   /** Built-in profiles, plus the user's custom sites when settings are given. */
   function getProfiles(settings) {
     const list = PROFILES.slice();
@@ -1089,6 +1287,8 @@
     delete merged.schedule;
     merged.customRules = normalizeRules(merged.customRules);
     merged.contentFilter = normalizeContentFilter(merged.contentFilter);
+    if (!['off', 'all', 'listed'].includes(merged.analytics.websites)) merged.analytics.websites = 'off';
+    merged.analytics.websiteList = uniqueList(merged.analytics.websiteList, normalizeHost);
     if (!UNLOCK_DELAYS.includes(merged.unlockDelayMinutes)) merged.unlockDelayMinutes = 0;
     // Minutes of inactivity before settings lock. A missing or zero value
     // (a hand-edited file) would lock settings the moment they open.
@@ -1096,6 +1296,7 @@
     merged.sessionTimeout = timeout >= 1 && timeout <= 1440 ? timeout : 5;
     merged.unlockDelayWarned = merged.unlockDelayWarned === true;
     if (typeof merged.recoveryHash !== 'string') merged.recoveryHash = null;
+    if (typeof merged.managedCopy !== 'string') merged.managedCopy = null;
     if (!Number.isFinite(merged.commitUntil) || merged.commitUntil <= 0) merged.commitUntil = null;
     delete merged.loosenDelayMinutes;
     delete merged.pending;
@@ -1567,7 +1768,8 @@
     let state = 'ok';
     if (tl.enabled && config.active) {
       if (remaining <= 0) state = 'limit';
-      else if (remaining <= tl.warningMinutes * 60) state = 'warn';
+      // A warning as long as the whole limit would come the moment the site opens: at half of it instead.
+      else if (remaining <= (tl.warningMinutes < tl.dailyMinutes ? tl.warningMinutes : tl.dailyMinutes / 2) * 60) state = 'warn';
     }
     return {
       state,
@@ -1609,7 +1811,10 @@
     const status = timeStatus(siteTime, config, now);
     if (status.state !== 'limit' || !status.canGrace) return { siteTime, ok: false };
     const st = rollPeriod(siteTime, config.timeLimit, now);
-    const mins = config.timeLimit.gracePeriodMinutes;
+    // Counted from now: time already spent past the limit (after "Continue
+    // anyway") would otherwise use up the borrowed minutes before they start.
+    const over = Math.max(0, status.usedSeconds - status.allowanceSeconds) / 60;
+    const mins = config.timeLimit.gracePeriodMinutes + over;
     return {
       ok: true,
       siteTime: {
@@ -1630,11 +1835,20 @@
   /**
    * history: { days: { 'YYYY-MM-DD': { sites: {siteId: seconds}, hours: [24 × seconds], graces: n, blocks: n } } }
    * `hours` (all sites, by hour of the day) exists from 0.3 on; older days lack it.
+   * From 0.7 a day can also have `browser` (seconds using the browser at all)
+   * and `web` ({host: seconds}, websites Kairos doesn't manage; opt-in).
    */
+  function historyDay(h, now) {
+    // Prune old days
+    const cutoff = localDateKey(now - HISTORY_DAYS * DAY_MS);
+    for (const k of Object.keys(h.days)) if (k < cutoff) delete h.days[k];
+    const key = localDateKey(now);
+    return h.days[key] = h.days[key] || { sites: {}, hours: new Array(24).fill(0), graces: 0, blocks: 0 };
+  }
+
   function recordHistory(history, siteId, seconds, now, extra) {
     const h = history && history.days ? history : { days: {} };
-    const key = localDateKey(now);
-    const day = h.days[key] = h.days[key] || { sites: {}, hours: new Array(24).fill(0), graces: 0, blocks: 0 };
+    const day = historyDay(h, now);
     if (seconds > 0) {
       const s = Math.min(seconds, 60);
       day.sites[siteId] = (day.sites[siteId] || 0) + s;
@@ -1643,10 +1857,56 @@
     }
     if (extra && extra.grace) day.graces = (day.graces || 0) + 1;
     if (extra && extra.block) day.blocks = (day.blocks || 0) + 1;
-    // Prune old days
-    const cutoff = localDateKey(now - HISTORY_DAYS * DAY_MS);
-    for (const k of Object.keys(h.days)) if (k < cutoff) delete h.days[k];
     return h;
+  }
+
+  // Websites named per day: far more than anyone reads, so the history can't grow without end.
+  const MAX_WEBSITES_PER_DAY = 200;
+
+  /** Time in the browser, and on `host` if there is one (seconds may differ: see the background). */
+  function recordBrowserTime(history, seconds, now, host, hostSeconds) {
+    const h = history && history.days ? history : { days: {} };
+    const day = historyDay(h, now);
+    if (seconds > 0) day.browser = (day.browser || 0) + seconds;
+    if (host && hostSeconds > 0) {
+      const web = day.web = day.web || {};
+      if (host in web || Object.keys(web).length < MAX_WEBSITES_PER_DAY) web[host] = (web[host] || 0) + hostSeconds;
+    }
+    return h;
+  }
+
+  /** Forget which websites were visited; the totals stay. */
+  function forgetWebsites(history) {
+    for (const day of Object.values((history && history.days) || {})) delete day.web;
+    return history;
+  }
+
+  /** The name to record time on `url` under, or null: only what the user opted in to, and not what's counted already. */
+  function websiteToRecord(settings, url) {
+    const { enabled, websites, websiteList } = settings.analytics;
+    if (!enabled || websites === 'off' || !/^https?:/.test(url || '')) return null;
+    const host = normalizeHost(url);
+    if (!host) return null;
+    // A managed site's own time is recorded by its page, while Kairos works on it.
+    const profile = findProfileForUrl(url, settings);
+    if (profile && getEffectiveConfig(settings, profile.id).active) return null;
+    if (websites === 'all') return host;
+    // Subdomains count toward the listed website; the closest one, if several match.
+    return websiteList.filter(d => hostMatches(host, [d])).sort((a, b) => b.length - a.length)[0] || null;
+  }
+
+  /** What the browser's own time adds to a day. */
+  const browserPart = day => ({ browser: (day && Number(day.browser)) || 0, web: { ...((day && day.web) || {}) } });
+
+  /** Totals over some days: the browser's time, and every site and website by time. */
+  function sumBrowser(days) {
+    const all = {};
+    for (const d of days) for (const [s, v] of [...Object.entries(d.sites), ...Object.entries(d.web)]) all[s] = (all[s] || 0) + v;
+    return {
+      browserTotal: days.reduce((a, d) => a + d.browser, 0),
+      hasWeb: days.some(d => Object.keys(d.web).length > 0),
+      allSites: Object.entries(all).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
+    };
   }
 
   /** Midnight (local) of the day containing ts. */
@@ -1667,7 +1927,7 @@
       const key = localDateKey(d.getTime());
       const day = (history && history.days && history.days[key]) || { sites: {}, graces: 0, blocks: 0 };
       const total = Object.values(day.sites || {}).reduce((a, b) => a + b, 0);
-      out.push({ key, date: d.getTime(), total, sites: { ...day.sites }, graces: day.graces || 0, blocks: day.blocks || 0 });
+      out.push({ key, date: d.getTime(), total, sites: { ...day.sites }, graces: day.graces || 0, blocks: day.blocks || 0, ...browserPart(day) });
     }
     return out;
   }
@@ -1683,6 +1943,7 @@
       sites: { ...sites },
       hasData: !!day,
       hours: day && Array.isArray(day.hours) && day.hours.length === 24 ? day.hours.slice() : null,
+      ...browserPart(day),
     };
   }
 
@@ -1719,6 +1980,7 @@
       total: days.reduce((a, d) => a + d.total, 0),
       previousTotal,
       previousHasData,
+      ...sumBrowser(days),
       topSites: Object.entries(sites).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
     };
   }
@@ -1747,10 +2009,10 @@
     return { avg, days, since, max: Math.max(0, ...avg.flat()) };
   }
 
-  /** Week starting Sunday (spec: weekly report every Sunday). */
+  /** Midnight on this week's Monday: weeks run Monday to Sunday, as in the calendar and hour grids, and the summary comes at their end. */
   function weekStart(now) {
     const d = new Date(startOfDay(now));
-    d.setDate(d.getDate() - d.getDay());
+    d.setDate(d.getDate() - (d.getDay() + 6) % 7);
     return d.getTime();
   }
 
@@ -1758,10 +2020,10 @@
   function lastSevenDays(history, now) {
     const days = historyDays(history, 14, now);
     const sum = list => list.reduce((a, d) => a + d.total, 0);
-    return { total: sum(days.slice(7)), previousTotal: sum(days.slice(0, 7)) };
+    return { total: sum(days.slice(7)), previousTotal: sum(days.slice(0, 7)), browserTotal: sumBrowser(days.slice(7)).browserTotal };
   }
 
-  /** This week (Sun→today) vs the same span of last week, plus totals by site. */
+  /** This week (Mon→today) vs the same span of last week, plus totals by site. */
   function weekSummary(history, now) {
     const start = weekStart(now);
     const daysSoFar = Math.round((startOfDay(now) - start) / DAY_MS) + 1;
@@ -1777,6 +2039,8 @@
       total: sum(thisWeek),
       lastWeekSameSpan: sum(lastWeekSameSpan),
       lastWeekTotal: sum(lastWeekFull),
+      ...sumBrowser(thisWeek),
+      browserLastWeekSameSpan: sumBrowser(lastWeekSameSpan).browserTotal,
       graces: thisWeek.reduce((a, d) => a + d.graces, 0),
       topSites: Object.entries(bySite).sort((a, b) => b[1] - a[1]).map(([siteId, seconds]) => ({ siteId, seconds })),
     };
@@ -1787,6 +2051,11 @@
     UNLOCK_DELAYS,
     RESET_WAIT_MS,
     resetStatus,
+    managedPassword,
+    withManaged,
+    settingsLocked,
+    belowManaged,
+    importSettings,
     MAX_COMMIT_DAYS,
     MAX_INTENT,
     failWaitMs,
@@ -1798,6 +2067,7 @@
     allowOnlyCss,
     committed,
     loosenings,
+    tightenTo,
     FILTER_LISTS,
     MAX_FILTER_ENTRIES,
     normalizeFilterWord,
@@ -1885,6 +2155,9 @@
     addUsage,
     takeGrace,
     recordHistory,
+    recordBrowserTime,
+    forgetWebsites,
+    websiteToRecord,
     historyDays,
     monthSummary,
     hourGrid,

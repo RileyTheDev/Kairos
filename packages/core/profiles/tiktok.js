@@ -13,7 +13,7 @@
     // ── Feeds ──────────────────────────────────────────────
     blockForYou: {
       label: 'Block the For You feed',
-      description: 'The home page shows a "blocked" screen with a search box. Single videos still open.',
+      description: 'The home page shows a "blocked" screen instead. Search and single videos still open.',
       category: 'feed',
       behavior: true,
     },
@@ -31,12 +31,13 @@
       label: 'Next / previous video arrows',
       description: 'Makes it harder to slide from one video into the next.',
       category: 'feed',
-      selectors: ['button[data-e2e="arrow-right"]', 'button[data-e2e="arrow-left"]', '[data-e2e="feed-nav-down"]', '[data-e2e="feed-nav-up"]'],
+      selectors: ['button[data-e2e="arrow-right"]', 'button[data-e2e="arrow-left"]', '[data-e2e="feed-nav-down"]', '[data-e2e="feed-nav-up"]', '[data-e2e="anchoring-scroll-controls"]', '[data-e2e="feed-navigation-next"]', '[data-e2e="feed-navigation-prev"]'],
+      keys: { pages: ['video'], keys: ['ArrowDown', 'ArrowUp'] },
     },
     hideRelated: {
       label: '"You may like" next to a video',
       category: 'feed',
-      selectors: ['[data-e2e="related-video-list"]', '[data-e2e="browse-video-list"]'],
+      selectors: ['[data-e2e="related-video-list"]', '[data-e2e="browse-video-list"]', '[data-e2e="video-detail-related-video"]'],
     },
 
     // ── Menu ───────────────────────────────────────────────

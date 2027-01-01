@@ -9,9 +9,47 @@ Development began on November 28, 2026. 0.5.1 is the first public release. Earli
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+### Added
+
+- **A password set by the computer's administrator**, with Kairos Locker: Kairos starts locked and on, even in a new browser profile or after its data is erased. It's changed in Kairos Locker, and recovery codes and the 24-hour reset are off while it's set.
+- **Settings kept by the administrator**, with Kairos Locker: a Kairos whose data was erased comes back with the settings Kairos Locker has a copy of. The administrator can also make that copy the least Kairos may do.
+- **Works with Kairos Locker's guard**: when the administrator turned it on, Kairos tells it, inside the computer only, that it's running. No new permission.
+- **Time in the browser** in Insights: all your browsing, on any website, with usage history on. It uses the browser's `idle` permission, which shows no prompt, to stop counting when you're away.
+- **Time on other websites** (off by default): also records minutes on websites Kairos doesn't manage, either every website or only ones you choose.
+- **Lock Kairos in** (General → Security): makes a file that installs Kairos through your browsers' policies so it can't be removed or turned off, for Chrome, Edge, Brave and Firefox: a `.reg` file (and an undo file) for Windows, a configuration profile for macOS, or a script for Linux (`--undo` reverses it). Choose the browsers and whether to also turn off private windows, guest windows and new profiles, Firefox's Troubleshoot Mode, and developer tools. The file is made on your computer and sent nowhere. Applying it needs the computer's administrator password.
+- When Kairos was installed by an administrator's policy, General → Security and **Can't get in?** say it's locked in on this browser.
+- The lock-in guide covers Brave, Firefox through the Windows registry (which also covers a portable Firefox), and an undo file for Windows; it now says that Chrome and Edge usually remove Kairos, with its settings, when the policy is taken away.
+
 ### Changed
 
-- The repository now has one folder per product: the extension is in `apps/extension/`, and the code every Kairos app will share is in `packages/` (`core` for the settings logic and site profiles, `blocklist`, `brand` for icons and the font). Commands still run from the root. The built extension is unchanged.
+- Passwords are hashed with 600,000 rounds instead of 210,000. Yours is updated the next time you unlock settings.
+- The repository now has one folder per product: the extension is in `apps/extension/`, and the code every Kairos app will share is in `packages/` (`core` for the settings logic and site profiles, `blocklist`, `lockin` for the lock-in policies, `brand` for icons, the font and the colours). Commands still run from the root. The built extension is unchanged.
+
+- **Snapchat:** a new switch, on by default, hides "Up next" and the arrows beside a single Spotlight video, and stops the Up and Down keys from moving to the next one.
+- **Reddit:** the News feed is blocked together with r/popular, r/all and Explore.
+- **Insights:** weeks run Monday to Sunday everywhere, as the calendar and hour grid already did. The Sunday evening summary now covers that same week.
+- Blocking a website takes it off "Always allow" if it was there. If a larger domain it belongs to is allowed, Kairos says so instead of doing nothing.
+- A preset file made for one site is no longer accepted on another, where it would hide nothing.
+- When a time limit is no longer than its warning (5 minutes, by default), the warning comes halfway through instead of the moment the site opens.
+
+### Fixed
+
+- **Chrome: "Manage this site" in the toolbar did nothing the first time.** Chrome closes the popup when it asks for permission, and the site was never added.
+- **"Block this site" could leave the site open:** the page reloaded before the block was in force. Blocking a website, from the toolbar or in settings, now also closes off tabs already on it.
+- **Reddit:** "Related posts" and "People also ask about" beside a post are hidden, and "Vote and comment counts" hides them on posts again.
+- **TikTok:** "You may like" and the next/previous arrows are hidden in TikTok's new video page.
+- **YouTube:** a blocked channel no longer opens by its `/channel/…` address, and with "Only these channels" an allowed one does.
+- **Instagram:** `/reels/audio/…` opened an unrelated post.
+- **Pinterest:** no "Feed hidden by Kairos" on the welcome page someone signed out sees.
+- **Borrowed time** taken well after a limit ran out was charged but gave nothing. The minutes now count from when you borrow them.
+- Blocked hours that begin while a page is open still take hold if Chrome's alarms have stalled after the computer's clock was changed.
+- "Save as new preset" keeps a limit that is being lowered each week.
+- Settings: half-typed text stays when settings change elsewhere; the budget's list of sites stays open while you choose; a quick drag on the Blocked hours grid no longer skips cells; after adding a word or website the cursor stays in the box; "Copied" shows in front of an open dialog; the budget's "used today" keeps up.
+- Your own words: the same text is kept once, and they no longer show on a page that says a site is available again.
+- The toolbar popup names the site on Kairos's blocked page.
+- Smaller wording and labels: "Password changed" isn't shown as an error, the change-password boxes have names for screen readers, a removed site has a readable name in Insights, and a few descriptions said things that weren't so.
 
 ## [0.6.1] - 2026-12-14
 
@@ -231,7 +269,8 @@ Not published. The first prototype: a YouTube-only filter, built in a day.
 - Licensed under Mozilla Public License 2.0
 - AI-assisted development (Qwen)
 
-[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/RileyTheDev/Kairos/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/RileyTheDev/Kairos/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/RileyTheDev/Kairos/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/RileyTheDev/Kairos/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/RileyTheDev/Kairos/compare/v0.5.1...v0.5.2

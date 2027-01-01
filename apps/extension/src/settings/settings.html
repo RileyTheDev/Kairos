@@ -29,7 +29,7 @@
       </label>
       <p class="hint">If you forget it, Kairos can be reset after a 24-hour wait, which erases all settings. You can also make a recovery code later, in General → Security.</p>
       <p id="setup-error" class="error" hidden></p>
-      <button type="submit" class="btn btn-primary btn-block">Create password</button>
+      <button type="submit" id="setup-button" class="btn btn-primary btn-block">Create password</button>
     </form>
   </section>
 
@@ -76,10 +76,10 @@
         <p class="muted">If you made one, it lets you choose a new password.</p>
         <button type="button" id="recover-use-code" class="btn">Enter recovery code</button>
       </div>
-      <h3>Reset Kairos</h3>
+      <h3 id="recover-reset-title">Reset Kairos</h3>
       <p class="muted" id="recover-reset-text">Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.</p>
       <button type="button" id="recover-start-reset" class="btn btn-danger">Start the 24-hour reset</button>
-      <p class="muted small">Kairos can’t stop anyone from removing it from the browser. To make that harder, see the <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a>.</p>
+      <p class="muted small" id="recover-lockin-note">Kairos can’t stop anyone from removing it from the browser. To make that harder, see the <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a>.</p>
     </div>
     <form id="recover-code-form" class="stack" hidden>
       <h2>Recovery code</h2>
@@ -120,6 +120,39 @@
     <div class="btn-row end">
       <button type="button" id="code-cancel" class="btn">Cancel</button>
       <button type="button" id="code-done" class="btn btn-primary" disabled>Use this code</button>
+    </div>
+  </dialog>
+
+  <!-- Lock Kairos in: policy files for this computer -->
+  <dialog id="lockin-dialog" class="tour" tabindex="-1" aria-labelledby="lockin-title">
+    <h2 id="lockin-title">Lock Kairos in</h2>
+    <p>This makes a file that installs Kairos through your browsers’ policies, so it can’t be removed or turned off. Using it needs this computer’s administrator password. Keep that password with someone other than the person Kairos is for.</p>
+    <h3>This computer</h3>
+    <div class="choice-row" role="radiogroup" aria-label="Operating system">
+      <label class="check"><input type="radio" name="lockin-os" value="windows"><span>Windows</span></label>
+      <label class="check"><input type="radio" name="lockin-os" value="mac"><span>macOS</span></label>
+      <label class="check"><input type="radio" name="lockin-os" value="linux"><span>Linux</span></label>
+    </div>
+    <h3>Browsers</h3>
+    <div class="choice-row" id="lockin-browsers"></div>
+    <p class="muted small">A browser that isn’t installed ignores its part.</p>
+    <h3>Also</h3>
+    <div id="lockin-protections"></div>
+    <div id="lockin-devtools">
+      <p class="small" id="lockin-devtools-note"></p>
+      <div class="choice-row" role="radiogroup" aria-label="Block developer tools">
+        <label class="check"><input type="radio" name="lockin-devtools" value="yes"><span>Block developer tools</span></label>
+        <label class="check"><input type="radio" name="lockin-devtools" value="no"><span>Keep developer tools</span></label>
+      </div>
+    </div>
+    <h3>Then</h3>
+    <ol class="tips" id="lockin-steps"></ol>
+    <p class="muted small">The file is made here and sent nowhere. The <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a> shows what it contains and how to undo it.</p>
+    <p id="lockin-error" class="error" hidden></p>
+    <div class="btn-row end">
+      <button type="button" id="lockin-cancel" class="btn">Close</button>
+      <button type="button" id="lockin-undo" class="btn">Download the undo file</button>
+      <button type="button" id="lockin-download" class="btn btn-primary">Download</button>
     </div>
   </dialog>
 
@@ -175,9 +208,9 @@
 
         <div class="card">
           <h2>Insights</h2>
-          <p class="muted">A record of daily time on managed sites, shown on the Insights page. Stored only in this browser. Off by default.</p>
+          <p class="muted">A record of daily time in the browser and on managed sites, shown on the Insights page. Stored only in this browser. Off by default.</p>
           <div class="row toggle-row">
-            <label for="analytics-enabled"><span>Keep usage history</span><span class="muted small block">Daily minutes per site, kept for 180 days.</span></label>
+            <label for="analytics-enabled"><span>Keep usage history</span><span class="muted small block">Daily minutes in the browser and on each site Kairos manages, kept for 180 days.</span></label>
             <label class="switch"><input type="checkbox" id="analytics-enabled"><span></span></label>
           </div>
           <div id="analytics-options">
@@ -189,6 +222,15 @@
               <label for="weekly-goal"><span>Weekly goal</span><span class="muted small block">Minutes per week on managed sites. 0 for none.</span></label>
               <input type="number" id="weekly-goal" class="num" min="0" max="10080" step="10">
             </div>
+            <div class="row toggle-row">
+              <label for="track-websites"><span>Time on other websites</span><span class="muted small block">Also record minutes on websites Kairos doesn’t manage, by name. Names only, never pages, and never in private windows.</span></label>
+              <select id="track-websites" class="select">
+                <option value="off">Off</option>
+                <option value="listed">Only websites I choose</option>
+                <option value="all">Every website</option>
+              </select>
+            </div>
+            <div id="track-list"></div>
           </div>
         </div>
 
@@ -225,7 +267,9 @@
               <button type="button" id="commit-btn" class="btn">Commit</button>
             </span>
           </div>
-          <div class="row toggle-row">
+          <p id="password-managed" class="muted" hidden>This computer’s administrator set Kairos’s password with Kairos Locker. To change it, use Kairos Locker.</p>
+          <p id="settings-managed" class="muted" hidden></p>
+          <div class="row toggle-row" id="recovery-row">
             <span><span>Recovery code</span><span class="muted small block" id="recovery-status"></span></span>
             <span class="btn-row">
               <button type="button" id="recovery-create" class="btn"></button>
@@ -234,13 +278,16 @@
           </div>
           <form id="password-form" class="stack">
             <h3>Change password</h3>
-            <input type="password" id="pw-current" placeholder="Current password" autocomplete="current-password" required>
-            <input type="password" id="pw-new" placeholder="New password" autocomplete="new-password" minlength="4" required>
-            <input type="password" id="pw-confirm" placeholder="Confirm new password" autocomplete="new-password" minlength="4" required>
+            <input type="password" id="pw-current" placeholder="Current password" aria-label="Current password" autocomplete="current-password" required>
+            <input type="password" id="pw-new" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="4" required>
+            <input type="password" id="pw-confirm" placeholder="Confirm new password" aria-label="Confirm new password" autocomplete="new-password" minlength="4" required>
             <p id="pw-error" class="error" hidden></p>
             <button type="submit" class="btn">Change password</button>
           </form>
-          <p class="muted small">Kairos can’t stop anyone from removing it from the browser. The <a href="https://github.com/RileyTheDev/Kairos/blob/main/docs/LOCK_IN.md" target="_blank" rel="noopener">lock-in guide</a> shows how to install it so it can’t be removed or turned off.</p>
+          <div class="row toggle-row">
+            <span><span>Lock Kairos in</span><span class="muted small block" id="lockin-status"></span></span>
+            <button type="button" id="lockin-open" class="btn">Make a lock-in file</button>
+          </div>
         </div>
 
         <div class="card">
@@ -255,7 +302,7 @@
 
         <div class="card danger-zone">
           <h2>Reset</h2>
-          <p class="muted">Erase all settings, presets, usage data and your password.</p>
+          <p class="muted" id="reset-note">Erase all settings, presets, usage data and your password.</p>
           <button id="reset-all-btn" class="btn btn-danger">Reset Kairos</button>
         </div>
       </section>
@@ -349,7 +396,7 @@
       <section id="panel-custom-sites" class="panel" role="tabpanel" hidden>
         <div class="card">
           <h2>Add a site</h2>
-          <p class="muted">Any website can get time limits, a full block, and your own hide rules. Firefox asks for permission to access the site.</p>
+          <p class="muted">Any website can get time limits, a full block, and your own hide rules. The browser asks for permission to access the site.</p>
           <form id="add-site-form" class="add-site">
             <input type="text" id="add-site-domain" placeholder="e.g. news.ycombinator.com" aria-label="Website address" required>
             <input type="text" id="add-site-name" placeholder="Name (optional)" aria-label="Name" maxlength="40">
@@ -417,7 +464,7 @@
     </div>
     <div class="tour-step" data-step="2" hidden>
       <h2>Usage history</h2>
-      <p>Optional: record daily time per site, for the Insights page and a weekly summary notification on Sunday evening.</p>
+      <p>Optional: record daily time in the browser and on each managed site, for the Insights page and a weekly summary notification on Sunday evening.</p>
       <p class="muted small">Stored only in this browser. Never sent anywhere. Can be turned off or deleted at any time.</p>
       <label class="check"><input type="checkbox" id="tour-analytics"><span>Keep usage history</span></label>
     </div>
@@ -459,6 +506,6 @@
 
   <script src="../shared/compat.js"></script>
   <script src="../shared/core.js"></script>
-  <script src="../shared/boot.js" data-then="../utils/crypto.js insights.js" data-module="main.js"></script>
+  <script src="../shared/boot.js" data-then="../utils/crypto.js ../shared/lockin.js insights.js" data-module="main.js"></script>
 </body>
 </html>

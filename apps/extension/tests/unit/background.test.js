@@ -27,11 +27,13 @@ function event() {
   };
 }
 
-function fakeBrowser(initial) {
+function fakeBrowser(initial, managed) {
   const store = JSON.parse(JSON.stringify(initial || {}));
   const session = {};
   const onChanged = event();
-  const calls = { updates: [], notifications: [], registered: null, created: [], alarms: {}, alarmCreates: [], tabUrls: {}, rulesets: [], dynamicRules: [] };
+  // What the person is doing: the focused window and tab, and whether they've left.
+  const use = { focused: true, tab: { id: 1, audible: false, incognito: false }, idle: 'active' };
+  const calls = { use, updates: [], notifications: [], registered: null, created: [], alarms: {}, alarmCreates: [], tabUrls: {}, rulesets: [], dynamicRules: [] };
   const browser = {
     storage: {
       local: {
@@ -52,6 +54,7 @@ function fakeBrowser(initial) {
         async remove(keys) { for (const k of [].concat(keys)) delete store[k]; },
       },
       onChanged,
+      managed: { async get() { await calls.managedWait; if (!managed) throw new Error('No managed storage'); return JSON.parse(JSON.stringify(managed)); } },
       session: {
         async remove(keys) { for (const k of [].concat(keys)) delete session[k]; },
         async get(k) { return { [k]: JSON.parse(JSON.stringify(session[k] === undefined ? null : session[k])) || undefined }; },
@@ -63,10 +66,11 @@ function fakeBrowser(initial) {
       getManifest: () => ({ version: '9.9.9' }),
       getBrowserInfo: async () => ({ name: 'Firefox' }),
       onInstalled: event(),
+      onStartup: event(),
       onMessage: event(),
       openOptionsPage() {},
     },
-    webNavigation: { onBeforeNavigate: event(), onCommitted: event(), onHistoryStateUpdated: event(), onErrorOccurred: event() },
+    webNavigation: { onBeforeNavigate: event(), onCommitted: event(), onHistoryStateUpdated: event(), onErrorOccurred: event(), getFrame: async ({ tabId }) => (calls.tabUrls[tabId] ? { url: calls.tabUrls[tabId] } : null) },
     declarativeNetRequest: {
       async getEnabledRulesets() { return calls.rulesets.slice(); },
       async updateEnabledRulesets({ enableRulesetIds = [], disableRulesetIds = [] }) {
@@ -78,15 +82,19 @@ function fakeBrowser(initial) {
       },
     },
     tabs: {
+      reload: async (id) => { (calls.reloads = calls.reloads || []).push(id); },
       update: (id, props) => { calls.updates.push({ id, ...props }); return Promise.resolve(); },
       // calls.canGoBack = false: nothing earlier in the tab's history.
       goBack: (id) => { (calls.backs = calls.backs || []).push(id); return calls.canGoBack === false ? Promise.reject(new Error('no')) : Promise.resolve(); },
       create: (props) => { calls.created.push(props); return Promise.resolve(); },
       // What each tab shows before a navigation commits; unknown tabs are blank.
       get: async id => ({ id, url: calls.tabUrls[id] }),
-      query: async () => [],
+      onActivated: event(),
+      query: async q => q.active ? [use.tab] : Object.keys(calls.tabUrls).map(id => ({ id: Number(id), url: calls.tabUrls[id] })),
       onRemoved: event(),
     },
+    windows: { getLastFocused: async () => ({ id: 1, focused: use.focused }), onFocusChanged: event() },
+    idle: { queryState: async () => use.idle, setDetectionInterval() {}, onStateChanged: event() },
     notifications: {
       create: (id, opts) => { calls.notifications.push({ id, ...opts }); return Promise.resolve(id); },
       onClicked: event(),
@@ -155,6 +163,23 @@ const on = (extra = {}) => ({
   [U.STORAGE_KEYS.SETTINGS]: U.normalizeSettings({ enabled: true, onboardingComplete: true, ...extra }),
 });
 
+test('guard: checks in once per browser start, only when Kairos Locker asks', async () => {
+  const url = 'http://127.0.0.1:47631/kairos';
+  const fake = fakeBrowser(on(), { guard: 47631 });
+  fake.remote = { [url]: '' };
+  boot(null, { fake });
+  await flush();
+  boot(null, { fake }); // the background woke again
+  await flush();
+  assert.deepEqual(fake.fetched.filter(u => u.includes('127.0.0.1')), [url]);
+  for (const managed of [undefined, {}, { guard: 'x' }, { guard: 80 }]) {
+    const other = fakeBrowser(on(), managed);
+    boot(null, { fake: other });
+    await flush();
+    assert.ok(!(other.fetched || []).some(u => u.includes('127.0.0.1')));
+  }
+});
+
 test('does nothing until the user turns it on', async () => {
   const bg = boot({ [U.STORAGE_KEYS.SETTINGS]: U.normalizeSettings({}) });
   bg.navigate('https://www.youtube.com/shorts/abc');
@@ -218,6 +243,132 @@ test('usage history is recorded only when the user opted in', async () => {
   const day = bg2.store[U.STORAGE_KEYS.HISTORY].days[U.localDateKey(Date.now())];
   assert.equal(day.sites.youtube, 40);
   assert.equal(day.blocks, 1);
+});
+
+/** A background with usage history on, a clock, and `minute()`: the once-a-minute look. */
+async function browsing(analytics = {}) {
+  const clock = noonClock();
+  const bg = boot(on({ analytics: { enabled: true, ...analytics } }), { clock });
+  await flush();
+  const today = () => (bg.store[U.STORAGE_KEYS.HISTORY] || { days: {} }).days[U.localDateKey(clock.now)] || {};
+  const pass = async (seconds, look = () => bg.browser.alarms.onAlarm.fire({ name: 'kairos-schedule' })) => { clock.advance(seconds * 1000); look(); await flush(); };
+  return { bg, clock, today, pass, use: bg.calls.use };
+}
+
+test('time in the browser counts while it is in use, and only then', async () => {
+  const { bg, today, pass, use } = await browsing();
+  await pass(60);
+  await pass(60);
+  assert.equal(today().browser, 120);
+  assert.equal(today().web, undefined, 'websites are opt-in');
+  // Switched to another program 20 seconds later, and back after 5 minutes.
+  use.focused = false;
+  await pass(20, () => bg.browser.windows.onFocusChanged.fire(-1));
+  assert.equal(today().browser, 140);
+  for (let i = 0; i < 4; i++) await pass(60);
+  use.focused = true;
+  await pass(60, () => bg.browser.windows.onFocusChanged.fire(1));
+  assert.equal(today().browser, 140);
+  // Left the computer: the wait up to here counts, the rest doesn't, except with a video playing.
+  use.idle = 'idle';
+  await pass(60, () => bg.browser.idle.onStateChanged.fire('idle'));
+  await pass(60);
+  assert.equal(today().browser, 200);
+  use.tab.audible = true;
+  await pass(60);
+  await pass(60);
+  assert.equal(today().browser, 260);
+  use.idle = 'locked';
+  await pass(1, () => bg.browser.idle.onStateChanged.fire('locked'));
+  await pass(60);
+  assert.equal(today().browser, 261);
+});
+
+test('time in the browser: leaving it without being told counts half of the wait', async () => {
+  const { bg, today, pass, use } = await browsing(); // Chrome on Linux
+  use.focused = false;
+  await pass(60);
+  assert.equal(today().browser, 30);
+  use.focused = true;
+  await pass(20, () => bg.browser.windows.onFocusChanged.fire(1));
+  await pass(60);
+  assert.equal(today().browser, 90);
+  // Away and back between two looks: the same window gets focus again.
+  await pass(40, () => bg.browser.windows.onFocusChanged.fire(1));
+  assert.equal(today().browser, 110);
+  // Another of the browser's windows: never left.
+  await pass(40, () => bg.browser.windows.onFocusChanged.fire(2));
+  assert.equal(today().browser, 150);
+  // Chrome on Windows can say "no window" last when coming back.
+  use.focused = false;
+  await pass(10, () => bg.browser.windows.onFocusChanged.fire(-1));
+  await pass(10);
+  use.focused = true;
+  bg.browser.windows.onFocusChanged.fire(1);
+  bg.browser.windows.onFocusChanged.fire(-1);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  await pass(30);
+  assert.equal(today().browser, 190);
+});
+
+test('time in the browser: sleep is not counted, nor is a minute twice', async () => {
+  const { bg, clock, today, pass } = await browsing();
+  await pass(8 * 3600 / 4); // 2 hours asleep
+  assert.equal(today().browser, 90);
+  // A managed site reports the same minute too.
+  const beat = () => bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 15 }, { tab: { id: 1, url: 'https://www.youtube.com/' } });
+  for (let i = 0; i < 4; i++) { clock.advance(15000); await beat(); }
+  await pass(0);
+  assert.equal(today().browser, 150);
+  assert.equal(today().sites.youtube, 60);
+  // Music in a background tab: another program is in front, but the site's time counts.
+  bg.calls.use.focused = false;
+  await pass(0);
+  clock.advance(15000);
+  await beat();
+  await flush();
+  assert.equal(today().browser, 165);
+});
+
+test('time in the browser is not kept with history off', async () => {
+  const { bg, today, pass } = await browsing({ enabled: false });
+  await pass(60);
+  assert.deepEqual(today(), {});
+  assert.equal(bg.store[U.STORAGE_KEYS.HISTORY], undefined);
+});
+
+test('time on other websites, by name, only when chosen', async () => {
+  const { bg, today, pass, use } = await browsing({ websites: 'all' });
+  const go = async (url, seconds) => {
+    bg.calls.tabUrls[1] = url;
+    await pass(0, () => bg.browser.webNavigation.onCommitted.fire({ tabId: 1, frameId: 0, url }));
+    if (seconds) await pass(seconds);
+  };
+  await go('https://www.example.com/a?secret=1', 60);
+  await go('https://docs.example.org/x', 30);
+  await go('https://www.youtube.com/', 60); // managed: its own page reports it
+  await go('about:blank', 30);
+  use.tab.incognito = true;
+  await go('https://private.example/', 60);
+  assert.deepEqual(plain(today().web), { 'example.com': 60, 'docs.example.org': 30 });
+  assert.equal(today().browser, 240);
+  use.tab.incognito = false;
+  await pass(0);
+
+  const only = await browsing({ websites: 'listed', websiteList: ['example.org'] });
+  for (const url of ['https://www.example.com/', 'https://docs.example.org/x']) {
+    only.bg.calls.tabUrls[1] = url;
+    await only.pass(0, () => only.bg.browser.tabs.onActivated.fire({ tabId: 1 }));
+    await only.pass(60);
+  }
+  assert.deepEqual(plain(only.today().web), { 'example.org': 60 });
+
+  // Forgetting them needs an unlocked settings page, and keeps the totals.
+  assert.equal((await bg.msg({ type: 'forgetWebsites' })).ok, false);
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now() + 86400000, tabs: [7] };
+  assert.equal((await bg.msg({ type: 'forgetWebsites' })).ok, true);
+  assert.equal(today().web, undefined);
+  assert.equal(today().browser, 240);
 });
 
 test('element picker rules are saved without a password, and only for managed sites', async () => {
@@ -828,4 +979,181 @@ test('what the visit is for is only told to a tab on that site', async () => {
   await bg.msg({ type: 'grantPass', siteId: 'reddit', intent: 'Check one thread' }, { tab: { id: 7, url: 'moz-extension://id/src/pages/blocked.html' } });
   assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, { tab: { id: 8, url: 'https://www.youtube.com/' } }), null);
   assert.equal(await bg.msg({ type: 'getIntent', siteId: 'reddit' }, { tab: { id: 9, url: 'https://old.reddit.com/' } }), 'Check one thread');
+});
+
+// ── A password set by the administrator (Kairos Locker) ────
+
+const HASH = `pbkdf2$210000$${'ab'.repeat(16)}$${'cd'.repeat(32)}`;
+const S = U.STORAGE_KEYS.SETTINGS;
+
+test('managed password: an erased Kairos comes back set up, locked and on, without the welcome page', async () => {
+  const bg = boot(null, { fake: fakeBrowser({}, { passwordHash: HASH }) });
+  let opened = 0;
+  bg.browser.runtime.openOptionsPage = () => { opened++; };
+  bg.browser.runtime.onInstalled.fire({ reason: 'install' });
+  await flush();
+  assert.equal(bg.store[S].passwordHash, HASH);
+  assert.equal(bg.store[S].onboardingComplete, true);
+  assert.equal(bg.store[S].enabled, true);
+  assert.equal(opened, 0);
+  bg.navigate('https://www.tiktok.com/', 8);
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 8).url, /blocked\.html/);
+});
+
+test('managed password: replaces the password, recovery code and waiting reset, and keeps the settings', async () => {
+  const saved = { ...on({ enabled: false, passwordHash: HASH.replace('ab', 'ff'), recoveryHash: HASH, sessionTimeout: 15 }), [U.STORAGE_KEYS.RESET]: { startedAt: 1 } };
+  const bg = boot(null, { fake: fakeBrowser(saved, { passwordHash: HASH }) });
+  await flush();
+  assert.equal(bg.store[S].passwordHash, HASH);
+  assert.equal(bg.store[S].recoveryHash, null);
+  assert.equal(bg.store[S].enabled, true); // turned off with another password, which no longer counts
+  assert.equal(bg.store[S].sessionTimeout, 15);
+  assert.equal(bg.store[U.STORAGE_KEYS.RESET], undefined);
+  // Settings erased or the password swapped while running: put back.
+  await bg.browser.storage.local.set({ [S]: U.normalizeSettings({}) });
+  await flush();
+  assert.equal(bg.store[S].passwordHash, HASH);
+  assert.equal(bg.store[S].enabled, true);
+});
+
+test('managed password: arriving late, it ends a session opened with another password', async () => {
+  const fake = fakeBrowser(on({ enabled: false, passwordHash: 'theirs' }), { passwordHash: HASH });
+  let answer;
+  fake.calls.managedWait = new Promise((resolve) => { answer = resolve; });
+  const bg = boot(null, { fake });
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [7], passwordHash: 'theirs' };
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal((await bg.msg({ type: 'resetTime', siteId: 'youtube' })).ok, true);
+  answer();
+  await flush(); await flush();
+  assert.equal(bg.store[S].enabled, true);
+  assert.equal(bg.session[U.STORAGE_KEYS.SESSION], undefined);
+  // One written back by a page that hadn't noticed.
+  bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [7], passwordHash: 'theirs' };
+  assert.deepEqual(plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' })), { ok: false, error: 'locked' });
+});
+
+test('a locked copy of the settings: today’s time can’t be reset, even unlocked', async () => {
+  const settings = JSON.stringify({ kairosSettings: 1, ...U.normalizeSettings({}), passwordHash: undefined });
+  for (const settingsLocked of [1, 0]) {
+    const bg = boot(null, { fake: fakeBrowser({ [U.STORAGE_KEYS.TIME]: { sites: { youtube: { seconds: 60 } } } }, { passwordHash: HASH, settings, settingsLocked }) });
+    await flush();
+    bg.session[U.STORAGE_KEYS.SESSION] = { unlocked: true, timestamp: Date.now(), tabs: [7], passwordHash: HASH };
+    const res = plain(await bg.msg({ type: 'resetTime', siteId: 'youtube' }));
+    assert.deepEqual(res, settingsLocked ? { ok: false, error: 'managed' } : { ok: true });
+    await U.changeEffects({ type: 'reset' }, bg.store[S], { ...bg.browser });
+    assert.equal(U.STORAGE_KEYS.TIME in bg.store, !!settingsLocked);
+  }
+});
+
+test('a browser slow to give managed values (Brave): blocks and checks in at once, and catches up later', async () => {
+  const url = 'http://127.0.0.1:47631/kairos';
+  const slow = (store, managed) => {
+    const fake = fakeBrowser(store, managed);
+    let answer;
+    fake.calls.managedWait = new Promise((resolve) => { answer = resolve; });
+    fake.remote = { [url]: '' };
+    const bg = boot(null, { fake });
+    bg.navigate('https://www.tiktok.com/', 8);
+    return { bg, fake, answer };
+  };
+  const wait = async () => { await new Promise(resolve => setTimeout(resolve, 400)); await flush(); };
+  const told = fake => (fake.fetched || []).filter(u => u === url).length;
+  // The usual start: the values are known from last time.
+  const managed = { passwordHash: HASH, guard: 47631 };
+  const a = slow({ ...on({ passwordHash: HASH }), [U.STORAGE_KEYS.MANAGED]: managed }, managed);
+  await wait();
+  assert.equal(a.bg.calls.updates.length, 1);
+  assert.equal(told(a.fake), 1);
+  // The very first: they arrive late, and are kept.
+  const b = slow(on(), managed);
+  await wait();
+  assert.equal(b.bg.calls.updates.length, 1);
+  assert.equal(told(b.fake), 0);
+  b.answer();
+  await flush();
+  assert.equal(told(b.fake), 1);
+  assert.equal(b.bg.store[S].passwordHash, HASH);
+  assert.deepEqual(b.bg.store[U.STORAGE_KEYS.MANAGED], managed);
+  // Kairos Locker's values were taken away.
+  const c = slow({ ...on(), [U.STORAGE_KEYS.MANAGED]: managed }, undefined);
+  c.answer();
+  await flush();
+  assert.deepEqual(c.bg.store[U.STORAGE_KEYS.MANAGED], {});
+});
+
+test('managed password: without one, or with a malformed one, nothing changes', async () => {
+  for (const managed of [undefined, {}, { passwordHash: 'letmein' }, { passwordHash: 'pbkdf2$1$00$00' }]) {
+    const bg = boot(null, { fake: fakeBrowser({}, managed) });
+    let opened = 0;
+    bg.browser.runtime.openOptionsPage = () => { opened++; };
+    bg.browser.runtime.onInstalled.fire({ reason: 'install' });
+    await flush();
+    assert.equal(bg.store[S], undefined);
+    assert.equal(opened, 1);
+  }
+});
+
+test('blocking a website closes off tabs already on it, once the rule is in force', async () => {
+  const bg = boot(on());
+  bg.calls.tabUrls[1] = 'https://www.casino.test/table';
+  bg.calls.tabUrls[2] = 'https://fine.test/';
+  await flush();
+  const s = bg.store[U.STORAGE_KEYS.SETTINGS];
+  bg.store[U.STORAGE_KEYS.SETTINGS] = plain(U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'casino.test' }));
+  await bg.msg({ type: 'syncFilter' });
+  assert.deepEqual(plain(bg.calls.dynamicRules).flatMap(r => r.condition.requestDomains || []), ['casino.test']);
+  assert.equal(bg.calls.updates.length, 1);
+  assert.equal(bg.calls.updates[0].id, 1);
+  assert.match(bg.calls.updates[0].url, /reason=domain/);
+});
+
+test('an unrelated settings change leaves open tabs alone', async () => {
+  const bg = boot(on({ contentFilter: { blockedDomains: ['casino.test'] } }));
+  bg.calls.tabUrls[1] = 'https://casino.test/';
+  await flush();
+  const s = U.normalizeSettings(bg.store[U.STORAGE_KEYS.SETTINGS]);
+  await bg.browser.storage.local.set({ [U.STORAGE_KEYS.SETTINGS]: { ...s, sessionTimeout: 15 } });
+  await flush();
+  assert.equal(bg.calls.updates.length, 0);
+});
+
+test('"Manage this site": the access grant alone finishes it, once', async () => {
+  const bg = boot(on());
+  await flush();
+  await bg.browser.storage.session.set({ [U.STORAGE_KEYS.PENDING_SITE]: { host: 'gnu.org', tabId: 5, at: Date.now() } });
+  bg.browser.permissions.onAdded.fire({ origins: ['*://gnu.org/*'] });
+  assert.equal((await bg.msg({ type: 'addPendingSite' })).ok, true); // the popup, still open in Firefox
+  await flush();
+  assert.deepEqual(plain(bg.store[U.STORAGE_KEYS.SETTINGS].customSites).map(s => s.hosts[0]), ['gnu.org']);
+  assert.deepEqual(plain(bg.calls.reloads), [5]);
+});
+
+test('"Manage this site": nothing is added without access, or long after', async () => {
+  const bg = boot(on());
+  await flush();
+  bg.browser.permissions.contains = async () => false;
+  await bg.browser.storage.session.set({ [U.STORAGE_KEYS.PENDING_SITE]: { host: 'gnu.org', tabId: 5, at: Date.now() } });
+  assert.equal((await bg.msg({ type: 'addPendingSite' })).ok, false);
+  bg.browser.permissions.contains = async () => true;
+  await bg.browser.storage.session.set({ [U.STORAGE_KEYS.PENDING_SITE]: { host: 'gnu.org', tabId: 5, at: Date.now() - 10 * 60000 } });
+  await bg.msg({ type: 'addPendingSite' });
+  assert.deepEqual(plain(bg.store[U.STORAGE_KEYS.SETTINGS].customSites), []);
+});
+
+test('blocked hours that began while a page was open take hold at its next heartbeat', async () => {
+  const slots = Array(7).fill('1'.repeat(48));
+  const bg = boot(on({ schedules: [{ id: 's1', name: 'All', enabled: true, slots, scope: { mode: 'except', sites: [] } }] }));
+  await flush();
+  await bg.msg({ type: 'heartbeat', siteId: 'youtube', seconds: 5 }, { tab: { id: 3, url: 'https://www.youtube.com/watch?v=x' } });
+  await flush();
+  assert.match(bg.calls.updates.find(u => u.id === 3).url, /reason=schedule/);
+});
+
+test('only these channels: a channel opened by its id is left to the page to identify', async () => {
+  const bg = boot(on({ contentFilter: { allowOnly: { youtube: ['good'] } } }));
+  bg.navigate('https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ', 1);
+  await flush();
+  assert.equal(bg.calls.updates.length, 0);
 });

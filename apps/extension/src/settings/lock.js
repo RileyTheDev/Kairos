@@ -4,8 +4,9 @@
  */
 
 import { $, showError, toast } from './dom.js';
-import { state, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset, tryWait, recordTry } from './store.js';
+import { state, passwordManaged, load, finishPassword, commit, lockSession, recoverPassword, readReset, startReset, cancelReset, tryWait, recordTry } from './store.js';
 import { showScreen, showSettings } from './main.js';
+import { isLockedIn } from './lockin-dialog.js';
 
 const U = globalThis.Kairos;
 const C = globalThis.KairosCrypto;
@@ -27,7 +28,7 @@ export function showSetup() {
  * The lock screen. `error` goes under the password field; `idle` says
  * settings locked themselves while the page was open (in the subtitle).
  */
-export function showLock(error, { idle = false } = {}) {
+export function showLock(error, { idle = false, good = false } = {}) {
   stopWait();
   showScreen('lock-screen');
   $('lock-subtitle').textContent = idle
@@ -36,6 +37,7 @@ export function showLock(error, { idle = false } = {}) {
   $('lock-password').value = '';
   $('lock-error').hidden = !error;
   $('lock-error').textContent = error || '';
+  $('lock-error').className = good ? 'muted small' : 'error';
   $('lock-password').focus();
   renderLockReset();
 }
@@ -46,6 +48,13 @@ $('setup-form').addEventListener('submit', async (e) => {
   const err = $('setup-error');
   if (pw.length < 4) return showError(err, 'Use at least 4 characters.');
   if (pw !== $('setup-confirm').value) return showError(err, "The passwords don't match.");
+  // Brave takes up to half a minute to say whether Kairos Locker already set a password: that one counts.
+  const btn = $('setup-button');
+  btn.disabled = true;
+  btn.textContent = 'One moment…';
+  await U.readManaged(browser, undefined, 60 * 1000);
+  btn.disabled = false;
+  btn.textContent = 'Create password';
   const fields = { passwordHash: await C.hashPassword(pw), onboardingComplete: true, enabled: $('setup-enable').checked };
   if (!await finishPassword(null, fields, true)) return location.reload();
   showSettings(); // starts the introduction tour
@@ -69,7 +78,7 @@ $('lock-form').addEventListener('submit', async (e) => {
       $('lock-password').select();
       return;
     }
-    const fields = C.needsRehash(hash) ? { passwordHash: await C.hashPassword(pw) } : null;
+    const fields = C.needsRehash(hash) && !passwordManaged() ? { passwordHash: await C.hashPassword(pw) } : null;
     const minutes = state.settings.unlockDelayMinutes || 0;
     if (minutes > 0) return startWait(minutes, hash, fields);
     if (!await finishPassword(hash, fields, true)) return location.reload();
@@ -150,10 +159,16 @@ $('forgot-btn').addEventListener('click', async () => {
   $('recover-choose').hidden = false;
   $('recover-code-form').hidden = true;
   $('recover-code-option').hidden = !state.settings.recoveryHash;
-  $('recover-start-reset').hidden = pending;
-  $('recover-reset-text').textContent = pending
+  $('recover-start-reset').hidden = pending || passwordManaged();
+  $('recover-reset-title').textContent = passwordManaged() ? 'Ask this computer’s administrator' : 'Reset Kairos';
+  $('recover-reset-text').textContent = passwordManaged()
+    ? 'They set this password with Kairos Locker, and can change it there.'
+    : pending
     ? 'A reset is already waiting; see the lock screen.'
     : 'Kairos erases all its settings, presets and history 24 hours from now. Until then everything stays as it is, and the reset can be cancelled from this page.';
+  if (await isLockedIn()) {
+    $('recover-lockin-note').textContent = 'Kairos is locked in on this browser: only this computer’s administrator can remove it.';
+  }
   $('recover-dialog').showModal();
   $('recover-dialog').focus();
 });
@@ -186,7 +201,7 @@ $('recover-code-form').addEventListener('submit', async (e) => {
   if (!ok) return showError(err, (await tooMany()) || 'That recovery code isn’t right.');
   e.target.reset();
   $('recover-dialog').close();
-  showLock('Password changed. Enter the new password to unlock.');
+  showLock('Password changed. Enter the new password to unlock.', { good: true });
 });
 
 // ── In settings ────────────────────────────────────────────
@@ -216,5 +231,6 @@ export async function resetEverything() {
   // Refused during a commitment (the page is redrawn and says why): stay put.
   if (!await commit({ type: 'reset' }, null)) return;
   await load();
+  if (passwordManaged()) return location.reload(); // the password stays
   showSetup();
 }

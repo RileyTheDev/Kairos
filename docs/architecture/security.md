@@ -8,9 +8,9 @@
 
 ## Password
 
-- Hashed with **PBKDF2-SHA-256, 210,000 iterations**, 16-byte random salt, stored as `pbkdf2$iterations$salt$hash` (`apps/extension/src/utils/crypto.js`).
+- Hashed with **PBKDF2-SHA-256, 600,000 iterations**, 16-byte random salt, stored as `pbkdf2$iterations$salt$hash` (`apps/extension/src/utils/crypto.js`).
 - Compared in constant time.
-- Legacy unsalted SHA-256 hashes from 0.1 still verify and are re-hashed on the next unlock.
+- Legacy unsalted SHA-256 hashes from 0.1 still verify and are re-hashed on the next unlock, as are hashes from before 0.7.0 (210,000 iterations).
 - After 5 wrong passwords or recovery codes in a row, the lock screen waits 30 seconds before the next try, doubling to at most 15 minutes (`kairos_fails` in `storage.local`, so restarting the browser doesn't clear it).
 - **Recovery code** (opt-in): 25 characters from a 32-letter alphabet (125 bits), hashed like the password, usable once, never exported or imported.
 - **Can't get in?** without a code: a reset request (`kairos_reset`) that can be finished only after 24 hours (or the unlock wait, if longer), by the computer's clock. Setting the clock back can't shorten it; setting it forward needs administrator rights.
@@ -21,6 +21,7 @@
 ## Settings session
 
 - Unlocking stores the timestamp and participating settings tab IDs in browser session storage. Closing a participating tab locks the shared session. While tabs remain open, it expires after the chosen inactivity timeout (default 5 minutes) and any interaction in the settings page extends it.
+- The session belongs to the password it was unlocked with: when Kairos Locker's password replaces another, it ends.
 - The background refuses `resetTime` unless the session is valid.
 
 ## Permissions
@@ -33,7 +34,8 @@
 | `webNavigation` | block/redirect feeds and hard-locked sites before they load |
 | `declarativeNetRequest` | Content filtering: the bundled explicit-content blocklist (a static ruleset), the user's own blocked and allowed sites, and the YouTube Restricted Mode header (only on YouTube, which Kairos already has access to) |
 | `notifications` | low-time warning, weekly summary |
-| `alarms` | hourly check for the Sunday weekly report |
+| `alarms` | hourly check for the Sunday weekly report; once a minute, blocked hours and time in the browser |
+| `idle` | not counting time in the browser while the computer is idle or locked (no install warning) |
 | `scripting`, `activeTab` | inject the element picker on user action; register scripts for custom sites |
 
 ## Content-script safety

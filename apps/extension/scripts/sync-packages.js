@@ -6,9 +6,11 @@
  *
  *   packages/core/core.js, changes.js   → src/shared/
  *   packages/core/profiles/             → src/shared/profiles/
+ *   packages/lockin/lockin.js           → src/shared/lockin.js
  *   packages/blocklist/ (the built list) → src/blocklist/
  *   packages/brand/icons/               → icons/
  *   packages/brand/fonts/               → src/shared/fonts/
+ *   packages/brand/theme.css            → src/shared/theme.css
  *
  * The copies are git-ignored: edit the files in packages/, never the copies.
  * npm test, the builds, e2e and dev run this first.
@@ -29,11 +31,13 @@ const MAP = [
   ['core/core.js', 'src/shared/core.js'],
   ['core/changes.js', 'src/shared/changes.js'],
   ['core/profiles', 'src/shared/profiles', true],
+  ['lockin/lockin.js', 'src/shared/lockin.js'],
   ['blocklist/explicit-rules.json', 'src/blocklist/explicit-rules.json'],
   ['blocklist/explicit-meta.json', 'src/blocklist/explicit-meta.json'],
   ['blocklist/LICENSES.txt', 'src/blocklist/LICENSES.txt'],
   ['brand/icons', 'icons', true],
   ['brand/fonts', 'src/shared/fonts', true],
+  ['brand/theme.css', 'src/shared/theme.css'],
 ];
 
 function sync() {

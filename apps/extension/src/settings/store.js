@@ -13,6 +13,7 @@ const { STORAGE_KEYS } = U;
 
 export const state = {
   settings: null,
+  managed: {}, // what Kairos Locker set: see withManaged in packages/core/core.js
   activeTab: 'general',
 };
 
@@ -20,11 +21,15 @@ export async function load() {
   const r = await browser.storage.local.get(STORAGE_KEYS.SETTINGS);
   const saved = r[STORAGE_KEYS.SETTINGS];
   // The background migrates on startup, but don't depend on its timing.
-  state.settings = saved && saved.schemaVersion !== U.SCHEMA_VERSION
+  state.managed = await U.readManaged();
+  state.settings = U.withManaged(saved && saved.schemaVersion !== U.SCHEMA_VERSION
     ? U.migrateSettings(saved).settings
-    : U.normalizeSettings(saved);
+    : U.normalizeSettings(saved), state.managed);
   return state.settings;
 }
+
+/** This computer's administrator set the password, with Kairos Locker. */
+export const passwordManaged = () => !!U.managedPassword(state.managed);
 
 /** Write settings as they are (setup, password). Everything else uses commit(). */
 async function save(next, message = 'Saved') {
@@ -46,6 +51,10 @@ export async function commit(change, message = 'Saved') {
       toast(`Kept until ${new Date(before.commitUntil).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}: today’s time can’t be reset.`);
       return false;
     }
+    if (change.type === 'resetTime' && U.settingsLocked(state.managed)) {
+      toast('Kept by this computer’s administrator: today’s time can’t be reset.');
+      return false;
+    }
     if (!recovery && !(await sessionValid())) {
       location.reload();
       throw new Error('Unlock settings to save changes.');
@@ -58,6 +67,15 @@ export async function commit(change, message = 'Saved') {
       if (reasons.length) {
         const until = new Date(before.commitUntil).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
         toast(`Kept until ${until}: not ${reasons[0]}.`);
+        onRefused();
+        return false;
+      }
+    }
+    // The administrator's copy is the least Kairos may do. (After a reset it's put back.)
+    if (change.type !== 'reset') {
+      const reasons = U.belowManaged(U.normalizeSettings(after), state.managed, now);
+      if (reasons.length) {
+        toast(`Kept by this computer’s administrator: not ${reasons[0]}.`);
         onRefused();
         return false;
       }
@@ -80,8 +98,10 @@ export async function finishPassword(expectedHash, fields, unlock) {
     const current = await load();
     if (current.passwordHash !== expectedHash) return false;
     if (!unlock && !(await sessionValid())) return false;
+    if (fields?.passwordHash && passwordManaged()) return false;
     if (fields) await save({ ...current, ...fields }, null);
     if (unlock) await writeSession(true);
+    else if (fields?.passwordHash) await updateSession({ passwordHash: fields.passwordHash }); // still unlocked, with the new one
     return true;
   });
 }
@@ -120,11 +140,12 @@ export async function recordTry(ok) {
 // are, so they need no password; finishing waits 24 hours (see commit).
 
 export async function readReset() {
+  if (passwordManaged()) return null; // only the administrator's password erases Kairos
   return (await browser.storage.local.get(STORAGE_KEYS.RESET))[STORAGE_KEYS.RESET] || null;
 }
 
 export async function startReset() {
-  if (await readReset()) return;
+  if (passwordManaged() || await readReset()) return;
   await browser.storage.local.set({ [STORAGE_KEYS.RESET]: { startedAt: Date.now() } });
 }
 
@@ -137,7 +158,17 @@ export function cancelReset() {
 export async function sessionValid() {
   const r = await browser.storage.session.get(STORAGE_KEYS.SESSION);
   const s = r[STORAGE_KEYS.SESSION];
-  return !!(s && s.unlocked && Date.now() - s.timestamp < state.settings.sessionTimeout * 60000);
+  return isOpen(s);
+}
+
+/** Unlocked, not too long ago, and with the password that counts now (Kairos Locker's may have replaced it). */
+const isOpen = s => !!s?.unlocked && (s.passwordHash || null) === (state.settings.passwordHash || null)
+  && Date.now() - s.timestamp < state.settings.sessionTimeout * 60000;
+
+async function updateSession(values) {
+  const key = STORAGE_KEYS.SESSION;
+  const session = (await browser.storage.session.get(key))[key];
+  if (session) await browser.storage.session.set({ [key]: { ...session, ...values } });
 }
 
 const currentTab = browser.tabs.getCurrent();
@@ -146,7 +177,7 @@ async function writeSession(unlocked) {
   if (!unlocked) return browser.storage.session.remove(STORAGE_KEYS.SESSION);
   const tab = await currentTab;
   const tabs = [tab.id];
-  await browser.storage.session.set({ [STORAGE_KEYS.SESSION]: { unlocked: true, timestamp: Date.now(), tabs } });
+  await browser.storage.session.set({ [STORAGE_KEYS.SESSION]: { unlocked: true, timestamp: Date.now(), tabs, passwordHash: state.settings.passwordHash } });
 }
 
 // Remember every settings tab admitted to the shared session. Opening another
@@ -156,7 +187,7 @@ export function joinSession() {
     const tab = await currentTab;
     const key = STORAGE_KEYS.SESSION;
     const session = (await browser.storage.session.get(key))[key];
-    if (!session?.unlocked || Date.now() - session.timestamp >= state.settings.sessionTimeout * 60000) return false;
+    if (!isOpen(session)) return false;
     if (!tab || session.tabs.includes(tab.id)) return true;
     // A reopened tab can arrive before the browser delivers the close event.
     const alive = await Promise.all(session.tabs.map(id => browser.tabs.get(id).then(() => true, () => false)));
@@ -175,7 +206,7 @@ export function refreshSession() {
   return U.withSettingsLock(async () => {
     const key = STORAGE_KEYS.SESSION;
     const session = (await browser.storage.session.get(key))[key];
-    if (!session?.unlocked || Date.now() - session.timestamp >= state.settings.sessionTimeout * 60000) return false;
+    if (!isOpen(session)) return false;
     await browser.storage.session.set({ [key]: { ...session, timestamp: Date.now() } });
     return true;
   });

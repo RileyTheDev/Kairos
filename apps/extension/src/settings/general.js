@@ -3,13 +3,15 @@
  * security, import/export and reset — plus the notice bar and About.
  */
 
-import { $, el, download, pickJson, toast } from './dom.js';
-import { state, commit, readReset, cancelReset } from './store.js';
+import { $, el, download, pickJson, toast, setSelect, keepDrafts } from './dom.js';
+import { state, passwordManaged, commit, readReset, cancelReset } from './store.js';
 import { renderAll } from './main.js';
 import { renderWords } from './words.js';
 import { renderBudget } from './budget.js';
+import { listEditor } from './filter.js';
 import { resetEverything } from './lock.js';
 import { startTour } from './tour.js';
+import { renderLockinStatus } from './lockin-dialog.js';
 
 const U = globalThis.Kairos;
 const C = globalThis.KairosCrypto;
@@ -58,14 +60,24 @@ export function renderGeneral() {
     ? `${custom.map(p => p.name).join(', ')} ${custom.length === 1 ? 'has' : 'have'} ${custom.length === 1 ? 'its' : 'their'} own preset or changes.`
     : '';
 
-  $('session-timeout').value = String(settings.sessionTimeout);
-  $('unlock-delay').value = String(settings.unlockDelayMinutes);
+  setSelect($('session-timeout'), settings.sessionTimeout, `${settings.sessionTimeout} minutes`);
+  setSelect($('unlock-delay'), settings.unlockDelayMinutes, `${settings.unlockDelayMinutes} minutes`);
   renderCommitment();
   $('recovery-status').textContent = settings.recoveryHash
     ? 'Set. It can choose a new password once, from the lock screen.'
     : 'Optional: a code that can set a new password if you forget it.';
   $('recovery-create').textContent = settings.recoveryHash ? 'Make a new code' : 'Create a recovery code';
   $('recovery-remove').hidden = !settings.recoveryHash;
+  const managed = passwordManaged();
+  $('password-managed').hidden = !managed;
+  $('settings-managed').hidden = !managed || !settings.managedCopy;
+  $('settings-managed').textContent = U.settingsLocked(state.managed)
+    ? 'Kairos Locker keeps a copy of these settings. Here you can make Kairos stricter than that copy, but not looser.'
+    : 'Kairos Locker keeps a copy of these settings, used if Kairos’s data is erased. Changes you make here aren’t added to it.';
+  $('recovery-row').hidden = managed;
+  $('password-form').hidden = managed;
+  $('reset-note').textContent = `Erase all settings, presets and usage data${managed && settings.managedCopy ? '. The password stays, and settings go back to Kairos Locker’s copy.' : managed ? '. The password stays.' : ' and your password.'}`;
+  renderLockinStatus();
 
   renderWords();
   renderBudget();
@@ -74,6 +86,30 @@ export function renderGeneral() {
   $('analytics-options').hidden = !settings.analytics.enabled;
   $('weekly-report').checked = settings.analytics.weeklyReport;
   $('weekly-goal').value = String(settings.analytics.weeklyGoalMinutes || 0);
+  $('track-websites').value = settings.analytics.websites;
+  renderTrackList();
+}
+
+/** The websites to record time on, while only chosen ones are. */
+function renderTrackList() {
+  const box = $('track-list');
+  const { websites, websiteList: values } = state.settings.analytics;
+  const restore = keepDrafts(box);
+  box.textContent = '';
+  if (websites !== 'listed') return;
+  box.append(listEditor({
+    list: 'websiteList', values, placeholder: 'example.com', label: 'Website to record time on',
+    empty: 'None yet, so nothing is recorded. Add a website; its subdomains count too.',
+    redraw: renderTrackList,
+    change: (type, value, message) => {
+      const host = U.normalizeHost(value);
+      if (!host) throw new Error('That doesn’t look like a website address.');
+      const next = values.filter(v => v !== host);
+      if (type === 'filterAdd') next.push(host);
+      return commit({ type: 'set', values: { 'analytics.websiteList': next } }, message);
+    },
+  }));
+  restore();
 }
 
 export function renderAbout() {
@@ -90,6 +126,12 @@ $('analytics-enabled').addEventListener('change', async (e) => {
     if (del) await browser.storage.local.remove(STORAGE_KEYS.HISTORY);
   }
   setAnalytics('enabled', e.target.checked, e.target.checked ? 'Usage history on — only in this browser' : 'Usage history off');
+});
+$('track-websites').addEventListener('change', async (e) => {
+  const { value } = e.target;
+  const forget = value === 'off' && confirm('Stop recording time on other websites.\n\nAlso delete the websites recorded so far? (Cancel keeps them.)');
+  await setAnalytics('websites', value, { off: 'Other websites aren’t recorded', listed: 'Only websites you choose are recorded', all: 'Every website is recorded — only in this browser' }[value]);
+  if (forget) await browser.runtime.sendMessage({ type: 'forgetWebsites' });
 });
 $('weekly-report').addEventListener('change', e => setAnalytics('weeklyReport', e.target.checked));
 $('weekly-goal').addEventListener('change', (e) => {
@@ -233,6 +275,7 @@ $('export-settings-btn').addEventListener('click', () => {
   const data = U.clone(state.settings);
   delete data.passwordHash;
   delete data.recoveryHash;
+  delete data.managedCopy;
   download('kairos-settings.json', { kairosSettings: 1, ...data });
 });
 
@@ -251,6 +294,8 @@ $('import-settings-btn').addEventListener('click', async () => {
 });
 
 $('reset-all-btn').addEventListener('click', async () => {
-  if (!confirm('Erase all Kairos settings, presets, usage data and your password?')) return;
+  if (!confirm(passwordManaged()
+    ? 'Erase all Kairos settings, presets and usage data? The password stays.'
+    : 'Erase all Kairos settings, presets, usage data and your password?')) return;
   await resetEverything();
 });

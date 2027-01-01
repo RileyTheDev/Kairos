@@ -1,6 +1,6 @@
 # Security policy
 
-Kairos runs entirely in your browser, and its only network request is an optional weekly download of public blocklists. But it does guard your settings with a password and runs on the sites you visit, so security reports matter.
+Kairos runs entirely in your browser, and its only network request is an optional weekly download of public blocklists (Kairos Locker's only one is an optional check for a newer version). But it does guard your settings with a password and runs on the sites you visit, so security reports matter. Kairos Locker, the desktop app that locks Kairos in, is in scope too: it changes system settings as administrator, so anything that lets it be made to write something else, or lets a standard account undo its changes, is a security problem.
 
 ## Reporting a vulnerability
 

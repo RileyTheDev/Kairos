@@ -56,6 +56,51 @@
     return rules.join('\n');
   }
 
+  // ── Inside a site's components (open shadow roots) ───────
+  // A page's stylesheet doesn't reach in there, so each gets its own.
+  //   shadow: [{ host: 'shreddit-post', selectors: ['faceplate-number'] }]
+
+  let shadowCss = new Map(); // host selector → CSS
+  function collectShadowCss(config, features) {
+    const next = new Map([...shadowCss.keys()].map(host => [host, ''])); // switched off: emptied
+    for (const [key, on] of Object.entries((config && config.active && config.toggles) || {})) {
+      if (!on || !features[key]) continue;
+      for (const { host, selectors } of features[key].shadow || []) {
+        next.set(host, (next.get(host) || '') + selectors.map(s => `${s} { display: none !important; }`).join('\n'));
+      }
+    }
+    shadowCss = next;
+  }
+  function applyShadow() {
+    for (const [host, css] of shadowCss) {
+      for (const el of document.querySelectorAll(host)) {
+        const root = el.shadowRoot;
+        if (!root) continue;
+        let style = root.getElementById(STYLE_ID);
+        if (!style) {
+          if (!css) continue;
+          style = document.createElement('style');
+          style.id = STYLE_ID;
+          root.appendChild(style);
+        }
+        if (style.textContent !== css) style.textContent = css;
+      }
+    }
+  }
+
+  // ── Keys that move on to the next video ──────────────────
+  //   keys: { pages: ['video'], keys: ['ArrowDown', 'ArrowUp'] }
+
+  let blockedKeys = [];
+  window.addEventListener('keydown', (e) => {
+    if (!blockedKeys.length || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.composedPath()[0];
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    const page = document.documentElement.getAttribute('data-kairos-page');
+    // Only the site's own handling stops; the browser still scrolls the page.
+    if (blockedKeys.some(k => k.keys.includes(e.key) && k.pages.includes(page))) e.stopImmediatePropagation();
+  }, true);
+
   function apply() {
     profile = U.findProfileForUrl(location.href, settings);
     if (!profile) {
@@ -65,8 +110,12 @@
       return;
     }
     const config = U.getEffectiveConfig(settings, profile.id);
+    const features = U.getFeatures(profile, settings);
+    collectShadowCss(config, features);
+    applyShadow();
+    blockedKeys = config && config.active ? Object.keys(config.toggles).filter(k => config.toggles[k] && features[k]?.keys).map(k => features[k].keys) : [];
     // Blocked accounts (Content filtering) apply while protection is on, even on a site switched off.
-    const css = [buildCss(config, U.getFeatures(profile, settings)), U.accountCss(settings, profile), U.allowOnlyCss(settings, profile)].filter(Boolean).join('\n');
+    const css = [buildCss(config, features), U.accountCss(settings, profile), U.allowOnlyCss(settings, profile)].filter(Boolean).join('\n');
     let style = document.getElementById(STYLE_ID);
     if (!css) {
       if (style) style.remove();
@@ -111,7 +160,7 @@
   // the URL there scopes the CSS to the new page before it shows. The poll
   // catches a URL change that comes without any DOM change.
   new MutationObserver(updatePageType).observe(document, { childList: true, subtree: true });
-  setInterval(updatePageType, 400);
+  setInterval(() => { updatePageType(); applyShadow(); }, 400);
   window.addEventListener('popstate', updatePageType);
 
   // Some sites rebuild <head>; make sure our style survives.

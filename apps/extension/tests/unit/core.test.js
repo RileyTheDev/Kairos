@@ -298,7 +298,7 @@ test('lastSevenDays: the week ending today vs the week before', () => {
   h = U.recordHistory(h, 'youtube', 60, new Date(2026, 5, 8, 12).getTime()); // Monday, 6 days ago
   h = U.recordHistory(h, 'reddit', 60, new Date(2026, 5, 7, 12).getTime()); // last Sunday: the week before
   h = U.recordHistory(h, 'reddit', 30, new Date(2026, 5, 7, 13).getTime());
-  assert.deepEqual(U.lastSevenDays(h, now), { total: 120, previousTotal: 90 });
+  assert.deepEqual(U.lastSevenDays(h, now), { total: 120, previousTotal: 90, browserTotal: 0 });
 });
 
 test('removing a custom site removes its exception and its presets', () => {
@@ -541,4 +541,152 @@ test('importing settings never brings a recovery code or replaces the password',
 
 test('wrong tries: free for 5, then 30 s doubling to 15 minutes', () => {
   assert.deepEqual([0, 4, 5, 6, 7, 9, 10, 50].map(U.failWaitMs), [0, 0, 30000, 60000, 120000, 480000, 900000, 900000]);
+});
+
+// ── The administrator's copy of the settings ───────────────
+
+const ADMIN_HASH = `pbkdf2$600000$${'a'.repeat(32)}$${'b'.repeat(64)}`;
+const exported = (extra = {}) => JSON.stringify({ kairosSettings: 1, ...U.normalizeSettings({ enabled: true, ...extra }), passwordHash: undefined });
+const strict = { siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 30, lockBehavior: 'hard' } } }, contentFilter: { blockedDomains: ['example.com'] } };
+const limit = s => U.getEffectiveConfig(s, 'youtube').timeLimit;
+
+test('an erased Kairos starts from the administrator’s copy of the settings', () => {
+  const managed = { passwordHash: ADMIN_HASH, settings: exported({ ...strict, enabled: false }) };
+  const s = U.withManaged(U.normalizeSettings({}), managed);
+  assert.equal(s.passwordHash, ADMIN_HASH);
+  assert.equal(s.onboardingComplete && s.enabled, true); // on, whatever the copy says
+  assert.equal(limit(s).dailyMinutes, 30);
+  assert.deepEqual(s.contentFilter.blockedDomains, ['example.com']);
+  assert.deepEqual(U.withManaged(s, managed), s); // settled
+});
+
+test('the copy is used once: later changes stay until the administrator changes it', () => {
+  const managed = { passwordHash: ADMIN_HASH, settings: exported(strict) };
+  let s = U.withManaged(onboarded(), managed);
+  assert.equal(limit(s).dailyMinutes, 30);
+  s = U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 60);
+  assert.equal(limit(U.withManaged(s, managed)).dailyMinutes, 60);
+  const changed = { ...managed, settings: exported({ siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 10 } } } }) };
+  assert.equal(limit(U.withManaged(s, changed)).dailyMinutes, 10);
+  assert.equal(U.withManaged(s, { passwordHash: ADMIN_HASH }).managedCopy, null);
+  // An import keeps the mark, so the copy doesn't come back by itself.
+  assert.equal(U.applyChange(s, { type: 'import', settings: U.normalizeSettings({}) }).managedCopy, s.managedCopy);
+});
+
+test('a locked copy is the least Kairos may do', () => {
+  const managed = { passwordHash: ADMIN_HASH, settings: exported(strict), settingsLocked: 1 };
+  const s = U.withManaged(onboarded(), managed);
+  assert.deepEqual(U.belowManaged(s, managed), []);
+  const stricter = U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 20);
+  assert.equal(limit(U.withManaged(stricter, managed)).dailyMinutes, 20);
+  // Loosened by replacing Kairos's files, with the right mark: put back.
+  for (const looser of [U.setOverride(s, 'youtube', 'timeLimit', 'dailyMinutes', 90), { ...s, enabled: false }, U.normalizeSettings({ onboardingComplete: true, managedCopy: s.managedCopy })]) {
+    assert.ok(U.belowManaged(looser, managed).length);
+    const back = U.withManaged(looser, managed);
+    assert.equal(back.enabled, true);
+    assert.equal(limit(back).dailyMinutes, 30);
+  }
+  assert.deepEqual(U.belowManaged({ ...s, enabled: false }, { ...managed, settingsLocked: 0 }), []);
+});
+
+test('a locked copy tightens only what is looser, and keeps everything else', () => {
+  const day = 86400000;
+  const week = d => { const x = new Date(Date.now() - d * day); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  const copy = U.normalizeSettings({
+    enabled: true, onboardingComplete: true, unlockDelayMinutes: 5,
+    siteOverrides: {
+      youtube: { timeLimit: { enabled: true, dailyMinutes: 60, stepMinutes: 10, goalMinutes: 30, stepFrom: week(8), lockBehavior: 'hard' }, interventions: { enableGrace: false } },
+      reddit: { timeLimit: { enabled: true, dailyMinutes: 20, gracePeriodMinutes: 5 }, interventions: { maxVisitsPerDay: 5, entryPauseSeconds: 10, askIntent: true, maxGracePerWeek: 1 } },
+    },
+    customSites: [{ id: 'site-kick-com', name: 'Kick', hosts: ['kick.com'] }],
+    customRules: { youtube: [{ id: 'r1', label: 'x', selector: '#x', enabled: true }] },
+    budget: { enabled: true, dailyMinutes: 90, lockBehavior: 'hard', scope: { mode: 'only', sites: ['reddit', 'site-kick-com'] } },
+    schedules: [{ id: 's1', name: 'Night', enabled: true, slots: Array(7).fill('1'.repeat(12)), scope: { mode: 'except', sites: [] } }],
+    contentFilter: { explicit: true, safeSearch: { google: true }, words: ['casino'], blockedDomains: ['bet.example'], accounts: { reddit: ['bad'] }, allowOnly: { youtube: ['good', 'fine'] } },
+  });
+  const mine = {
+    enabled: true, onboardingComplete: true,
+    customPresets: { mine: { name: 'Mine', site: 'snapchat', blockList: ['blockSpotlight'] } }, websitePresets: { snapchat: 'mine' },
+    customSites: [{ id: 'site-own', name: 'Own', hosts: ['own.example'] }, { id: 'site-other', name: 'Kick again', hosts: ['kick.com'] }],
+    siteOverrides: { youtube: { timeLimit: { enabled: true, dailyMinutes: 55, stepMinutes: 5, stepFrom: week(0) } }, reddit: { timeLimit: { enabled: true, dailyMinutes: 10 } } },
+    siteEnabled: { tiktok: false },
+    schedules: [{ id: 's1', name: 'Work', enabled: true, slots: Array(7).fill('0'.repeat(20) + '1111'), scope: { mode: 'only', sites: ['reddit'] } }],
+    contentFilter: { explicit: false, words: ['mine'], blockedDomains: ['own-block.example'], allowedDomains: ['bet.example'], allowOnly: { youtube: ['good', 'loose'] } },
+    reminders: { words: [{ text: 'Go outside' }] },
+  };
+  const loose = U.normalizeSettings(mine);
+  assert.ok(U.loosenings(copy, loose).length > 10);
+  const s = U.tightenTo(copy, loose);
+  assert.deepEqual(U.loosenings(copy, s), []);
+  assert.deepEqual(U.tightenTo(copy, s), s); // settled
+  assert.deepEqual(U.loosenings(loose, s).filter(x => !/resets|removing Kick/.test(x)), [], 'nothing of theirs got looser');
+  // Theirs stays.
+  assert.equal(s.customPresets.mine.name, 'Mine');
+  assert.equal(s.websitePresets.snapchat, 'mine');
+  assert.equal(s.customSites.find(x => x.id === 'site-own').name, 'Own');
+  assert.deepEqual(s.contentFilter.words, ['casino', 'mine']);
+  assert.deepEqual(s.contentFilter.blockedDomains, ['bet.example', 'own-block.example']);
+  assert.deepEqual(s.contentFilter.allowOnly.youtube, ['good']);
+  assert.equal(s.reminders.words[0].text, 'Go outside');
+  assert.deepEqual(s.schedules.map(x => x.name), ['Night', 'Work']);
+  assert.equal(U.getEffectiveConfig(s, 'reddit').timeLimit.dailyMinutes, 10);
+  assert.equal(limit(s).dailyMinutes, 50);
+  // With nothing of its own, it becomes at least the copy.
+  assert.deepEqual(U.loosenings(copy, U.tightenTo(copy, onboarded())), []);
+  assert.deepEqual(U.tightenTo(copy, copy), copy);
+});
+
+test('a locked copy: an update’s new switch, or a gradual limit going down, erases nothing', () => {
+  // The preset was saved before the update added hideMoreSpotlights, on by default.
+  const managed = { passwordHash: ADMIN_HASH, settings: exported({}), settingsLocked: 1 };
+  let s = U.withManaged(U.normalizeSettings({}), managed);
+  const on = U.getEffectiveConfig(s, 'snapchat').toggles;
+  s = U.applyChange(s, { type: 'savePreset', site: 'snapchat', id: 'custom-1', preset: { name: 'Mine', blockList: Object.keys(on).filter(k => on[k] && k !== 'hideMoreSpotlights') } });
+  s = U.normalizeSettings(U.applyChange(s, { type: 'filterAdd', list: 'blockedDomains', value: 'casino.example' }));
+  assert.ok(U.belowManaged(s, managed).length);
+  const after = U.withManaged(s, managed);
+  assert.deepEqual(U.belowManaged(after, managed), []);
+  assert.equal(U.getEffectiveConfig(after, 'snapchat').toggles.hideMoreSpotlights, true);
+  assert.equal(Object.values(after.customPresets)[0].name, 'Mine');
+  assert.deepEqual(after.contentFilter.blockedDomains, ['casino.example']);
+});
+
+test('a password from before the administrator’s doesn’t keep protection off', () => {
+  const managed = { passwordHash: ADMIN_HASH };
+  const s = U.withManaged(onboarded({ enabled: false, passwordHash: 'theirs', sessionTimeout: 15 }), managed);
+  assert.equal(s.enabled, true);
+  assert.equal(s.sessionTimeout, 15);
+  assert.equal(U.withManaged({ ...s, enabled: false }, managed).enabled, false); // turned off with the administrator's
+});
+
+test('a copy that can’t be read, or comes without a password, is ignored', () => {
+  const fresh = U.normalizeSettings({});
+  for (const settings of ['', 'nonsense', '{}', '[1]', '{"kairosSettings":1,"customSites":3}', 7]) {
+    const s = U.withManaged(fresh, { passwordHash: ADMIN_HASH, settings, settingsLocked: 1 });
+    assert.equal(s.managedCopy, null);
+    assert.equal(s.enabled, true);
+  }
+  assert.equal(U.withManaged(fresh, { settings: exported(strict) }).onboardingComplete, false);
+});
+
+test('borrowing well past the limit gives the full minutes from now', () => {
+  const cfg = limited(onboarded());
+  const t0 = Date.now();
+  const st = { ...U.rollPeriod(undefined, cfg.timeLimit, t0), seconds: 3600 + 40 * 60 };
+  const r = U.takeGrace(st, cfg, t0);
+  assert.equal(U.timeStatus(r.siteTime, cfg, t0).remainingSeconds, 15 * 60);
+  assert.equal(r.siteTime.pendingDebtMinutes, 30);
+});
+
+test('a limit no longer than its warning warns halfway, not on opening', () => {
+  const cfg = limited(onboarded());
+  cfg.timeLimit.dailyMinutes = 4;
+  const t0 = Date.now();
+  const at = seconds => U.timeStatus({ ...U.rollPeriod(undefined, cfg.timeLimit, t0), seconds }, cfg, t0).state;
+  assert.equal(at(1), 'ok');
+  assert.equal(at(125), 'warn');
+});
+
+test('the same text is kept once in your own words', () => {
+  assert.deepEqual(U.parseWordsText('One — A\nTwo\nOne').map(w => w.text), ['One', 'Two']);
 });

@@ -117,13 +117,13 @@ test('weekSummary compares to the same span of last week', () => {
   const wed = new Date(2026, 5, 10, 12).getTime();
   const day = n => new Date(2026, 5, 10 + n, 12).getTime();
   let h = { days: {} };
-  h = U.recordHistory(h, 'youtube', 60, day(-3)); // Sunday this week
+  h = U.recordHistory(h, 'youtube', 60, day(-2)); // Monday this week
   h = U.recordHistory(h, 'youtube', 60, wed);
   h = U.recordHistory(h, 'reddit', 30, wed);
-  h = U.recordHistory(h, 'youtube', 60, day(-10)); // last Sunday (inside same span)
+  h = U.recordHistory(h, 'youtube', 60, day(-9)); // last Monday (inside same span)
   h = U.recordHistory(h, 'youtube', 60, day(-5)); // last Friday (outside same span)
   const w = U.weekSummary(h, wed);
-  assert.equal(w.days.length, 4);
+  assert.equal(w.days.length, 3);
   assert.equal(w.total, 150);
   assert.equal(w.lastWeekSameSpan, 60);
   assert.equal(w.lastWeekTotal, 120);
