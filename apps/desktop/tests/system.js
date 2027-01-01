@@ -107,12 +107,23 @@ async function retry(fn, wanted = Boolean, tries = 80) {
 
 async function withBrowser(command, args, env, read) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kairos-system-'));
-  const child = spawn(command, args(profile), { stdio: 'ignore', env: { ...process.env, ...env } });
+  // Under sudo these can still point at the regular user's folders, and Firefox
+  // won't run as root in those.
+  const home = !WINDOWS && process.getuid() === 0
+    ? { HOME: profile, XDG_CONFIG_HOME: undefined, XDG_CACHE_HOME: undefined, XDG_DATA_HOME: undefined, XDG_RUNTIME_DIR: undefined, XAUTHORITY: undefined }
+    : {};
+  const child = spawn(command, args(profile), { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...home, ...env } });
+  let said = '';
+  child.stderr.on('data', (d) => { said = (said + d).slice(-2000); });
+  const exited = new Promise(r => child.once('exit', r));
   try {
     return await read();
+  } catch (e) {
+    e.stack += `\n--- ${command} (exit code ${child.exitCode}) said:\n${said}`;
+    throw e;
   } finally {
     child.kill();
-    await Promise.race([new Promise(r => child.once('exit', r)), sleep(5000)]);
+    await Promise.race([exited, sleep(5000)]);
     try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch { /* still held on Windows */ }
   }
 }
@@ -135,6 +146,7 @@ const firefoxPolicies = (wanted) => {
   const args = profile => ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', String(port), '--remote-allow-system-access', 'about:blank'];
   return withBrowser(process.env.FIREFOX, args, { MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' }, async () => {
     const send = await retry(() => socket(`ws://127.0.0.1:${port}/session`), f => typeof f === 'function');
+    if (typeof send !== 'function') throw new Error(`Firefox didn't answer: ${send}`);
     await send('session.new', { capabilities: {} });
     const { context } = await send('browsingContext.create', { type: 'tab' });
     await send('browsingContext.navigate', { context, url: 'about:policies', wait: 'complete' });
