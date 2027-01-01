@@ -89,7 +89,11 @@ jobs:
         run: |
           mkdir installers
           find apps/desktop/src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.msi' \) -exec cp {} installers/ \;
-          cd installers && sha256sum -- * | tee "SHA256SUMS-$RUNNER_OS.txt"
+          cd installers
+          # Plain names: kairosblocker.com links straight to these files in the release.
+          version="$(node -p "require('../apps/desktop/src-tauri/tauri.conf.json').version")"
+          for f in *; do mv -- "$f" "Kairos-Locker-$version.${f##*.}"; done
+          sha256sum -- * | tee "SHA256SUMS-$RUNNER_OS.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: kairos-locker-${{ runner.os }}

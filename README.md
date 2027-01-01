@@ -55,7 +55,7 @@ Stricter steps skip it. From the toolbar button you can turn protection on, bloc
 - **A date to keep:** lock your settings until a date you choose. Even the password can't loosen them sooner.
 - **No quick way around:** a forgotten password needs your recovery code, or a reset that waits 24 hours.
 
-Protecting someone in your care? Settings → General → Security → **Lock Kairos in** makes a file that installs Kairos so it can't be removed. The [lock-in guide](docs/LOCK_IN.md) explains each step, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both guides are also on the website's [families page](https://kairosblocker.com/families).
+Protecting someone in your care? Settings → General → Security → **Lock Kairos in** makes a file that installs Kairos so it can't be removed. The [lock-in guide](docs/LOCK_IN.md) explains each step, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both guides are also [on the website](https://kairosblocker.com/lock-in).
 
 ## Explicit content, blocked everywhere.
 
