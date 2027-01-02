@@ -55,7 +55,7 @@ Stricter steps skip it. From the toolbar button you can turn protection on, bloc
 - **A date to keep:** lock your settings until a date you choose. Even the password can't loosen them sooner.
 - **No quick way around:** a forgotten password needs your recovery code, or a reset that waits 24 hours.
 
-Protecting someone in your care? Settings → General → Security → **Lock Kairos in** makes a file that installs Kairos so it can't be removed. The [lock-in guide](docs/LOCK_IN.md) explains each step, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both guides are also [on the website](https://kairosblocker.com/lock-in).
+Protecting someone in your care? Settings → General → Security → **Lock Kairos in** makes a file that installs Kairos so it can't be removed, and [Kairos Locker](https://kairosblocker.com/families), a free app for Windows and Linux, does it in a few clicks. The [lock-in guide](docs/LOCK_IN.md) explains each step, and the [router and TV guide](docs/ROUTER_AND_TV.md) covers a family DNS filter for every device at home. Both guides are also [on the website](https://kairosblocker.com/lock-in).
 
 ## Explicit content, blocked everywhere.
 
@@ -172,8 +172,8 @@ Sites change their markup often. If something stops being hidden, the debug repo
 
 The current version is 0.7.0, which adds **Lock Kairos in**, your total time in the browser, and time on other websites if you turn it on. 0.6.0 added Content filtering, a wait before settings open, recovery codes and commitments; the [changelog](CHANGELOG.md) has the full history.
 
-- **Now:** Kairos Locker, a small app for families on Windows and Linux that locks Kairos into Chrome, Edge, Brave and Firefox in a few clicks, and undoes it too. On a Mac, Kairos's settings make a profile that does the same.
-- **Next:** Kairos 1.0, the first stable release, after testing every site Kairos manages in Chrome, Edge and Firefox. It will ship alongside the first Kairos Locker.
+- **Just released:** [Kairos Locker](https://kairosblocker.com/families), a small app for families on Windows and Linux that locks Kairos into Chrome, Edge, Brave and Firefox in a few clicks, and undoes it too. On a Mac, Kairos's settings make a profile that does the same.
+- **Next:** Kairos 1.0, the first stable release, after testing every site Kairos manages in Chrome, Edge and Firefox.
 - **Planned:** Firefox for Android, once it has been tested on a real Android phone, and a Kairos app for Android.
 - **When funded:** Safari on Mac, iPhone and iPad, and a Kairos app for iPhone, which need the Apple Developer Program and a Mac to build on.
 - **Being considered:** groups for families and churches: an optional, open source and self-hostable sync service, so a household or church group can share one set of settings.

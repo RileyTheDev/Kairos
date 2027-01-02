@@ -8,7 +8,7 @@ This guide is for the person who will hold the computer's administrator password
 
 If your Kairos has it, open Settings → General → Security → **Lock Kairos in**. Choose the browsers and the protections, and Kairos makes the file for your computer: a `.reg` file for Windows, a configuration profile for macOS, or a script for Linux. The file is made on your computer and sent nowhere. The sections below say how to use each one, and show exactly what it contains.
 
-**Kairos Locker**, a small app for Windows and Linux that does this in a few clicks and checks the result, is planned (see the [roadmap](https://kairosblocker.com/roadmap.html)).
+On Windows and Linux, **[Kairos Locker](https://kairosblocker.com/families)**, a small free app, does this in a few clicks and checks the result.
 
 Every step needs administrator rights, and takes effect when the browser restarts. Check the result on `chrome://policy`, `edge://policy`, `brave://policy` or `about:policies`. The browser will also say it is "managed by your organization": that's how browsers show that policies are on.
 

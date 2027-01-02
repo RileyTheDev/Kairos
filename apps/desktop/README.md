@@ -1,6 +1,6 @@
 # Kairos Locker
 
-Locks Kairos into Chrome, Edge, Brave and Firefox on Windows and Linux, so it can't be removed or turned off, and undoes it. Not released yet.
+Locks Kairos into Chrome, Edge, Brave and Firefox on Windows and Linux, so it can't be removed or turned off, and undoes it. Download it from [kairosblocker.com](https://kairosblocker.com/families).
 
 - How it works, what it writes and the privilege model: [docs/architecture/desktop.md](../../docs/architecture/desktop.md)
 - Changes: [CHANGELOG.md](CHANGELOG.md)
